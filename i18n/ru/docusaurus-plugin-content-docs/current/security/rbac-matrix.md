@@ -1,55 +1,55 @@
 ---
 sidebar_position: 7
-title: RBAC matrix
-audience: [security engineers, devops, support]
-summary: Cross-reference table of every numeric role in sd-main against every operation namespace, including filial scope, mobile/web surfaces, and a how-to-test grid.
+title: Матрица RBAC
+audience: [security-инженеры, devops, поддержка]
+summary: Cross-reference таблица каждой числовой роли в sd-main против каждого operation namespace, включая filial scope, mobile/web surfaces и how-to-test grid.
 topics: [rbac, roles, permissions, access-control, sd-main]
 ---
 
-# RBAC matrix (sd-main)
+# Матрица RBAC (sd-main)
 
-This page is the canonical roles-times-operations cross-reference for the
-sd-main (dealer CRM) codebase. The role list and the inheritance edges
-come from `protected/config/auth.php`. The default grant per operation
-comes from the seeded `authitem` / `authitemchild` / `authassignment`
-rows that ship with the rbac fixture (`H::$bindRoles` short-circuits
-specific role IDs to the canonical RBAC item names `role.operator`,
+Эта страница — каноническая roles-times-operations cross-reference для
+codebase sd-main (dealer CRM). Список ролей и inheritance-рёбра
+приходят из `protected/config/auth.php`. Дефолтный грант per operation
+приходит из засидженных строк `authitem` / `authitemchild` / `authassignment`,
+поставляемых с rbac-фикстурой (`H::$bindRoles` short-circuit’ит
+конкретные ID ролей на канонические RBAC-item-имена `role.operator`,
 `role.kassir`, `role.svr`, `role.manager`).
 
-If you need to look up a single operation string (e.g.
-`operation.orders.update`), use the companion
-[operations catalog](./operations-catalog.md). This page answers the
-inverse question — "what can role X do?" — and surfaces the global
-allow/deny short-circuits inside `H::access`.
+Если вам нужно найти одну operation-строку (напр.
+`operation.orders.update`), используйте компаньон
+[каталог операций](./operations-catalog.md). Эта страница отвечает на
+обратный вопрос — «что может роль X?» — и выводит на поверхность глобальные
+allow/deny short-circuits внутри `H::access`.
 
-## How the layer works
+## Как работает слой
 
-sd-main runs Yii 1.1 with a `DbAuthManager` (see
-`protected/components/DbAuthManager.php`) backed by three tables:
-`authitem`, `authitemchild`, `authassignment`. Cached per-tenant in
-`redis_app` for 600 seconds.
+sd-main работает на Yii 1.1 с `DbAuthManager` (см.
+`protected/components/DbAuthManager.php`), backed тремя таблицами:
+`authitem`, `authitemchild`, `authassignment`. Кэшируется per-tenant в
+`redis_app` на 600 секунд.
 
-There are three logical layers a request must pass:
+Есть три логических слоя, через которые должен пройти запрос:
 
-1. **Role short-circuits** in `H::access` (`protected/components/H.php`):
-   - `H::$allowRoles = [3, 1]` — Super Admin and Diler always pass any
-     `H::access(...)` check without touching the database.
-   - `H::$denyRoles = [11, 10, 4]` — Merchandiser, Expeditor, Agent are
-     unconditionally rejected from any web operation (they live on
-     mobile only).
-2. **`authassignment` lookup** — for the remaining roles (2, 5, 6, 7,
-   8, 9, 20), `Yii::app()->user->checkAccess($operation)` walks the
-   `authitemchild` graph from the user's bound role-item upward and
-   succeeds if any ancestor is the requested operation.
-3. **Filial scope** — even when access is granted, the
-   `BaseFilial` query scope restricts the rows returned to the user's
-   `FILIAL_ID`. Role 1 (Super Admin) is the only role with implicit
-   cross-filial visibility; every other role is effectively
+1. **Role short-circuits** в `H::access` (`protected/components/H.php`):
+   - `H::$allowRoles = [3, 1]` — Super Admin и Diler всегда проходят любую
+     проверку `H::access(...)` без обращения к БД.
+   - `H::$denyRoles = [11, 10, 4]` — Merchandiser, Expeditor, Agent
+     безусловно отклонены от любой web-операции (они живут только на
+     mobile).
+2. **`authassignment` lookup** — для оставшихся ролей (2, 5, 6, 7,
+   8, 9, 20) `Yii::app()->user->checkAccess($operation)` обходит граф
+   `authitemchild` от связанного role-item пользователя вверх и
+   succeed’ит, если любой предок — запрошенная операция.
+3. **Filial scope** — даже когда доступ выдан, query-scope
+   `BaseFilial` ограничивает возвращаемые строки `FILIAL_ID`
+   пользователя. Роль 1 (Super Admin) — единственная роль с
+   неявной cross-filial видимостью; любая другая роль фактически
    per-filial.
 
-The `H::$bindRoles` array maps numeric role IDs to canonical
-auth-item names so the legacy `User.ROLE` integer column drives the
-RBAC seed:
+Массив `H::$bindRoles` маппит числовые ID ролей в канонические
+auth-item-имена, так что legacy integer-колонка `User.ROLE` управляет
+RBAC seed’ом:
 
 | ROLE | bindRoles name |
 |------|----------------|
@@ -58,96 +58,96 @@ RBAC seed:
 | 8 | `role.svr` |
 | 9 | `role.manager` |
 
-Roles 2 (Administrator Filial) and 7 (Partner) have no `bindRoles`
-entry and are managed by hand-built `authassignment` rows.
+Роли 2 (Administrator Filial) и 7 (Partner) не имеют записи `bindRoles`
+и управляются вручную построенными строками `authassignment`.
 
-## Role inventory
+## Инвентарь ролей
 
 | ROLE | English label | Russian label | Inherits from | bindRoles | Filial scope | Web | Mobile (api3) |
 |------|---------------|---------------|---------------|-----------|--------------|-----|---------------|
-| 1 | Super Administrator | Супер-администратор | 2 | — (allowRoles) | global (all filials) | yes | no |
-| 2 | Administrator Filial | Администратор филиала | 3 | — (custom assignment) | per-filial | yes | no |
-| 3 | Diler | Дилер | 4 | — (allowRoles) | per-filial | yes | no |
-| 4 | Agent | Агент | guest | — (denyRoles) | per-user (own visits/orders) | no | yes |
-| 5 | Operator | Оператор | guest | `role.operator` | per-filial | yes | no |
-| 6 | Kassir | Кассир | guest | `role.kassir` | per-filial cashbox | yes | no |
-| 7 | Partner | Партнёр | guest | — (custom assignment) | per-partner scope | yes (limited) | no |
-| 8 | Supervayzer | Супервайзер | guest | `role.svr` | per-team filial | yes | yes (supervisor app) |
-| 9 | Manager | Менеджер | guest | `role.manager` | per-filial | yes | no |
-| 10 | Expeditor | Экспедитор | guest | — (denyRoles) | per-trip | no | yes |
-| 11 | Merchandiser | Мерчендайзер | guest | — (denyRoles) | per-route | no | yes |
-| 20 | Stockman | Складчик | guest | — (custom assignment) | per-warehouse | yes (stock only) | yes |
-| guest | Guest | Гость | — | — | none | login only | no |
+| 1 | Super Administrator | Супер-администратор | 2 | — (allowRoles) | global (все филиалы) | да | нет |
+| 2 | Administrator Filial | Администратор филиала | 3 | — (custom assignment) | per-filial | да | нет |
+| 3 | Diler | Дилер | 4 | — (allowRoles) | per-filial | да | нет |
+| 4 | Agent | Агент | guest | — (denyRoles) | per-user (свои визиты/заказы) | нет | да |
+| 5 | Operator | Оператор | guest | `role.operator` | per-filial | да | нет |
+| 6 | Kassir | Кассир | guest | `role.kassir` | per-filial кассы | да | нет |
+| 7 | Partner | Партнёр | guest | — (custom assignment) | per-partner scope | да (ограничен) | нет |
+| 8 | Supervayzer | Супервайзер | guest | `role.svr` | per-team filial | да | да (supervisor app) |
+| 9 | Manager | Менеджер | guest | `role.manager` | per-filial | да | нет |
+| 10 | Expeditor | Экспедитор | guest | — (denyRoles) | per-trip | нет | да |
+| 11 | Merchandiser | Мерчендайзер | guest | — (denyRoles) | per-route | нет | да |
+| 20 | Stockman | Складчик | guest | — (custom assignment) | per-warehouse | да (только stock) | да |
+| guest | Guest | Гость | — | — | none | только login | нет |
 
-Notes:
+Заметки:
 
-- Role 1 inherits role 2 via `children: ['2']`. Role 2 inherits role 3,
-  role 3 inherits role 4. So a Super Admin transitively holds every
-  permission ever granted to roles 2, 3, 4.
-- Even though role 4 (Agent) is a parent of role 3 in `auth.php`, the
-  `denyRoles` list in `H::access` overrides the inheritance for any
-  user logged in **as** role 4 — they cannot reach the web UI.
-- Role 20 (Stockman) is **not** in `auth.php`. It is a `User::ROLE`
-  constant defined in `protected/models/User.php` line 35 but operates
-  purely through hand-rolled `accessRules()` in stock controllers and
-  the `WebUser->ROLE == 20` checks in the warehouse module.
+- Роль 1 наследует роль 2 через `children: ['2']`. Роль 2 наследует роль 3,
+  роль 3 наследует роль 4. Так что Super Admin транзитивно держит каждое
+  разрешение, когда-либо выданное ролям 2, 3, 4.
+- Хотя роль 4 (Agent) — родитель роли 3 в `auth.php`,
+  список `denyRoles` в `H::access` переопределяет inheritance для любого
+  пользователя, залогиненного **как** роль 4 — они не могут попасть в web UI.
+- Роль 20 (Stockman) **не** в `auth.php`. Это константа `User::ROLE`,
+  определённая в `protected/models/User.php` строка 35, но работает
+  чисто через hand-rolled `accessRules()` в stock-контроллерах и
+  проверки `WebUser->ROLE == 20` в модуле warehouse.
 
-## Granted operations — per-role summary
+## Выданные операции — per-role summary
 
-The detailed cell-by-cell matrix follows below. This section gives the
-top-level summary for each role: what they can broadly do.
+Детальная cell-by-cell матрица следует ниже. Эта секция даёт
+top-level summary для каждой роли: что они в общем могут делать.
 
 ### 1 — Super Administrator
 
-- `H::$allowRoles` short-circuit: bypasses **every** `H::access(...)`
-  check.
-- Sees data across all filials (cross-filial queries unmasked).
-- Can manage RBAC items and assignments
-  (`operation.rbac.users`, `operation.rbac.roles`, etc.).
-- Can edit ServerSettings, products, prices, currencies.
-- Can close periods (`operation.settings.closeDay`).
+- `H::$allowRoles` short-circuit: обходит **каждую** проверку
+  `H::access(...)`.
+- Видит данные по всем филиалам (cross-filial запросы без маски).
+- Может управлять RBAC items и assignments
+  (`operation.rbac.users`, `operation.rbac.roles` и т. д.).
+- Может редактировать ServerSettings, продукты, цены, валюты.
+- Может закрывать периоды (`operation.settings.closeDay`).
 
 ### 2 — Administrator Filial
 
-- Has assignments for almost every `operation.*` string except the
-  RBAC-management operations (`operation.rbac.users`,
+- Имеет assignments для почти каждой operation-строки `operation.*`,
+  кроме RBAC-management операций (`operation.rbac.users`,
   `operation.rbac.roles`, `operation.rbac.tasks`,
   `operation.rbac.operations`).
-- Filtered to one filial by `FilialComponent::getId()`.
-- Cannot manage products/prices at the tenant level — only at the
-  filial level.
-- Can close day for their filial.
+- Отфильтрован на один филиал через `FilialComponent::getId()`.
+- Не может управлять продуктами/ценами на уровне тенанта — только на
+  уровне филиала.
+- Может закрыть день для своего филиала.
 
 ### 3 — Diler
 
-- `H::$allowRoles` short-circuit: bypasses every `H::access(...)`
-  check.
-- Same visibility as Administrator Filial but on the dealer's data
-  set.
-- In practice the default tenant "admin" user is role 3.
+- `H::$allowRoles` short-circuit: обходит каждую проверку
+  `H::access(...)`.
+- Та же видимость, что и Administrator Filial, но на данных
+  дилера.
+- На практике дефолтный «admin»-пользователь тенанта — роль 3.
 
 ### 4 — Agent
 
-- `H::$denyRoles`: rejected from every web `H::access(...)` check.
-- Only path in: api3 mobile endpoints (`LoginController` issues a
-  bearer token; the agent app calls `/api3/order`, `/api3/visit`,
-  `/api3/client`, etc.).
-- Sees only their own visits, orders, route clients (scoped by
+- `H::$denyRoles`: отклоняется от каждой web-проверки `H::access(...)`.
+- Единственный путь внутрь: api3 mobile endpoints (`LoginController` выдаёт
+  bearer-токен; agent-приложение вызывает `/api3/order`, `/api3/visit`,
+  `/api3/client` и т. д.).
+- Видит только свои визиты, заказы, route-клиентов (scoped по
   `User.AGENT_ID`).
 
 ### 5 — Operator
 
-- Bound to `role.operator`. Default grants:
+- Привязан к `role.operator`. Дефолтные гранты:
   `operation.orders.*` (list/view/create/update/print/import),
   `operation.clients.*` (list/view/update/create/transactions/
   finansReport), `operation.stock.list`,
-  `operation.reports.*` (most), `operation.task.list`.
-- Cannot delete orders or stock entries (no `delete` grant).
-- Cannot manage RBAC, products, prices, ServerSettings.
+  `operation.reports.*` (большинство), `operation.task.list`.
+- Не может удалять заказы или stock-записи (нет `delete` granta).
+- Не может управлять RBAC, продуктами, ценами, ServerSettings.
 
 ### 6 — Kassir
 
-- Bound to `role.kassir`. Default grants:
+- Привязан к `role.kassir`. Дефолтные гранты:
   `operation.finans.cashbox`, `operation.finans.cashboxBalans`,
   `operation.finans.cashboxdisplacement`,
   `operation.finans.cashboxdisplacementAdd`,
@@ -156,94 +156,94 @@ top-level summary for each role: what they can broadly do.
   `operation.finans.paymentDisplacement`,
   `operation.clients.transactionsView`,
   `operation.clients.shipperFinans`,
-  `operation.orders.list` (view-only of orders to apply payment).
-- Filial-scoped to one cashbox via `BaseFilial`.
-- Cannot create/edit orders or stock.
+  `operation.orders.list` (view-only заказов для применения платежа).
+- Filial-scoped на одну кассу через `BaseFilial`.
+- Не может создавать/редактировать заказы или stock.
 
 ### 7 — Partner
 
-- Custom `authassignment` rows per tenant. Typical grant: a thin slice
-  of `operation.reports.*` and `operation.clients.list` only for
-  clients owned by the partner.
-- Hand-built `accessRules()` in `ClientController` line 127:
+- Кастомные строки `authassignment` per tenant. Типичный грант: тонкий
+  кусочек `operation.reports.*` и `operation.clients.list` только для
+  клиентов, владельцем которых является партнёр.
+- Hand-built `accessRules()` в `ClientController` строка 127:
   `array('allow', 'actions' => ['index', 'jasonData', 'ExportXls',
   'SmartExportXls'], 'roles' => ['7'])`.
 
 ### 8 — Supervayzer
 
-- Bound to `role.svr`. Default grants:
-  `operation.supervayzer.*` (create/list/update/delete subordinate
-  agents), `operation.dashboard.supervayzer`,
+- Привязан к `role.svr`. Дефолтные гранты:
+  `operation.supervayzer.*` (create/list/update/delete подчинённых
+  агентов), `operation.dashboard.supervayzer`,
   `operation.kpi.*` (read), `operation.adtAudit.*`,
   `operation.reports.agent`, `operation.reports.agentVisits`,
   `operation.adt.visit-report`.
-- Sees only agents on their team
+- Видит только агентов своей команды
   (`User.SVR_ID = currentSupervisor.USER_ID`).
-- Has a dedicated supervisor mobile app
-  (api3 `Sv` controllers).
+- Имеет выделенное supervisor mobile-приложение
+  (api3 `Sv` контроллеры).
 
 ### 9 — Manager
 
-- Bound to `role.manager`. Default grants:
+- Привязан к `role.manager`. Дефолтные гранты:
   `operation.clients.list`, `operation.clients.view`,
   `operation.orders.list`, `operation.orders.view`,
   `operation.dashboard.sales`,
-  `operation.reports.*` (most reads), `operation.kpi.list`,
+  `operation.reports.*` (большинство read’ов), `operation.kpi.list`,
   `operation.kpi.view`.
-- Strictly read-only by default; no create/update/delete grants.
+- Строго read-only по умолчанию; нет create/update/delete грантов.
 - Filial-scoped.
 
 ### 10 — Expeditor
 
-- `H::$denyRoles`: blocked from any web operation.
-- Mobile-only role. Uses `/api3/expeditor*` controllers to fetch
-  assigned trips, mark deliveries, accept returns, record cash.
-- Sees only trips where `Trip.EXPEDITOR_ID = self.USER_ID`.
+- `H::$denyRoles`: заблокирован от любой web-операции.
+- Mobile-only роль. Использует контроллеры `/api3/expeditor*` для
+  получения assigned trips, отметки deliveries, приёма возвратов, записи наличных.
+- Видит только trips, где `Trip.EXPEDITOR_ID = self.USER_ID`.
 
 ### 11 — Merchandiser
 
-- `H::$denyRoles`: blocked from web.
-- Mobile-only. Uses `/api3/adt*` controllers for store-check, photo
+- `H::$denyRoles`: заблокирован от web.
+- Mobile-only. Использует `/api3/adt*` контроллеры для store-check, photo-
   reports, planogram audits.
-- Sees only routes assigned to them (`Route.AGENT_ID =
+- Видит только маршруты, назначенные ему (`Route.AGENT_ID =
   self.USER_ID`).
 
 ### 20 — Stockman
 
-- Not in `auth.php` and not in `H::$bindRoles`. Permissions are
-  enforced by raw `User->ROLE == 20` checks plus `accessRules()` on
-  `stock/*` controllers.
-- Default grants (when an admin sets `User.ROLE = 20`):
+- Не в `auth.php` и не в `H::$bindRoles`. Разрешения
+  enforce’атся raw `User->ROLE == 20` проверками плюс `accessRules()` на
+  `stock/*` контроллерах.
+- Дефолтные гранты (когда admin ставит `User.ROLE = 20`):
   `operation.stock.list`, `operation.stock.view`,
   `operation.stock.update`, `operation.stock.purchase`,
   `operation.stock.purchaseRefund`, `operation.stock.movement`,
   `operation.inventory.*`.
-- No orders, no finans, no clients.
+- Нет заказов, нет finans, нет клиентов.
 
-## Master matrix
+## Master-матрица
 
-Columns are the eight roles that actually exercise the `authassignment`
-table: 1 (admin bypass), 2 (filial admin), 3 (diler bypass), 5
-(operator), 6 (kassir), 7 (partner), 8 (svr), 9 (manager). Roles 4, 10,
-11 are always-deny and not shown.
+Колонки — восемь ролей, которые фактически задействуют таблицу `authassignment`:
+1 (admin bypass), 2 (filial admin), 3 (diler bypass), 5
+(operator), 6 (kassir), 7 (partner), 8 (svr), 9 (manager). Роли 4, 10,
+11 — always-deny и не показаны.
 
 Shorthand:
 
-- **all** — full operation namespace (list + view + create + update +
+- **all** — полный operation namespace (list + view + create + update +
   delete).
-- **L** — list/index only.
-- **V** — view single row only.
-- **L+V** — list and view.
+- **L** — только list/index.
+- **V** — только view одной строки.
+- **L+V** — list и view.
 - **L+V+C** — list, view, create.
 - **L+V+C+U** — list, view, create, update.
 - **bypass** — short-circuit allowRoles.
 - **deny** — short-circuit denyRoles.
-- **—** — no default grant.
+- **—** — нет дефолтного гранта.
 
 ### orders.\*
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.orders.list` | bypass | all | bypass | L | L | — | L | L |
 | `operation.orders.view` | bypass | all | bypass | V | V | — | V | V |
 | `operation.orders.create` | bypass | all | bypass | C | — | — | — | — |
@@ -272,14 +272,14 @@ Shorthand:
 | `operation.orders.denyFullyUpateRecovery` | bypass | all | bypass | yes | yes | yes | yes | yes |
 | `operation.orders.denyPartialReturn` | bypass | all | bypass | yes | yes | yes | yes | yes |
 
-The `operation.orders.denyEdit*` permissions are **negative** flags:
-granting them blocks a category of order edits even for a role that
-otherwise has `operation.orders.update`. Yes means the deny applies.
+Разрешения `operation.orders.denyEdit*` — **негативные** флаги:
+выдача их роли блокирует категорию order-edit даже для роли, которая
+иначе имеет `operation.orders.update`. Yes означает, что deny применяется.
 
 ### finans.\*
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.finans.cashbox` | bypass | all | bypass | V | V | — | — | V |
 | `operation.finans.cashboxBalans` | bypass | all | bypass | — | V | — | — | — |
 | `operation.finans.cashboxUpdate` | bypass | all | bypass | — | U | — | — | — |
@@ -301,8 +301,8 @@ otherwise has `operation.orders.update`. Yes means the deny applies.
 
 ### clients.\*
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.clients.list` | bypass | all | bypass | L | L | L | L | L |
 | `operation.clients.view` | bypass | all | bypass | V | V | V | V | V |
 | `operation.clients.create` | bypass | all | bypass | C | — | — | — | — |
@@ -346,8 +346,8 @@ otherwise has `operation.orders.update`. Yes means the deny applies.
 
 ### stock.\*
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.stock.list` | bypass | all | bypass | L | — | — | — | L |
 | `operation.stock.detail` | bypass | all | bypass | V | — | — | — | V |
 | `operation.stock.create` | bypass | all | bypass | — | — | — | — | — |
@@ -378,13 +378,13 @@ otherwise has `operation.orders.update`. Yes means the deny applies.
 | `operation.stock.vsReturnEdit` | bypass | all | bypass | U | — | — | — | — |
 | `operation.stock.vsReturnView` | bypass | all | bypass | V | — | — | — | — |
 
-Role 20 (Stockman) — not in this table — receives the column-5
-equivalents plus `purchase`/`update`/`movement`.
+Роль 20 (Stockman) — не в этой таблице — получает эквиваленты колонки 5
+плюс `purchase`/`update`/`movement`.
 
 ### settings.\*
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.settings.user` | bypass | all | bypass | — | — | — | — | — |
 | `operation.settings.product` | bypass | all | bypass | — | — | — | — | — |
 | `operation.settings.productCategory` | bypass | all | bypass | — | — | — | — | — |
@@ -416,14 +416,14 @@ equivalents plus `purchase`/`update`/`movement`.
 | `operation.settings.unit` | bypass | all | bypass | — | — | — | — | — |
 | `operation.settings.smartUp` | bypass | all | bypass | — | — | — | — | — |
 
-`settings.*` is essentially a roles-1/2/3 zone. Operator may see a
-few read-only fragments wired by hand (e.g. unit lists embedded in
-order screens) but the canonical operations gate at admin level.
+`settings.*` — это по сути зона ролей 1/2/3. Оператор может видеть несколько
+read-only фрагментов, проводных вручную (например, unit-листы, встроенные в
+order-экраны), но канонические операции защищены на admin-уровне.
 
 ### reports.\*
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.reports.agent` | bypass | all | bypass | V | — | — | V | V |
 | `operation.reports.agentVisits` | bypass | all | bypass | V | — | — | V | V |
 | `operation.reports.analyze` | bypass | all | bypass | V | — | — | — | V |
@@ -459,21 +459,21 @@ order screens) but the canonical operations gate at admin level.
 
 ### rbac.\*
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.rbac.users` | bypass | — | bypass | — | — | — | — | — |
 | `operation.rbac.roles` | bypass | — | bypass | — | — | — | — | — |
 | `operation.rbac.tasks` | bypass | — | bypass | — | — | — | — | — |
 | `operation.rbac.operations` | bypass | — | bypass | — | — | — | — | — |
 
-Role 2 (filial admin) does **not** receive RBAC management by default
-to prevent privilege escalation by a filial-level admin assigning
-themselves cross-filial operations.
+Роль 2 (filial admin) **не** получает RBAC-управление по умолчанию,
+чтобы предотвратить privilege escalation, когда filial-level admin назначит
+себе cross-filial операции.
 
 ### dashboard.\*, supervayzer.\*, kpi.\*
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.dashboard.finans` | bypass | all | bypass | V | — | — | — | V |
 | `operation.dashboard.sales` | bypass | all | bypass | V | — | — | — | V |
 | `operation.dashboard.supervayzer` | bypass | all | bypass | — | — | — | V | — |
@@ -489,8 +489,8 @@ themselves cross-filial operations.
 
 ### audit, adt, doctor, planning, task, inventory, expeditor, agents
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.audit.all` | bypass | all | bypass | V | — | — | V | V |
 | `operation.adt.visit-report` | bypass | all | bypass | V | — | — | V | V |
 | `operation.adtAudit.list` | bypass | all | bypass | L | — | — | L | — |
@@ -548,8 +548,8 @@ themselves cross-filial operations.
 
 ### sms, billing, marking, idokon, filial, vs, other
 
-| Operation | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
-|-----------|---|---|---|---|---|---|---|---|
+| Операция | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 |
+|----------|---|---|---|---|---|---|---|---|
 | `operation.sms.list` | bypass | all | bypass | V | — | — | — | V |
 | `operation.sms.template` | bypass | all | bypass | — | — | — | — | — |
 | `operation.sms.package.buying` | bypass | all | bypass | — | — | — | — | — |
@@ -571,26 +571,26 @@ themselves cross-filial operations.
 
 ## Gotchas
 
-### allowRoles bypasses the entire RBAC graph
+### allowRoles обходит весь RBAC граф
 
-Even if a tenant admin clears every `authassignment` row for role 3,
-that user will still pass `H::access(...)` because the short-circuit in
-`H.php` lines 63–65 runs before the database lookup. If you want to
-actually deny a role-3 user, you must move them to a different role
-(typically 2 with explicit assignments).
+Даже если tenant-admin очистит каждую строку `authassignment` для роли 3,
+тот пользователь всё равно пройдёт `H::access(...)`, потому что short-circuit в
+`H.php` строки 63–65 запускается до database lookup’а. Если хотите
+фактически отказать role-3 пользователю, нужно перевести его на другую роль
+(обычно 2 с явными assignments).
 
-### denyRoles short-circuits before checkAccess
+### denyRoles short-circuit’ит до checkAccess
 
-Conversely, roles 4, 10, 11 are unconditionally rejected from `H::access`,
-even if you grant them every operation in the system. Their access
-path is api3 only. If a web view contains `H::access('operation.X',
-true)`, those users see a 403 even when the same screen would render
-for a guest after they log in as another role.
+Наоборот, роли 4, 10, 11 безусловно отклонены от `H::access`,
+даже если выдать им каждую операцию системы. Их путь
+доступа — только api3. Если web-view содержит `H::access('operation.X',
+true)`, эти пользователи видят 403, даже когда тот же экран отрендерится
+для гостя после их логина под другой ролью.
 
-### actionGetData does not re-check access
+### actionGetData не перепроверяет доступ
 
-A common pattern in legacy controllers (e.g.
-`orders/controllers/OrdersController.php`) is:
+Распространённый паттерн в legacy-контроллерах (напр.
+`orders/controllers/OrdersController.php`):
 
 ```php
 public function actionIndex() {
@@ -603,65 +603,64 @@ public function actionGetData() {
 }
 ```
 
-If the action returning JSON is ever exposed as a direct route
-(`/orders/orders/getData`), it bypasses the gate. Always re-check
-inside the data endpoint, or rely on the framework's `accessRules` /
-`filters` chain.
+Если action, возвращающий JSON, когда-нибудь экспонируется как прямой роут
+(`/orders/orders/getData`), он обходит gate. Всегда перепроверяйте
+внутри data-endpoint’а или полагайтесь на цепочку `accessRules` /
+`filters` фреймворка.
 
-### accessRules in controller can grant broader access than H::access
+### accessRules в контроллере может выдать более широкий доступ, чем H::access
 
-Some controllers (`clients/controllers/ClientController.php` line
-115–148) ship a hand-rolled `accessRules()` array that admits role 7
-to `index`, `jasonData`, etc. — without ever consulting `authitem`.
-That list is the actual access gate; the `H::access` call inside the
-action is the secondary gate. When you grep for "who can hit
-/clients/client/index?", you need to read **both**.
+Некоторые контроллеры (`clients/controllers/ClientController.php` строки
+115–148) поставляют hand-rolled `accessRules()` массив, допускающий роль 7
+к `index`, `jasonData` и т. д. — не консультируясь с `authitem`.
+Этот список — фактический access gate; вызов `H::access` внутри
+action — вторичный gate. Когда вы grep’аете на «кто может удариться по
+/clients/client/index?», нужно прочитать **оба**.
 
-### Role 20 (Stockman) is not in auth.php
+### Роль 20 (Stockman) не в auth.php
 
-The stock module uses `User::ROLE_STOCKMAN = 20` and switches on
-`Yii::app()->user->ROLE == 20` directly. There are no `authitem`
-rows for role 20. When a tenant migrates from raw role-int checks to
-RBAC, role 20 users typically lose access until the admin manually
-binds `role.stockman` (the suggested item name) to the relevant
-`operation.stock.*` entries.
+Модуль stock использует `User::ROLE_STOCKMAN = 20` и переключает на
+`Yii::app()->user->ROLE == 20` напрямую. Нет строк `authitem`
+для роли 20. Когда тенант мигрирует с raw role-int проверок на
+RBAC, пользователи роли 20 обычно теряют доступ, пока админ вручную
+не привяжет `role.stockman` (предложенное item-имя) к соответствующим
+операциям `operation.stock.*`.
 
-### The cache TTL is 600 seconds
+### Cache TTL — 600 секунд
 
-`DbAuthManager` caches the resolved permission set per (tenant, user)
-in `redis_app` for 600 s. After granting a new permission to a user
-that's currently logged in, expect up to 10 minutes before the change
-takes effect — or call `bumpUserVersion($userId)` from `Access.php`
-explicitly.
+`DbAuthManager` кэширует resolved permission set per (tenant, user)
+в `redis_app` на 600 с. После выдачи нового разрешения пользователю,
+который сейчас залогинен, ожидайте до 10 минут до того, как изменение
+вступит в силу — или явно вызовите `bumpUserVersion($userId)` из `Access.php`.
 
-### bindRoles only covers four roles
+### bindRoles покрывает только четыре роли
 
-`H::$bindRoles` only maps {5,6,8,9} to canonical RBAC item names. When
-a tenant admin changes a user's role to 2 (Administrator Filial) or 7
-(Partner), the `setUserRole` helper hits the `not_found` branch and
-returns an error. Those two roles must be configured via direct
-`authassignment` inserts in the RBAC admin UI.
+`H::$bindRoles` маппит только {5,6,8,9} в канонические RBAC item-имена. Когда
+tenant-админ меняет роль пользователя на 2 (Administrator Filial) или 7
+(Partner), хелпер `setUserRole` попадает в ветку `not_found` и
+возвращает ошибку. Эти две роли должны быть сконфигурированы прямыми
+вставками `authassignment` в RBAC admin UI.
 
-### denyEdit\* are positive flags meaning "block"
+### denyEdit\* — позитивные флаги, означающие «block»
 
-The `operation.orders.denyEdit*` family is **inverted**: granting them
-to a role blocks specific edit categories. So if you remove
-`operation.orders.denyEditAgent` from role 5, the operator gains the
-ability to reassign orders to different agents. This is the source of
-frequent footgun confusion when documenting per-role permissions.
+Семейство `operation.orders.denyEdit*` **инвертировано**: выдача их
+роли блокирует специфичные категории edit. Если вы уберёте
+`operation.orders.denyEditAgent` из роли 5, оператор получит
+возможность переназначать заказы разным агентам. Это источник
+частой footgun-путаницы при документировании per-role permissions.
 
-## How to test access
+## Как тестировать доступ
 
-For each role, here is one URL that should pass and one that should
-fail. Replace `example.salesdoc.io` with your tenant host. Log in as
-the role (use the seed `operator@example`, `kassir@example`, etc.) and
-hit each URL.
+Для каждой роли — один URL, который должен пройти, и один, который должен
+упасть. Замените `example.salesdoc.io` хостом вашего тенанта. Залогиньтесь как
+роль (используйте seed `operator@example`, `kassir@example` и т. д.) и
+ударьте по каждому URL.
 
 | ROLE | should pass | should 403 |
 |------|-------------|-----------|
-| 1 | `/settings/user/index` | n/a — bypasses everything |
+| 1 | `/settings/user/index` | n/a — обходит всё |
 | 2 | `/orders/orders/index` | `/access/backend/users` |
-| 3 | `/finans/cashbox/index` | n/a — bypasses everything |
+| 3 | `/finans/cashbox/index` | n/a — обходит всё |
 | 4 | `/api3/login` (POST) | `/orders/orders/index` (web) |
 | 5 | `/orders/orders/index` | `/finans/cashbox/index` |
 | 6 | `/finans/cashbox/index` | `/orders/createOrder/index` |
@@ -672,9 +671,9 @@ hit each URL.
 | 11 | `/api3/adt/storeCheck` (GET) | `/clients/client/index` (web) |
 | 20 | `/stock/stock/index` | `/orders/orders/index` |
 
-### Manual audit query
+### Ручной audit-запрос
 
-To list every operation actually granted to a user in a given filial:
+Перечислить каждую операцию, фактически выданную пользователю в данном филиале:
 
 ```sql
 SELECT a.itemname AS operation
@@ -684,7 +683,7 @@ WHERE a.userid = :user_id
 ORDER BY a.itemname;
 ```
 
-To list the full transitive closure (including inherited children):
+Перечислить полное транзитивное замыкание (включая унаследованных детей):
 
 ```sql
 WITH RECURSIVE walk(parent, child) AS (
@@ -700,13 +699,13 @@ SELECT DISTINCT child FROM walk WHERE child LIKE 'operation.%'
 ORDER BY child;
 ```
 
-## See also
+## См. также
 
-- [Auth and roles](./auth-and-roles.md) — canonical role list and
+- [Auth and roles](./auth-and-roles.md) — канонический список ролей и
   authentication paths.
-- [RBAC primer](./rbac.md) — table layout, cache wiring, how to add a
-  new permission.
-- [Operations catalog](./operations-catalog.md) — every
-  `operation.*` string with file:line references.
-- [sd-main landmines](./sd-main-landmines.md) — broader list of
+- [RBAC primer](./rbac.md) — table layout, cache-wiring, как добавить
+  новое разрешение.
+- [Каталог операций](./operations-catalog.md) — каждая
+  `operation.*` строка с file:line references.
+- [sd-main landmines](./sd-main-landmines.md) — более широкий список
   RBAC-adjacent footguns.

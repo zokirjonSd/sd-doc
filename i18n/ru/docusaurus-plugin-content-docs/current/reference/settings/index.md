@@ -1,43 +1,43 @@
 ---
 sidebar_position: 1
-title: Settings catalog
-audience: Backend engineers, ops, support
-summary: Every runtime toggle, feature flag and per-tenant setting across the three projects, grouped so you can find the right knob without grepping.
+title: Каталог настроек
+audience: Backend-инженеры, ops, поддержка
+summary: Все runtime-переключатели, feature-флаги и per-tenant настройки трёх проектов, сгруппированные так, чтобы найти нужный «рычаг» без grep.
 topics: [settings, toggles, feature-flags, params, server-settings, catalog]
 ---
 
-# Settings catalog
+# Каталог настроек
 
-Every project in the SalesDoctor ecosystem has several layers of configuration that change behaviour at runtime. This page is the index — pick the surface you need.
+Каждый проект экосистемы SalesDoctor имеет несколько слоёв конфигурации, которые меняют поведение в runtime. Эта страница — индекс: выберите нужную область.
 
-| Page | Surface | When to use |
-|------|---------|-------------|
-| [sd-main · server settings](./sd-main-server-settings.md) | Global / per-tenant flags read via `ServerSettings`, `Yii::app()->params`, and the dynamic `params.json` | You want to change how the whole tenant behaves — money rounding, visit distance, period-close enforcement, feature toggles |
-| [sd-main · tenant config](./sd-main-tenant-settings.md) | Per-tenant reference data tables — price types, bonus/discount rules, cashboxes, channels, trade types | You want to add a new price list, configure a promotion, change channel definitions |
-| [sd-billing · settings](./sd-billing-settings.md) | App-wide settings + reference data CRUD inside the billing platform | You manage the vendor side — currencies, classifications, cities, system log |
-| [sd-cs · settings](./sd-cs-settings.md) | HQ control-plane settings — saved pivots, filial visibility, role defaults | You manage HQ users, regions, and saved-report layouts |
+| Страница | Область | Когда использовать |
+|----------|---------|--------------------|
+| [sd-main · серверные настройки](./sd-main-server-settings.md) | Глобальные / per-tenant флаги, читаемые через `ServerSettings`, `Yii::app()->params` и динамический `params.json` | Хотите изменить поведение всего тенанта — округление денег, дистанция визита, контроль закрытия периода, feature-флаги |
+| [sd-main · конфигурация тенанта](./sd-main-tenant-settings.md) | Per-tenant справочные таблицы — типы цен, правила бонусов/скидок, кассы, каналы, типы торговли | Хотите добавить новый прайс-лист, настроить промо, изменить определения каналов |
+| [sd-billing · настройки](./sd-billing-settings.md) | Общие настройки приложения + CRUD справочных данных внутри биллинг-платформы | Управляете вендорской стороной — валюты, классификации, города, системный лог |
+| [sd-cs · настройки](./sd-cs-settings.md) | Настройки HQ control-plane — сохранённые сводные таблицы, видимость филиалов, дефолты ролей | Управляете HQ-пользователями, регионами и сохранёнными layout’ами отчётов |
 
-## Quick orientation
+## Краткая ориентация
 
-**Where does a setting actually live?**
+**Где реально живёт настройка?**
 
-- **Static config** — `protected/config/main.php`, `params.php`, `db.php`, `auth.php`. Changing requires a deploy.
-- **Dynamic params** — `protected/config/params.json` (sd-main). Editable at runtime through the settings UI or the `SaveDynamicParamAction` API. No deploy required; takes effect on next request.
-- **DB reference tables** — price types, currencies, bonus rules, channels. Edited through the standard CRUD UI. Takes effect immediately for new orders / new visits.
-- **Per-user preferences** — datatable column orders, default filters. Stored in `tableControl`. Affect only the editing user.
+- **Статический конфиг** — `protected/config/main.php`, `params.php`, `db.php`, `auth.php`. Изменение требует деплоя.
+- **Динамические параметры** — `protected/config/params.json` (sd-main). Редактируются в runtime через UI настроек или API `SaveDynamicParamAction`. Деплой не нужен; вступают в силу со следующим запросом.
+- **Справочные таблицы БД** — типы цен, валюты, правила бонусов, каналы. Редактируются через стандартный CRUD UI. Вступают в силу сразу для новых заказов / новых визитов.
+- **Per-user настройки** — порядок колонок datatable, дефолтные фильтры. Хранятся в `tableControl`. Влияют только на редактирующего пользователя.
 
-**Who can change what?**
+**Кто что может менять?**
 
-| Layer | Who can edit |
-|-------|--------------|
-| Static config | DevOps with shell access |
-| Dynamic params | Tenant admin with the `operation.settings.params` operation |
-| Reference tables | Tenant admin / power user (varies per table) |
-| Per-user preferences | The user themselves |
+| Слой | Кто может редактировать |
+|------|-------------------------|
+| Статический конфиг | DevOps с shell-доступом |
+| Динамические параметры | Tenant admin с операцией `operation.settings.params` |
+| Справочные таблицы | Tenant admin / power user (зависит от таблицы) |
+| Per-user настройки | Сам пользователь |
 
-## See also
+## См. также
 
-- [`settings` module reference](/docs/modules/settings) — UI surface for the toggles below
-- [Architecture / configuration](/docs/project/configuration) — file-by-file config breakdown
-- [Period-close concept](/docs/concepts/period-close) — the most consequential setting
-- [Security / RBAC](/docs/security/rbac) — the operation strings every gated setting checks against
+- [Справочник модуля `settings`](/docs/modules/settings) — UI-поверхность для переключателей ниже
+- [Архитектура / конфигурация](/docs/project/configuration) — пофайловый разбор конфигурации
+- [Концепция закрытия периода](/docs/concepts/period-close) — самая последствительная настройка
+- [Безопасность / RBAC](/docs/security/rbac) — строки операций, по которым проверяется каждая защищённая настройка

@@ -1,37 +1,38 @@
 ---
 sidebar_position: 2
-title: api3 module
+title: api3 moduli
 audience: [engineering, integrators, mobile]
-summary: JSON-RPC endpoint for the sd-manager mobile app. Single ManagerController, ten dispatched methods, phone-based auth gated by IP allowlist.
+summary: sd-manager mobil ilovasi uchun JSON-RPC endpoint. Bitta ManagerController, o'nta dispetcher qilingan metod, IP-allowlist ortidagi telefon asosidagi auth.
 topics: [sd-cs, api3, manager-app, json-rpc, mobile]
 ---
 
-# sd-cs `api3` module
+# sd-cs `api3` moduli
 
-`api3` is the JSON-RPC backend for the `sdmanager` mobile app used by
-brand-owner managers to inspect sales, balances, warehouses, and KPI
-across every dealer in a country. It has exactly one controller with one
-HTTP-callable action; everything else is dispatched in-process through
-the `method` field of the JSON-RPC envelope.
+`api3` — bu brend egasi menejerlari ishlatadigan `sdmanager` mobil
+ilovasi uchun JSON-RPC backend, mamlakatdagi har dilerda sotuvlar,
+qoldiqlar, omborlar va KPI ni tekshirish uchun. Unda aniq bitta
+kontroller bor, bitta HTTP-chaqirilishi mumkin bo'lgan amal bilan;
+qolgan hammasi JSON-RPC konvertning `method` maydoni orqali jarayon
+ichida dispetcher qilinadi.
 
-The module sits behind an IP allowlist - only the sdmanager.salesdoc.uz
-proxies (currently `37.143.15.206` and `178.218.201.191`) can authenticate.
-Per-request auth is by phone number against the HQ `User` table, gated to
-`ROLE_ADMIN` and `ROLE_MANAGER`.
+Modul IP-allowlist ortida — faqat sdmanager.salesdoc.uz proksilari
+(hozir `37.143.15.206` va `178.218.201.191`) autentifikatsiya qila
+oladi. So'rov bo'yicha auth — HQ `User` jadvaliga qarshi telefon raqami
+bo'yicha, `ROLE_ADMIN` va `ROLE_MANAGER` rollariga cheklangan.
 
-## Key features
+## Asosiy xususiyatlar
 
-| Feature | What it does | Owner role(s) |
+| Xususiyat | Nima qiladi | Egasining rol(lar)i |
 |---|---|---|
-| Phone-based login | Verifies the caller's phone exists, is active, and has manager role; logs them into the Yii session | admin, manager |
-| Daily summary | Per-day sales, returns, and target tracking for selected dealers | admin, manager |
-| Sales drilldown | Sales by period and dimension (filial, agent, client, product) | admin, manager |
-| Warehouse view | Stock balances aggregated across selected dealers | admin, manager |
-| Client info | Detail on one client across the dealer's database | admin, manager |
-| CS pivot reads | `dataCS`, `saleReportCS`, `getProductsCS` read pre-built HQ pivots (`cs_*`), not per-dealer loops | admin, manager |
-| CORS open | `Access-Control-Allow-Origin: *` so the mobile shell can call it from any origin | - |
+| Telefon asosidagi login | Chaqiruvchining telefoni mavjud, faol va menejer roliga ega ekanligini tekshiradi; Yii sessiyaga loginlaydi | admin, manager |
+| Kunlik xulosa | Tanlangan dilerlar uchun kunlik sotuvlar, qaytarishlar va maqsadlarni kuzatish | admin, manager |
+| Sotuvlar drilldown | Davr va o'lchov bo'yicha sotuvlar (filial, agent, mijoz, mahsulot) | admin, manager |
+| Ombor ko'rinishi | Tanlangan dilerlar bo'ylab agregatlangan qoldiqlar | admin, manager |
+| Mijoz ma'lumotlari | Diler bazasidagi bir mijoz haqida tafsilot | admin, manager |
+| CS pivot o'qishlari | `dataCS`, `saleReportCS`, `getProductsCS` oldindan qurilgan HQ pivotlarini (`cs_*`) o'qiydi, har diler bo'yicha sikllarsiz | admin, manager |
+| CORS ochiq | `Access-Control-Allow-Origin: *`, mobil qobiq har qanday origin dan chaqirishi uchun | - |
 
-## Folder
+## Papka
 
 ```
 protected/modules/api3/
@@ -39,45 +40,45 @@ protected/modules/api3/
     ManagerController.php   (1 action, 10 dispatched RPC methods)
 ```
 
-## Controllers
+## Kontrollerlar
 
-| Controller | Purpose | Actions | Auth |
+| Kontroller | Maqsadi | Amallar | Auth |
 |---|---|---|---|
-| `ManagerController` | Single JSON-RPC entry. Extends `JsonRPCController` (the platform's tiny dispatcher). Validates request, checks IP allowlist + phone, then calls the named private method | 1 | Phone match in `cs_user` + IP allowlist + `JsonRPCController::checkAuth` token |
+| `ManagerController` | Bitta JSON-RPC kirish nuqtasi. `JsonRPCController` ni (platformaning kichik dispetcheri) kengaytiradi. So'rovni tasdiqlaydi, IP-allowlist + telefonni tekshiradi, keyin nomlangan xususiy metodni chaqiradi | 1 | `cs_user` da telefon mosligi + IP-allowlist + `JsonRPCController::checkAuth` token |
 
-## The single action
+## Yagona amal
 
 | | |
 |---|---|
-| Route | `POST /api3/manager` (the `actionIndex` of `ManagerController`) |
+| Marshrut | `POST /api3/manager` (`ManagerController` ning `actionIndex` i) |
 | Content-Type | `application/json` |
-| CORS | Wide open (`*`), `GET, POST, OPTIONS`, headers `Content-Type, Authorization` |
-| Body | JSON-RPC 2.0-style: `{"id": <n>, "method": "<name>", "params": { ... }}` |
+| CORS | To'liq ochiq (`*`), `GET, POST, OPTIONS`, sarlavhalar `Content-Type, Authorization` |
+| Tana | JSON-RPC 2.0 uslubida: `{"id": <n>, "method": "<name>", "params": { ... }}` |
 | Dispatch | `actionIndex` -> validate -> `checkAuth(method)` -> `$this->{$method}($data)` |
-| Error envelope | `{code: <int>, message: <string>}` returned via `JsonRPCController::fail()` |
+| Xato konverti | `{code: <int>, message: <string>}` `JsonRPCController::fail()` orqali qaytariladi |
 
-If `method` is not in the allowlist (`methods()` private method):
+Agar `method` allowlist da (xususiy `methods()` metodida) bo'lmasa:
 
 ```json
 {"code": -32601, "message": "Method not found"}
 ```
 
-### Methods table
+### Metodlar jadvali
 
-| `method` | Purpose | Requires login | Notes |
+| `method` | Maqsadi | Login talab qiladi | Eslatmalar |
 |---|---|---|---|
-| `authByPhone` | Bootstrap login by phone number. Sets up a `UserIdentity` and logs into the Yii session for the duration of the request | no | Gated to allowlisted REMOTE_ADDR only |
-| `daily` | Daily sales / returns / plan for chosen dealers and date range | yes | Uses `dataCS` cache when available |
-| `sales` | Sales drilldown (period + filial + agent + client + product) | yes | Heaviest method |
-| `warehouse` | Stock balance across selected dealers | yes | |
-| `balance` | Receivables / payables totals | yes | |
-| `clientInfo` | One-client detail page | yes | |
-| `dataCS` | Read pre-built sd-cs pivots (`cs_*`) directly | yes | Avoids per-dealer loops |
-| `saleReportCS` | Sales report sourced from `cs_*` pivot tables | yes | |
-| `getProductsCS` | Catalog projection from `cs_*` | yes | Auto-collapses to category view when product count is over `productCount` (default 60) |
-| `checking` | Health/diag method for the mobile app | yes | |
+| `authByPhone` | Telefon raqami orqali bootstrap login. `UserIdentity` ni o'rnatadi va so'rov davomida Yii sessiyaga loginlaydi | yo'q | Faqat allowlisted REMOTE_ADDR ga |
+| `daily` | Tanlangan dilerlar va sana oralig'i uchun kunlik sotuvlar / qaytarishlar / reja | ha | Mavjud bo'lganda `dataCS` keshini ishlatadi |
+| `sales` | Sotuvlar drilldown (davr + filial + agent + mijoz + mahsulot) | ha | Eng og'ir metod |
+| `warehouse` | Tanlangan dilerlar bo'ylab qoldiqlar | ha | |
+| `balance` | Debitorlar / kreditorlar yig'indilari | ha | |
+| `clientInfo` | Bir mijoz tafsilot sahifasi | ha | |
+| `dataCS` | Oldindan qurilgan sd-cs pivotlarini (`cs_*`) bevosita o'qiydi | ha | Har diler bo'yicha sikllardan qochadi |
+| `saleReportCS` | `cs_*` pivot jadvallaridan olingan sotuvlar hisoboti | ha | |
+| `getProductsCS` | `cs_*` dan katalog proyeksiyasi | ha | Mahsulotlar soni `productCount` (standart 60) dan ko'p bo'lsa kategoriya ko'rinishiga avtomatik yig'iladi |
+| `checking` | Mobil ilova uchun health/diag metod | ha | |
 
-### Auth flow
+### Auth oqimi
 
 ```mermaid
 sequenceDiagram
@@ -102,57 +103,61 @@ sequenceDiagram
   CS-->>App: { result: { ... } }
 ```
 
-### Error codes
+### Xato kodlari
 
-| Code | Meaning |
+| Kod | Ma'no |
 |---|---|
-| `-32601` | Method not found |
-| `-40100` | User not found (no `cs_user` row with this phone) |
-| `-40102` | User inactive |
-| `-40103` | User does not have ADMIN/MANAGER role |
-| `-40104` | Remote IP not in allowlist (`<ip>: this server does not have access`) |
+| `-32601` | Metod topilmadi |
+| `-40100` | Foydalanuvchi topilmadi (bu telefon bilan `cs_user` qatori yo'q) |
+| `-40102` | Foydalanuvchi faol emas |
+| `-40103` | Foydalanuvchida ADMIN/MANAGER roli yo'q |
+| `-40104` | Masofaviy IP allowlist da emas (`<ip>: this server does not have access`) |
 
-## Cross-module touchpoints
+## Modullararo aloqalar
 
-- **HQ `User` table**: identity is the user's `phone` field, not their
-  login. Phone is the join key with the mobile-app database too. See
-  [user module](./user.md).
-- **`cs_*` pivots**: `dataCS`, `saleReportCS`, and `getProductsCS` skip
-  the per-dealer loop entirely and read from pivot tables prepared by
-  the `pivot` module. Faster, but only as fresh as the pivot's last
-  rebuild.
-- **`dealer` connection**: `daily`, `sales`, `warehouse`, `balance`,
-  `clientInfo` use the canonical per-dealer loop (see
-  [sd-cs - sd-main integration](../sd-main-integration.md)). They can be
-  slow on large country deployments.
-- **`api/V2Controller`**: a related, but separate, RPC-style endpoint for
-  a different mobile app. They share no code. See [api module](./api.md).
+- **HQ `User` jadvali**: identifikatsiya — bu foydalanuvchining `phone`
+  maydoni, uning login emas. Telefon — mobil ilova bazasi bilan ham
+  join kaliti. [user moduli](./user.md) ga qarang.
+- **`cs_*` pivotlari**: `dataCS`, `saleReportCS` va `getProductsCS` har
+  diler bo'yicha siklni butunlay o'tkazib yuboradi va `pivot` moduli
+  tomonidan tayyorlangan pivot jadvallaridan o'qiydi. Tezroq, lekin
+  pivotning so'nggi qayta qurilishi qanchalik yangi bo'lsa, shuncha yangi.
+- **`dealer` ulanishi**: `daily`, `sales`, `warehouse`, `balance`,
+  `clientInfo` har diler bo'yicha kanonik siklni ishlatadi
+  ([sd-cs - sd-main integratsiyasi](../sd-main-integration.md) ga qarang).
+  Katta mamlakat o'rnatishlarida sekin bo'lishi mumkin.
+- **`api/V2Controller`**: bog'liq, lekin alohida, boshqa mobil ilova uchun
+  RPC uslubidagi endpoint. Ular kodni bo'lishmaydi. [api moduli](./api.md)
+  ga qarang.
 
-## Gotchas
+## Tuzoqlar
 
-- **IP allowlist is hard-coded.** The two manager-proxy IPs live as a
-  literal array in `authByPhone()`. Moving the proxy means a code change
-  and deploy.
-- **`getProductsCS` collapses on size.** When the result would be more
-  than `productCount` (default 60) products, the controller silently
-  switches to category-level aggregation. The mobile app expects this -
-  do not change the threshold without coordinating.
-- **The dispatcher trusts the method name.** `$this->{$method}($data)`
-  is called by dynamic dispatch after a single `in_array` check against
-  `methods()`. Adding a new private method that is not in `methods()` is
-  safe; renaming an existing private method without updating `methods()`
-  is a silent break.
-- **Phone uniqueness is not enforced** at the DB level. If two `cs_user`
-  rows have the same phone, `findByAttributes` returns the first - which
-  may not be the operator who actually sent the request.
-- **CORS is fully open.** Any origin can POST to this endpoint and probe
-  for valid phones. The IP allowlist is the only thing stopping that.
+- **IP-allowlist hardkod qilingan.** Ikkita menejer-proksi IP `authByPhone()`
+  ichida literal massiv sifatida yashaydi. Proksini ko'chirish kod
+  o'zgarishini va deployni anglatadi.
+- **`getProductsCS` o'lcham bo'yicha yig'iladi.** Natija `productCount`
+  (standart 60) dan ko'p mahsulot bo'lsa, kontroller sukut bilan
+  kategoriya darajasidagi agregatsiyaga o'tadi. Mobil ilova buni
+  kutadi — chegarani muvofiqlashtirishsiz o'zgartirmang.
+- **Dispetcher metod nomiga ishonadi.** `$this->{$method}($data)` `methods()`
+  ga qarshi bitta `in_array` tekshiruvidan keyin dinamik dispatch orqali
+  chaqiriladi. `methods()` da bo'lmagan yangi xususiy metodni qo'shish
+  xavfsiz; mavjud xususiy metodni `methods()` ni yangilamasdan qayta
+  nomlash — bu jim sinishdir.
+- **Telefonning yagonaligi enforce qilinmagan** DB darajasida. Agar ikki
+  `cs_user` qatori bir xil telefonga ega bo'lsa, `findByAttributes`
+  birinchisini qaytaradi — bu so'rovni haqiqatda yuborgan operator
+  bo'lmasligi mumkin.
+- **CORS to'liq ochiq.** Har qanday origin bu endpointga POST qila oladi
+  va yaroqli telefonlarni zondlay oladi. IP-allowlist — buni to'xtatuvchi
+  yagona narsa.
 
-## See also
+## Shuningdek qarang
 
-- [api module](./api.md) - sister module with V2Controller (different
-  mobile client, different auth scheme)
-- [user module](./user.md) - the `cs_user` table that `authByPhone` queries
-- [sd-cs - sd-main integration](../sd-main-integration.md) - cross-dealer
-  read pattern used by the heavy RPC methods
-- [Security - auth and roles](../../security/auth-and-roles.md)
+- [api moduli](./api.md) - V2Controller ga ega opa-singil modul (boshqa
+  mobil mijoz, boshqa auth sxemasi)
+- [user moduli](./user.md) - `authByPhone` so'rovini yuboradigan `cs_user`
+  jadvali
+- [sd-cs - sd-main integratsiyasi](../sd-main-integration.md) - og'ir
+  RPC metodlari ishlatadigan diler aro o'qish naqshi
+- [Xavfsizlik - auth va rollar](../../security/auth-and-roles.md)

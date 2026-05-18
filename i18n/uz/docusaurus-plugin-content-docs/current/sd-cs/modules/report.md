@@ -1,98 +1,99 @@
 ---
 sidebar_position: 7
-title: "report · HQ reports"
+title: "report · HQ hisobotlari"
 audience: Backend engineers, QA, HQ analysts, country managers
-summary: 30 controllers, ~146 actions. The cross-dealer reporting layer at HQ — opens read-only connections to each dealer's d0_* schema via the dealer connection and aggregates server-side. Produces HTML, paginated JSON and Excel.
+summary: 30 kontroller, ~146 amal. HQ dagi diler aro hisobot qatlami — har dilerning d0_* sxemasiga dealer ulanishi orqali faqat-o'qish uchun ulanadi va server tomonida agregatlaydi. HTML, sahifalangan JSON va Excel ishlab chiqaradi.
 topics: [sd-cs, report, hq, aggregate, excel, pivot, dealer-loop]
 ---
 
-# `report` module
+# `report` moduli
 
-`sd-cs/protected/modules/report/` is the **cross-dealer reporting
-surface** of the HQ control plane. 30 controllers and ~146 actions
-all follow the same shape: take a filter form, fan out across the
-visible dealer filials, read from each dealer's `d0_*` tables, merge
-the rows in PHP, and return HTML / paginated JSON / Excel.
+`sd-cs/protected/modules/report/` — bu HQ boshqaruv tekisligining **diler
+aro hisobot yuzasi**. 30 kontroller va ~146 amal hammasi bir xil shaklni
+kuzatadi: filtr shaklini oladi, ko'rinadigan diler filiallari bo'ylab
+yelpig'ich qiladi, har dilerning `d0_*` jadvallaridan o'qiydi, qatorlarni
+PHP da birlashtiradi va HTML / sahifalangan JSON / Excel qaytaradi.
 
-There is **no caching layer** between the dealers and the HQ report
-output — every page-load re-runs the underlying SQL on every dealer
-the user can see. Tuning the WHERE clauses per controller is the
-primary performance lever.
+Dilerlar va HQ hisobot chiqishi o'rtasida **kesh qatlami yo'q** — har
+sahifa yuklanishi foydalanuvchi ko'ra oladigan har dilerda asosiy SQL ni
+qayta ishga tushiradi. Kontroller bo'yicha WHERE bandlarini sozlash —
+asosiy ishlash dastagi.
 
-## How this module differs from sd-main's `report`
+## Bu modul sd-main ning `report` moduldan qanday farq qiladi
 
-| | sd-main `report` | sd-cs `report` (this page) |
+| | sd-main `report` | sd-cs `report` (bu sahifa) |
 |---|---|---|
-| Scope | Single tenant — one filial's own DB | Many tenants — one HQ user sees N dealers at once |
-| Connection | `Yii::app()->db` (tenant DB) | `Yii::app()->dealer` swapped per filial inside a loop |
-| Filters | `filial_id` not present | `filial_id` array is *always* a top-level filter |
-| Persistence | None | Saved-filter / saved-pivot rows in `cs_*` config tables (PivotInventory, Movement, Planning) |
-| Excel pipeline | `xlsxwriter` (streaming) + PHPExcel | `PhpSpreadsheet` (PhpOffice) — in-memory, smaller default ceilings |
+| Qamrov | Bitta tenant — bitta filialning o'z bazasi | Ko'p tenant — bitta HQ foydalanuvchi N dilerni bir vaqtda ko'radi |
+| Ulanish | `Yii::app()->db` (tenant bazasi) | `Yii::app()->dealer` sikl ichida har filialga almashtiriladi |
+| Filtrlar | `filial_id` yo'q | `filial_id` massivi *doim* yuqori darajadagi filtr |
+| Saqlash | Yo'q | `cs_*` config jadvallarida saqlangan-filtr / saqlangan-pivot qatorlari (PivotInventory, Movement, Planning) |
+| Excel quvuri | `xlsxwriter` (oqim) + PHPExcel | `PhpSpreadsheet` (PhpOffice) — xotirada, kichikroq standart shiftlar |
 
-If you're after the per-tenant report families (sale-detail, RFM,
-defect, expeditor, visit, etc.) you want the
-[sd-main `report` module](/docs/modules/report) instead.
+Agar sizga tenant bo'yicha hisobot oilalari (sale-detail, RFM, defect,
+expeditor, visit va h.k.) kerak bo'lsa, sizga
+[sd-main `report` moduli](/docs/modules/report) kerak.
 
-## Report catalog
+## Hisobotlar katalogi
 
-30 controllers, sorted by action count:
+30 kontroller, amallar soni bo'yicha tartiblangan:
 
-| Controller | Purpose | # actions | Workflow page |
+| Kontroller | Maqsadi | # amallar | Workflow sahifasi |
 |---|---|---:|---|
-| `PivotInventory` | Cross-dealer stock pivot — the biggest controller. Saved reports + dashboards. | 22 | [pivot-inventory](/docs/sd-cs/workflows/pivot-inventory) |
-| `Store` | Stock per warehouse — value, volume, count; daily & monthly. | 13 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
-| `Inventory` | Inventory snapshot — by product / by store / by category. | 9 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
-| `Sell` | Consolidated sales pulse across all visible filials. | 8 | [report-sell](/docs/sd-cs/workflows/report-sell), [report-sale](/docs/sd-cs/workflows/report-sale) |
-| `Classification` | Client classification rollups (A/B/C, channels, segments). | 6 | — |
-| `SummaryBonus` | Aggregated bonus accrual / payout across dealers. | 6 | — |
-| `Movement` | Stock-movement pivot — receipts, transfers, write-offs. | 5 | — |
-| `Nmedov` | Tenant-specific "Nmedov" sales pivot. | 5 | — |
-| `Photo` | Photo-merchandising audit results per dealer. | 5 | [report-photo](/docs/sd-cs/workflows/report-photo) |
-| `PlanProduct` | Plan-vs-fact per product across dealers. | 5 | [report-plan](/docs/sd-cs/workflows/report-plan) |
-| `Planning` | Plan setup + plan-vs-fact summary. | 5 | [report-plan](/docs/sd-cs/workflows/report-plan) |
-| `Purchase` | Purchase-order rollups (supplier-side). | 5 | — |
-| `Stock` | Stock by SKU with reorder-point flags. | 5 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
-| `Agent` | Agent-level sales rollup. | 4 | [report-agent](/docs/sd-cs/workflows/report-agent) |
-| `BonusSale` | Bonus-driven sales attribution. | 4 | — |
-| `Material` | Marketing-material distribution audit. | 4 | — |
-| `Neon` | Tenant-specific "Neon" pivot. | 4 | — |
-| `Okb` | OKB (overall client base) coverage rate. | 4 | — |
-| `Akb` | AKB (active client base) coverage rate. | 3 | — |
-| `AnalyzeAkb` | AKB trend / dynamics analysis. | 3 | — |
-| `Plan` | Plan summary (day / month). | 3 | [report-plan](/docs/sd-cs/workflows/report-plan) |
-| `AgentVisit` | Agent visit-coverage report. | 2 | [report-agent](/docs/sd-cs/workflows/report-agent) |
-| `AkbCategory` | AKB sliced by product category. | 2 | — |
-| `Bonus` | Promo-bonus distribution view. | 2 | — |
-| `ClientData` | Client-master rollup across dealers. | 2 | — |
-| `Debt` | Outstanding-debt rollup. | 2 | [report-debt](/docs/sd-cs/workflows/report-debt) |
-| `Kpi` | KPI calculation — streamed JSON response. | 2 | [report-kpi](/docs/sd-cs/workflows/report-kpi) |
-| `Licence` | Licence-usage per dealer. | 2 | — |
-| `Log` | Operator action log viewer. | 2 | — |
-| `Shipper` | Shipper / expeditor performance. | 2 | — |
+| `PivotInventory` | Diler aro stok pivoti — eng katta kontroller. Saqlangan hisobotlar + dashboardlar. | 22 | [pivot-inventory](/docs/sd-cs/workflows/pivot-inventory) |
+| `Store` | Ombor bo'yicha stok — qiymat, hajm, soni; kunlik va oylik. | 13 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
+| `Inventory` | Inventar snapshot — mahsulot / ombor / kategoriya bo'yicha. | 9 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
+| `Sell` | Hamma ko'rinadigan filiallar bo'yicha jamlangan sotuvlar puli. | 8 | [report-sell](/docs/sd-cs/workflows/report-sell), [report-sale](/docs/sd-cs/workflows/report-sale) |
+| `Classification` | Mijoz tasnifi yig'indilari (A/B/C, kanallar, segmentlar). | 6 | — |
+| `SummaryBonus` | Dilerlar bo'yicha agregatlangan bonus hisoblanishi / to'lovi. | 6 | — |
+| `Movement` | Stok harakati pivoti — kirimlar, ko'chirishlar, hisobdan chiqarishlar. | 5 | — |
+| `Nmedov` | Tenantga xos "Nmedov" sotuvlar pivoti. | 5 | — |
+| `Photo` | Har diler bo'yicha foto-merchandising audit natijalari. | 5 | [report-photo](/docs/sd-cs/workflows/report-photo) |
+| `PlanProduct` | Dilerlar bo'yicha mahsulot bo'yicha reja vs fakt. | 5 | [report-plan](/docs/sd-cs/workflows/report-plan) |
+| `Planning` | Reja sozlamasi + plan-vs-fact xulosasi. | 5 | [report-plan](/docs/sd-cs/workflows/report-plan) |
+| `Purchase` | Xarid buyurtmalari yig'indilari (yetkazib beruvchi tomoni). | 5 | — |
+| `Stock` | Qayta buyurtma nuqtasi bayroqlari bilan SKU bo'yicha stok. | 5 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
+| `Agent` | Agent darajasidagi sotuvlar yig'indisi. | 4 | [report-agent](/docs/sd-cs/workflows/report-agent) |
+| `BonusSale` | Bonus boshqargan sotuvlar atributsiyasi. | 4 | — |
+| `Material` | Marketing materiallari tarqatish auditi. | 4 | — |
+| `Neon` | Tenantga xos "Neon" pivoti. | 4 | — |
+| `Okb` | OKB (umumiy mijozlar bazasi) qamrov darajasi. | 4 | — |
+| `Akb` | AKB (faol mijozlar bazasi) qamrov darajasi. | 3 | — |
+| `AnalyzeAkb` | AKB trendi / dinamika tahlili. | 3 | — |
+| `Plan` | Reja xulosasi (kun / oy). | 3 | [report-plan](/docs/sd-cs/workflows/report-plan) |
+| `AgentVisit` | Agent tashrif qamrovi hisoboti. | 2 | [report-agent](/docs/sd-cs/workflows/report-agent) |
+| `AkbCategory` | Mahsulot kategoriyasi bo'yicha kesilgan AKB. | 2 | — |
+| `Bonus` | Promo-bonus tarqatish ko'rinishi. | 2 | — |
+| `ClientData` | Dilerlar bo'yicha mijoz-master yig'indisi. | 2 | — |
+| `Debt` | To'lanmagan qarz yig'indisi. | 2 | [report-debt](/docs/sd-cs/workflows/report-debt) |
+| `Kpi` | KPI hisoblash — oqimli JSON javob. | 2 | [report-kpi](/docs/sd-cs/workflows/report-kpi) |
+| `Licence` | Diler bo'yicha litsenziya foydalanish. | 2 | — |
+| `Log` | Operator amali log ko'rsatuvchi. | 2 | — |
+| `Shipper` | Shipper / ekspeditor ishlashi. | 2 | — |
 
-Source: `protected/modules/report/controllers/*Controller.php`. Action
-totals taken from `grep -c "public function action"` on each file.
+Manba: `protected/modules/report/controllers/*Controller.php`. Amallar
+yig'indisi har faylda `grep -c "public function action"` dan olingan.
 
-## Common report mechanics
+## Umumiy hisobot mexanikasi
 
-Every controller in this module is a thin variation on the same
-recipe. Knowing it once means you can read any of the 30.
+Bu moduldagi har kontroller bir xil retseptning yupqa o'zgarishi.
+Uni bir marta bilish — 30 dan har birini o'qiy olish degani.
 
-1. `actionIndex` renders the filter form. It assembles dropdowns
-   (regions, territories, product groups, price types) from
-   `Yii::app()->db` (the `cs_*` config DB).
-2. An AJAX call posts the filter values to `actionGetData` (or
-   `actionPivotData`, `actionGetClients`, etc.).
-3. `BaseModel::getOwnModels()` returns the filial rows the current HQ
-   user is allowed to see (filtered by `cs_user_filial`).
-4. The controller loops over each filial, calling
-   `Model::setFilial($prefix)->tableName()` to rewrite the
-   model's table name to the dealer-side `d0_fN_<table>` form.
-5. Raw SQL is issued through `Yii::app()->dealer->createCommand(...)`.
-   Result rows are merged into an in-memory PHP array keyed by the
-   pivot dimensions.
-6. The merged array is serialised as JSON (HTML view) or written into
-   a `PhpSpreadsheet` workbook (`actionExport*`).
+1. `actionIndex` filtr shaklini render qiladi. U `Yii::app()->db`
+   (`cs_*` config bazasi) dan dropdownlarni (mintaqalar, hududlar,
+   mahsulot guruhlari, narx turlari) yig'adi.
+2. AJAX chaqiriq filtr qiymatlarini `actionGetData` ga (yoki
+   `actionPivotData`, `actionGetClients` va h.k.) POST qiladi.
+3. `BaseModel::getOwnModels()` joriy HQ foydalanuvchisi ko'rishga
+   ruxsat etilgan filial qatorlarini qaytaradi (`cs_user_filial`
+   tomonidan filtrlangan).
+4. Kontroller har filial bo'yicha aylantirib, model jadval nomini
+   diler tomonidagi `d0_fN_<table>` shakliga qayta yozish uchun
+   `Model::setFilial($prefix)->tableName()` ni chaqiradi.
+5. Xom SQL `Yii::app()->dealer->createCommand(...)` orqali beriladi.
+   Natija qatorlari pivot o'lchamlari bo'yicha kalitlangan xotiradagi
+   PHP massiviga birlashtiriladi.
+6. Birlashgan massiv JSON sifatida (HTML ko'rinish) serializatsiya
+   qilinadi yoki `PhpSpreadsheet` workbookga (`actionExport*`) yoziladi.
 
 ```mermaid
 sequenceDiagram
@@ -117,220 +118,225 @@ sequenceDiagram
   Note over U,W: Excel export re-runs the same loop into PhpSpreadsheet
 ```
 
-`Yii::app()->dealer` is the single connection used inside the loop —
-`setFilial($prefix)` only rewrites the table name on the model, it
-does not switch DB. See [Multi-DB](/docs/sd-cs/multi-db) for the
-schema map.
+`Yii::app()->dealer` — bu sikl ichida ishlatiladigan yagona ulanish —
+`setFilial($prefix)` faqat modelda jadval nomini qayta yozadi, u
+bazani almashtirmaydi. Sxema xaritasi uchun
+[Multi-DB](/docs/sd-cs/multi-db) ga qarang.
 
-### Streamed JSON (Kpi only)
+### Oqimli JSON (faqat Kpi)
 
-`KpiController::actionGetData` writes its response chunk by chunk:
+`KpiController::actionGetData` o'z javobini bo'lak-bo'lak yozadi:
 
-- it sends `Content-Type: application/json; charset=utf-8` then
-  `echo "["`,
-- it `echo`s a JSON fragment after each filial,
-- it closes the array with `]`.
+- `Content-Type: application/json; charset=utf-8`, keyin `echo "["`
+  yuboradi,
+- har filialdan keyin JSON parchasini `echo` qiladi,
+- massivni `]` bilan yopadi.
 
-This avoids holding the whole KPI matrix in memory for a multi-dealer
-month. No other controller currently uses this pattern — the rest
-build the full result then `json_encode` it once.
+Bu ko'p dilerli oy uchun butun KPI matritsasini xotirada saqlashdan
+qochish imkonini beradi. Hozir boshqa hech bir kontroller bu naqshni
+ishlatmaydi — qolganlari to'liq natijani qurib, keyin `json_encode`
+bir marta qiladi.
 
-## Top 5 controllers in detail
+## 5 ta yuqori kontroller batafsil
 
-### `PivotInventoryController` (22 actions)
+### `PivotInventoryController` (22 amal)
 
-The single largest controller in the module. Backs the
-*Stock Pivot* page: the HQ user picks dimensions (filial, region,
-territory, product category, group, subcategory, client category /
-channel) and the controller renders a saveable pivot.
+Moduldagi eng katta kontroller. *Stock Pivot* sahifasini ta'minlaydi:
+HQ foydalanuvchi o'lchamlarni (filial, mintaqa, hudud, mahsulot
+kategoriyasi, guruh, subkategoriya, mijoz kategoriyasi / kanali) tanlaydi
+va kontroller saqlanadigan pivotni render qiladi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Render the pivot UI shell. |
-| `actionCommonCatalog` | Common product/dealer catalog feed for the dimension picker. |
-| `actionDilerCatalog` | Per-dealer catalog feed for cross-dealer SKUs. |
-| `actionPivotData` | The main pivot — fans out across dealers and aggregates. |
-| `actionReports` | List saved pivot configurations for the current user. |
-| `actionSaveReport` | Persist a filter+layout combo as a named pivot in `cs_*`. |
-| `actionDeleteReport` | Remove a saved pivot. |
-| `actionFilials` | Filial dimension picker. |
-| `actionInventoryTypes` | Inventory-type filter source. |
-| `actionProductCats` | Product-category dimension. |
-| `actionProductGroups` | Product-group dimension. |
-| `actionProductSubcats` | Product-subcategory dimension. |
-| `actionClientCats` | Client-category dimension. |
-| `actionClientChannels` | Client-channel dimension. |
-| `actionUnits` | Unit-of-measure dimension. |
-| `actionProducts` | Product dimension (large list — paginated). |
-| `actionTerritories` | Territory dimension. |
-| `actionRegions` | Region dimension. |
-| `actionDashboard` | Renders the inventory-dashboard tile shell. |
-| `actionDashboardData` | Tile data feed for the dashboard. |
-| `actionOkb_inv` | OKB-inventory cross-pivot (clients × stock-on-hand). |
-| `actionCategoryData` | Category-level rollup for the dashboard. |
+| `actionIndex` | Pivot UI qobig'ini render qilish. |
+| `actionCommonCatalog` | O'lcham tanlash uchun umumiy mahsulot/diler katalog feed. |
+| `actionDilerCatalog` | Diler aro SKU lar uchun har diler katalog feed. |
+| `actionPivotData` | Asosiy pivot — dilerlar bo'ylab yelpig'ich va agregatlash. |
+| `actionReports` | Joriy foydalanuvchi uchun saqlangan pivot konfiguratsiyalarini ro'yxatlash. |
+| `actionSaveReport` | Filtr+tartib birlashmasini `cs_*` da nomlangan pivot sifatida saqlash. |
+| `actionDeleteReport` | Saqlangan pivotni olib tashlash. |
+| `actionFilials` | Filial o'lchami tanlovi. |
+| `actionInventoryTypes` | Inventar-turi filtr manbai. |
+| `actionProductCats` | Mahsulot-kategoriyasi o'lchami. |
+| `actionProductGroups` | Mahsulot-guruhi o'lchami. |
+| `actionProductSubcats` | Mahsulot-subkategoriyasi o'lchami. |
+| `actionClientCats` | Mijoz-kategoriyasi o'lchami. |
+| `actionClientChannels` | Mijoz-kanali o'lchami. |
+| `actionUnits` | O'lchov birligi o'lchami. |
+| `actionProducts` | Mahsulot o'lchami (katta ro'yxat — sahifalangan). |
+| `actionTerritories` | Hudud o'lchami. |
+| `actionRegions` | Mintaqa o'lchami. |
+| `actionDashboard` | Inventar-dashboard plitkasi qobig'ini render qiladi. |
+| `actionDashboardData` | Dashboard uchun plitka ma'lumotlari feed. |
+| `actionOkb_inv` | OKB-inventar cross-pivoti (mijozlar × stok-qoldiq). |
+| `actionCategoryData` | Dashboard uchun kategoriya darajasidagi yig'indi. |
 
-### `StoreController` (13 actions)
+### `StoreController` (13 amal)
 
-Stock-per-warehouse report. Three time slices (one-shot,
-daily-rolling, monthly) each with their own data-feed and Excel
-endpoints.
+Ombor bo'yicha stok hisoboti. Uchta vaqt kesimi (bir martalik,
+kunlik-aylanma, oylik), har biri o'z ma'lumotlar feed va Excel
+endpointiga ega.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Stock-per-warehouse form. |
-| `actionGetData` | Aggregate stock by warehouse for the current filter. |
-| `actionGetProducts` | Drill-down: stock per SKU for the chosen warehouse(s). |
-| `actionExport` | Excel of the warehouse rollup. |
-| `actionExportProducts` | Excel of the SKU drill-down. |
-| `actionDaily` | Daily-rolling stock view (last N days). |
-| `actionGetDailyData` | Data feed for the daily view. |
-| `actionGetDailyProducts` | Per-SKU rows for the daily view. |
-| `actionExportDaily` | Excel of the daily view (style 1). |
-| `actionExportDaily2` | Excel of the daily view (style 2 — alternate layout). |
-| `actionExportDaily1Products` | Per-SKU Excel for the daily view (style 1). |
-| `actionExportDaily2Products` | Per-SKU Excel for the daily view (style 2). |
-| `actionGetMonthlyData` | Monthly rollup feed. |
+| `actionIndex` | Ombor bo'yicha stok shakli. |
+| `actionGetData` | Joriy filtr uchun ombor bo'yicha agregatlangan stok. |
+| `actionGetProducts` | Drill-down: tanlangan ombor(lar) uchun SKU bo'yicha stok. |
+| `actionExport` | Ombor yig'indisi Excel. |
+| `actionExportProducts` | SKU drill-down Excel. |
+| `actionDaily` | Kunlik-aylanma stok ko'rinishi (so'nggi N kun). |
+| `actionGetDailyData` | Kunlik ko'rinish uchun ma'lumotlar feed. |
+| `actionGetDailyProducts` | Kunlik ko'rinish uchun SKU bo'yicha qatorlar. |
+| `actionExportDaily` | Kunlik ko'rinish Excel (uslub 1). |
+| `actionExportDaily2` | Kunlik ko'rinish Excel (uslub 2 — alternativ tartib). |
+| `actionExportDaily1Products` | Kunlik ko'rinish uchun SKU bo'yicha Excel (uslub 1). |
+| `actionExportDaily2Products` | Kunlik ko'rinish uchun SKU bo'yicha Excel (uslub 2). |
+| `actionGetMonthlyData` | Oylik yig'indi feed. |
 
-### `SellController` (8 actions)
+### `SellController` (8 amal)
 
-The "consolidated sales pulse." Sees every filial the user can
-access; merges Order + OrderDetail rows from each. See the
-[report-sell workflow](/docs/sd-cs/workflows/report-sell) for the
-end-user view.
+"Jamlangan sotuvlar puli". Foydalanuvchi kirishi mumkin bo'lgan har
+filialni ko'radi; har birining Order + OrderDetail qatorlarini
+birlashtiradi. Oxirgi foydalanuvchi ko'rinishi uchun
+[report-sell workflow](/docs/sd-cs/workflows/report-sell) ga qarang.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Sales filter form (filial, region, group, brand, period). |
-| `actionGetFilials` | Filial dropdown source — visible filials only. |
-| `actionGetData` | Aggregate sales by the chosen dimension. |
-| `actionGetClients` | Drill-down by client. |
-| `actionGetStore` | Drill-down by warehouse. |
-| `actionGetProducts` | Drill-down by SKU. |
-| `actionExport` | Excel of the rollup. |
-| `actionExportProducts` | Excel of the SKU drill-down. |
+| `actionIndex` | Sotuvlar filtr shakli (filial, mintaqa, guruh, brend, davr). |
+| `actionGetFilials` | Filial dropdown manbai — faqat ko'rinadigan filiallar. |
+| `actionGetData` | Tanlangan o'lcham bo'yicha agregatlangan sotuvlar. |
+| `actionGetClients` | Mijoz bo'yicha drill-down. |
+| `actionGetStore` | Ombor bo'yicha drill-down. |
+| `actionGetProducts` | SKU bo'yicha drill-down. |
+| `actionExport` | Yig'indi Excel. |
+| `actionExportProducts` | SKU drill-down Excel. |
 
-### `MovementController` (5 actions)
+### `MovementController` (5 amal)
 
-Stock-movement pivot — receipts (purchase), transfers, write-offs,
-sales-outflow. Persists saved layouts the same way PivotInventory
-does.
+Stok harakati pivoti — kirimlar (xarid), ko'chirishlar, hisobdan
+chiqarishlar, sotuv chiqishi. Saqlangan tartiblarni PivotInventory
+qilgani kabi saqlaydi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Movement-pivot UI shell. |
-| `actionPivotData` | Movement rows aggregated across dealers. |
-| `actionReports` | List saved movement layouts. |
-| `actionSaveReport` | Save a movement-pivot layout. |
-| `actionDeleteReport` | Remove a saved layout. |
+| `actionIndex` | Movement-pivot UI qobig'i. |
+| `actionPivotData` | Dilerlar bo'yicha agregatlangan harakat qatorlari. |
+| `actionReports` | Saqlangan movement tartiblarini ro'yxatlash. |
+| `actionSaveReport` | Movement-pivot tartibini saqlash. |
+| `actionDeleteReport` | Saqlangan tartibni olib tashlash. |
 
-### `PhotoController` (5 actions)
+### `PhotoController` (5 amal)
 
-Photo-merchandising audit. Each photo lives in the dealer's object
-store; this controller catalogs the audit decisions but does not
-host the binaries. See [report-photo](/docs/sd-cs/workflows/report-photo).
+Foto-merchandising audit. Har bir foto dilerning ob'ekt saqlovchisida
+yashaydi; bu kontroller audit qarorlarini kataloglaydi, lekin
+binarylarni o'zida joylamaydi.
+[report-photo](/docs/sd-cs/workflows/report-photo) ga qarang.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Photo-audit filter form. |
-| `actionGetData` | Audit-result counts grouped by filter dimension. |
-| `actionGetClients` | Drill-down by client. |
-| `actionGetFilials` | Filial dropdown source. |
-| `actionGetPhotos` | Paginated photo list with audit verdicts. |
+| `actionIndex` | Foto-audit filtr shakli. |
+| `actionGetData` | Filtr o'lchami bo'yicha guruhlangan audit-natija sanovlari. |
+| `actionGetClients` | Mijoz bo'yicha drill-down. |
+| `actionGetFilials` | Filial dropdown manbai. |
+| `actionGetPhotos` | Audit hukmlari bilan sahifalangan foto ro'yxati. |
 
-## Cross-module touchpoints
+## Modullararo aloqalar
 
-### Reads (per-dealer `d0_*`)
+### O'qishlar (per-dealer `d0_*`)
 
-| Controller family | Dealer tables read |
+| Kontrollerlar oilasi | O'qiladigan diler jadvallari |
 |---|---|
 | PivotInventory, Stock, Store, Inventory, Movement | `d0_fN_store`, `d0_fN_store_remains`, `d0_fN_order_detail`, `d0_fN_order`, `d0_product` |
 | Sell, Agent, AgentVisit, Plan, PlanProduct, Planning | `d0_fN_order`, `d0_fN_order_detail`, `d0_fN_client`, `d0_fN_visiting`, `d0_fN_plan`, `d0_fN_agent` |
 | Akb, AkbCategory, AnalyzeAkb, Okb, ClientData, Classification | `d0_fN_client`, `d0_fN_client_transaction`, `d0_fN_visiting` |
 | Debt, BonusSale, SummaryBonus, Bonus | `d0_fN_order`, `d0_fN_client_transaction`, `d0_fN_bonus`, `d0_fN_kpi` |
 | Kpi | `d0_fN_kpi`, `d0_fN_kpi_task`, `d0_fN_kpi_task_template`, `d0_fN_supervayzer`, `d0_fN_user` |
-| Photo, Material, Log, Shipper, Neon, Nmedov, Purchase, Licence | tenant-specific tables — see the controller source |
+| Photo, Material, Log, Shipper, Neon, Nmedov, Purchase, Licence | tenantga xos jadvallar — kontroller manbasiga qarang |
 
-### Writes (HQ `cs_*` only)
+### Yozishlar (faqat HQ `cs_*`)
 
-The report module never writes to dealer DBs. The only writes are to
-HQ config tables that persist saved filter / pivot layouts:
+Report moduli hech qachon diler bazalariga yozmaydi. Yagona yozishlar
+saqlangan filtr / pivot tartiblarini saqlovchi HQ config jadvallariga:
 
-| Controller | Save table |
+| Kontroller | Saqlash jadvali |
 |---|---|
-| `PivotInventoryController` | saved-report rows scoped to `user_id` |
-| `MovementController` | same shape, separate table |
-| `PlanningController` | plan-template saves |
+| `PivotInventoryController` | `user_id` ga qamrov qilingan saqlangan-hisobot qatorlari |
+| `MovementController` | bir xil shakl, alohida jadval |
+| `PlanningController` | reja-shablon saqlashlari |
 
-See [Reports & pivots overview](/docs/sd-cs/reports-pivots) for the
-saved-pivot schema and [Data schemes](/docs/sd-cs/data-schemes) for
-the underlying `cs_*` config tables.
+Saqlangan-pivot sxemasi uchun
+[Hisobotlar va pivotlar umumiy](/docs/sd-cs/reports-pivots) ga va asosiy
+`cs_*` config jadvallari uchun [Ma'lumot sxemalari](/docs/sd-cs/data-schemes)
+ga qarang.
 
-## Gotchas
+## Tuzoqlar
 
-- **N-dealer queries.** Every report iterates over the user's visible
-  filials. A country-manager view with 30 dealers issues 30 round
-  trips per report-load — each with its own query plan. Add WHERE
-  clauses early in the per-filial SQL, not in the merge step.
-- **No caching.** Nothing in this module memoises results. Pressing
-  *Apply* re-runs the full fan-out. If the same filter ran 30s ago
-  the controller still issues the SQL.
-- **Excel size ceilings.** Exports go through `PhpSpreadsheet`
-  in-memory. The PHP request runs out of memory long before Excel
-  runs out of rows; ~50k rows is the practical ceiling per export.
-  Heavy exports should be split by month / region.
-- **Streamed JSON is one-off.** Only `KpiController::actionGetData`
-  streams. Every other large-result controller builds the full PHP
-  array first, then `json_encode`s once. Don't assume the rest stream
-  just because Kpi does.
-- **Saved pivots are user-scoped.** Saved-report rows live in `cs_*`
-  with `user_id`. A user does not see another user's saved pivots
-  unless they share a config row — there is no team / role-level
-  share. RBAC gates the controller, not individual saves.
-- **`allowedActions` bypasses page RBAC.** Most controllers list
-  data-feed actions (`getData`, `getClients`, ...) in
-  `$allowedActions`. Those actions are *not* re-checked against
-  `cs_access_role`. RBAC only gates `actionIndex`. If a feed action
-  leaks data the user shouldn't see, RBAC will not stop it — the
-  filial loop must.
-- **`setFilial` is per-call.** `Model::setFilial($prefix)` rewrites
-  the model's table name *for that model instance only*. Re-using
-  the same model across filials without re-calling `setFilial` will
-  silently target the previous filial's table.
-- **Tenant-specific controllers (`Neon`, `Nmedov`).** These are
-  hard-wired to specific customers' schemas. Do not generalise — if a
-  third tenant needs a similar report, write a new controller.
+- **N-diler so'rovlar.** Har hisobot foydalanuvchining ko'rinadigan
+  filiallari bo'ylab aylantiriladi. 30 dilerli country-manager
+  ko'rinishi har hisobot yuklash uchun 30 round-trip beradi — har biri
+  o'z so'rov rejasi bilan. WHERE bandlarini har filial SQL ida erta
+  qo'shing, birlashtirish bosqichida emas.
+- **Kesh yo'q.** Bu moduldagi hech narsa natijalarni eslab qolmaydi.
+  *Apply* bosish to'liq yelpig'ichni qayta ishga tushiradi. Agar bir xil
+  filtr 30 soniya oldin ishlagan bo'lsa — kontroller baribir SQL ni beradi.
+- **Excel o'lcham shiftlari.** Eksportlar `PhpSpreadsheet` orqali
+  xotirada o'tadi. PHP so'rovi xotirani Excel qatorlardan oldin
+  tugatadi; ~50k qator har eksport uchun amaliy shift. Og'ir eksportlar
+  oy / mintaqa bo'yicha bo'linishi kerak.
+- **Oqimli JSON bir martalik.** Faqat `KpiController::actionGetData`
+  oqim qiladi. Har boshqa large-result kontroller avval to'liq PHP
+  massivini quradi, keyin `json_encode` bir marta qiladi. Kpi qilgani
+  uchun qolganlar oqim qiladi deb taxmin qilmang.
+- **Saqlangan pivotlar foydalanuvchi-qamrovli.** Saqlangan-hisobot
+  qatorlari `cs_*` da `user_id` bilan yashaydi. Foydalanuvchi boshqa
+  foydalanuvchining saqlangan pivotlarini, agar config qatorini
+  bo'lishmasa, ko'rmaydi — jamoa / rol-darajasi ulashish yo'q. RBAC
+  kontrollerni darvozalaydi, individual saqlashlarni emas.
+- **`allowedActions` page RBAC ni chetlab o'tadi.** Ko'pchilik
+  kontrollerlar ma'lumot-feed amallarini (`getData`, `getClients`, ...)
+  `$allowedActions` da ro'yxatlaydi. Bu amallar `cs_access_role` ga
+  qarshi qayta tekshirilmaydi. RBAC faqat `actionIndex` ni darvozalaydi.
+  Agar feed amali foydalanuvchi ko'rmasligi kerak bo'lgan ma'lumotni
+  oqizib chiqarsa, RBAC uni to'xtatmaydi — filial sikli to'xtatishi kerak.
+- **`setFilial` har chaqiriqda.** `Model::setFilial($prefix)` model
+  jadval nomini *faqat shu model instansi uchun* qayta yozadi. Bir xil
+  modelni filiallar bo'ylab `setFilial` ni qayta chaqirmasdan qayta
+  ishlatish sukut bilan oldingi filial jadvaliga mo'ljallaydi.
+- **Tenantga xos kontrollerlar (`Neon`, `Nmedov`).** Bular maxsus
+  mijozlar sxemalariga qattiq bog'langan. Umumlashtirmang — agar uchinchi
+  tenantga o'xshash hisobot kerak bo'lsa, yangi kontroller yozing.
 
-## See also
+## Shuningdek qarang
 
-Existing workflow deep-dives:
+Mavjud workflow chuqur tahlillari:
 
-- [report-sale](/docs/sd-cs/workflows/report-sale) — Sale rollup
-- [report-sell](/docs/sd-cs/workflows/report-sell) — Sell pulse
-- [report-agent](/docs/sd-cs/workflows/report-agent) — Agent rollup
-- [report-debt](/docs/sd-cs/workflows/report-debt) — Debt rollup
-- [report-plan](/docs/sd-cs/workflows/report-plan) — Plan vs fact
-- [report-inventory](/docs/sd-cs/workflows/report-inventory) — Stock
-- [report-kpi](/docs/sd-cs/workflows/report-kpi) — KPI calc
-- [report-photo](/docs/sd-cs/workflows/report-photo) — Photo audit
-- [pivot-inventory](/docs/sd-cs/workflows/pivot-inventory) — Stock pivot
+- [report-sale](/docs/sd-cs/workflows/report-sale) — Sale yig'indisi
+- [report-sell](/docs/sd-cs/workflows/report-sell) — Sell puli
+- [report-agent](/docs/sd-cs/workflows/report-agent) — Agent yig'indisi
+- [report-debt](/docs/sd-cs/workflows/report-debt) — Qarz yig'indisi
+- [report-plan](/docs/sd-cs/workflows/report-plan) — Reja vs fakt
+- [report-inventory](/docs/sd-cs/workflows/report-inventory) — Stok
+- [report-kpi](/docs/sd-cs/workflows/report-kpi) — KPI hisoblash
+- [report-photo](/docs/sd-cs/workflows/report-photo) — Foto audit
+- [pivot-inventory](/docs/sd-cs/workflows/pivot-inventory) — Stok pivot
 
-Controllers without a workflow page yet (TODO: per-report deep dive):
+Hozircha workflow sahifasi yo'q kontrollerlar (TODO: har hisobot bo'yicha chuqur tahlil):
 
 - `AkbController`, `AkbCategoryController`, `AnalyzeAkbController`,
   `OkbController`, `ClientDataController`, `ClassificationController`
 - `BonusController`, `BonusSaleController`, `SummaryBonusController`
-- `MovementController`, `StockController`, `StoreController` (own
-  page level — currently merged into `report-inventory`)
+- `MovementController`, `StockController`, `StoreController` (o'z
+  sahifa darajasi — hozir `report-inventory` ga birlashtirilgan)
 - `PlanProductController`, `PlanningController`, `PlanController`
 - `MaterialController`, `LicenceController`, `LogController`,
   `ShipperController`, `PurchaseController`
-- `NeonController`, `NmedovController` (tenant-specific — may stay
-  undocumented)
+- `NeonController`, `NmedovController` (tenantga xos — hujjatlanmagan
+  qolishi mumkin)
 
-Related platform docs:
+Bog'liq platforma hujjatlari:
 
-- [Architecture](/docs/sd-cs/architecture) — the two-DB connection map
-- [Multi-DB](/docs/sd-cs/multi-db) — how `setFilial` works
-- [Reports & pivots](/docs/sd-cs/reports-pivots) — saved-pivot schema
-- [sd-main `report` module](/docs/modules/report) — the per-tenant
-  sibling of this module
+- [Arxitektura](/docs/sd-cs/architecture) — ikki-baza ulanish xaritasi
+- [Multi-DB](/docs/sd-cs/multi-db) — `setFilial` qanday ishlaydi
+- [Hisobotlar va pivotlar](/docs/sd-cs/reports-pivots) — saqlangan-pivot sxemasi
+- [sd-main `report` moduli](/docs/modules/report) — bu modulning per-tenant
+  birodari

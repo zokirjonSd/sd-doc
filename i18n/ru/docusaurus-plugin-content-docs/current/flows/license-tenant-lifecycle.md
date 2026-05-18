@@ -1,343 +1,342 @@
 ---
 sidebar_position: 6
-title: License and tenant lifecycle (sd-billing to sd-main)
+title: Жизненный цикл лицензии и тенанта (от sd-billing к sd-main)
 audience: ops, dev, support, partner-success
-summary: How a dealer's payment in sd-billing flows through to license issuance, push to the dealer's sd-main instance, runtime gating on every sd-main request, and lockdown when the subscription lapses.
+summary: Как платёж дилера в sd-billing проходит до выдачи лицензии, передачи в инстанс sd-main дилера, проверки во время выполнения каждого запроса sd-main и блокировки при истечении подписки.
 topics: [licensing, sd-billing, sd-main, subscription, cron, lockdown, recovery]
 ---
 
-## Purpose
+## Назначение
 
-Every SalesDoctor dealer runs their own sd-main tenant. Access to that
-tenant is gated by a **license** that lives in sd-billing and is pushed
-out to sd-main whenever the dealer's payment or subscription state changes.
-The license has an expiration date; once that date passes (and no grace
-window or credit limit covers the gap), sd-main locks the tenant down to a
-billing-only set of pages and refuses normal application traffic.
+Каждый дилер SalesDoctor запускает свой собственный тенант sd-main. Доступ к этому
+тенанту контролируется **лицензией**, которая хранится в sd-billing и передаётся
+в sd-main всякий раз, когда меняется состояние платежа или подписки дилера.
+У лицензии есть дата истечения; как только эта дата проходит (и никакое окно
+снисхождения или кредитный лимит не покрывает разрыв), sd-main блокирует тенант
+до набора страниц только для оплаты и отказывает в обычном трафике приложения.
 
-This flow documents the full round trip:
+Этот поток документирует полный обход:
 
-1. A payment lands in sd-billing.
-2. The subscription in sd-billing is created, extended, exchanged, or cancelled.
-3. sd-billing pushes a cache-invalidation signal to the dealer's sd-main.
-4. sd-main fetches the fresh license JSON from sd-billing, writes it to
-   `protected/license2/<date>.txt`, and uses it as the runtime gate for the
-   next 24 hours.
-5. When payment is missing or the subscription is cancelled, the same
-   round-trip results in lockdown rather than unlock.
+1. Платёж поступает в sd-billing.
+2. Подписка в sd-billing создаётся, продлевается, обменивается или отменяется.
+3. sd-billing отправляет сигнал инвалидации кэша в sd-main дилера.
+4. sd-main получает свежий JSON лицензии из sd-billing, записывает его в
+   `protected/license2/<date>.txt` и использует его как шлюз во время выполнения для
+   следующих 24 часов.
+5. Когда платёж отсутствует или подписка отменена, тот же обход
+   приводит к блокировке, а не разблокировке.
 
-The flow has both a synchronous fast path (used by interactive sd-billing
-actions that need the dealer cache cleared before the response returns) and
-an asynchronous queue path (used by background subscription writes).
+У потока есть как синхронный быстрый путь (используется интерактивными действиями
+sd-billing, которым нужно очистить кэш дилера до возврата ответа), так и
+асинхронный путь очереди (используется фоновыми записями подписки).
 
-## Projects and modules involved
+## Задействованные проекты и модули
 
-| Project / Module | Role in this flow | Key file path |
+| Проект / Модуль | Роль в этом потоке | Ключевой путь к файлу |
 | --- | --- | --- |
-| sd-billing / `operation` | Records dealer payment, triggers downstream | `protected/modules/operation/controllers/PaymentController.php` |
-| sd-billing / `operation` | Creates, exchanges, or deletes subscriptions | `protected/modules/operation/actions/subscription/SubscriptionCreateAction.php` |
-| sd-billing / `operation` | Same — delete and exchange paths | `protected/modules/operation/actions/subscription/SubscriptionDeleteAction.php`, `SubscriptionExchangeAction.php` |
-| sd-billing / `api` | TOKEN-protected API surface for sd-main calls | `protected/modules/api/controllers/LicenseController.php` |
-| sd-billing / model | Dealer model, enqueues the cache-invalidation request | `protected/models/Diler.php` (`deleteLicense`, `writeVisit`) |
-| sd-billing / model | Async outbox row used by cache-invalidation | `protected/models/NotifyCron.php` (`TYPE_LICENSE_DELETE`) |
-| sd-billing / cron | Drains the outbox once per minute | `protected/commands/NotifyCommand.php` (`sendLicenseDelete`) |
-| sd-main / `api` | Receives the cache-invalidation GET, deletes today's license file | `protected/modules/api/controllers/BillingController.php` (`actionLicense`) |
-| sd-main / runtime | Reads the license at request time, pulls fresh JSON from sd-billing if missing | `protected/components/Distr.php` (`getLicense`, `checkAccess`, `deniedAccess`) |
-| sd-main / filesystem | Persists the license JSON for the day | `protected/license2/<YYYY-MM-DD>.txt` |
-| sd-main / `dashboard` | The "billing" pages the tenant is redirected to when locked | `protected/modules/dashboard/controllers/SupervayzerController.php` |
-| sd-main / `integration` | Some integration endpoints pre-check the license before allowing 3rd-party calls | `protected/modules/integration/IntegrationModule.php` |
+| sd-billing / `operation` | Записывает платёж дилера, запускает дальнейшую обработку | `protected/modules/operation/controllers/PaymentController.php` |
+| sd-billing / `operation` | Создаёт, обменивает или удаляет подписки | `protected/modules/operation/actions/subscription/SubscriptionCreateAction.php` |
+| sd-billing / `operation` | То же — пути delete и exchange | `protected/modules/operation/actions/subscription/SubscriptionDeleteAction.php`, `SubscriptionExchangeAction.php` |
+| sd-billing / `api` | Защищённая TOKEN API-поверхность для вызовов sd-main | `protected/modules/api/controllers/LicenseController.php` |
+| sd-billing / модель | Модель дилера, ставит запрос инвалидации кэша в очередь | `protected/models/Diler.php` (`deleteLicense`, `writeVisit`) |
+| sd-billing / модель | Асинхронная строка outbox, используемая инвалидацией кэша | `protected/models/NotifyCron.php` (`TYPE_LICENSE_DELETE`) |
+| sd-billing / cron | Опустошает outbox раз в минуту | `protected/commands/NotifyCommand.php` (`sendLicenseDelete`) |
+| sd-main / `api` | Получает GET-запрос инвалидации кэша, удаляет сегодняшний файл лицензии | `protected/modules/api/controllers/BillingController.php` (`actionLicense`) |
+| sd-main / runtime | Читает лицензию во время запроса, получает свежий JSON из sd-billing при отсутствии | `protected/components/Distr.php` (`getLicense`, `checkAccess`, `deniedAccess`) |
+| sd-main / файловая система | Сохраняет JSON лицензии на день | `protected/license2/<YYYY-MM-DD>.txt` |
+| sd-main / `dashboard` | Страницы "биллинга", на которые перенаправляется тенант при блокировке | `protected/modules/dashboard/controllers/SupervayzerController.php` |
+| sd-main / `integration` | Некоторые конечные точки интеграции проверяют лицензию заранее, прежде чем разрешить сторонние вызовы | `protected/modules/integration/IntegrationModule.php` |
 
-## End-to-end sequence
+## Сквозная последовательность
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Op as Dealer / partner
+    participant Op as Дилер / партнёр
     participant Pay as sd-billing PaymentController
-    participant Sub as sd-billing Subscription actions
-    participant Dlr as sd-billing Diler model
-    participant Q as sd-billing notify_cron table
+    participant Sub as sd-billing действия Subscription
+    participant Dlr as sd-billing модель Diler
+    participant Q as sd-billing таблица notify_cron
     participant Cron as sd-billing NotifyCommand cron
     participant Bill as sd-main BillingController
-    participant FS as sd-main license2 folder
-    participant Req as sd-main request pipeline
+    participant FS as sd-main папка license2
+    participant Req as sd-main конвейер запросов
     participant Distr as sd-main Distr::getLicense
     participant Lic as sd-billing LicenseController
 
-    Op->>Pay: register payment (cash, click, payme, paynet, 1c)
-    Pay->>Dlr: update BALANS, log Payment row
+    Op->>Pay: зарегистрировать платёж (cash, click, payme, paynet, 1c)
+    Pay->>Dlr: обновить BALANS, записать строку Payment
     Pay->>Dlr: $dealer->deleteLicense()
     Dlr->>Q: INSERT notify_cron type=license_delete<br/>text=https://dealer.salesdoc.io/api/billing/license
 
-    Note over Pay,Sub: Same call path used by:<br/>SubscriptionCreate, SubscriptionDelete,<br/>SubscriptionExchange, package buy.
+    Note over Pay,Sub: Тот же путь вызова используется:<br/>SubscriptionCreate, SubscriptionDelete,<br/>SubscriptionExchange, покупкой пакета.
 
     Cron->>Q: SELECT status=0
     Cron->>Bill: GET dealer.DOMAIN/api/billing/license
     Bill->>FS: unlink license2/*.txt
     Bill-->>Cron: 200 {"status": true, "files": [...]}
-    Cron->>Q: UPDATE status=1 on success
+    Cron->>Q: UPDATE status=1 при успехе
 
-    Op->>Req: dealer agent opens any sd-main page
+    Op->>Req: агент дилера открывает любую страницу sd-main
     Req->>Distr: getLicense()
     Distr->>FS: file_exists license2/2026-05-18.txt?
-    alt cache hit
-        FS-->>Distr: cached license JSON
-    else cache miss
-        Distr->>Lic: POST billingDomain/dashboard/dashboard/license<br/>{host: tenant code}
+    alt попадание в кэш
+        FS-->>Distr: кэшированный JSON лицензии
+    else промах кэша
+        Distr->>Lic: POST billingDomain/dashboard/dashboard/license<br/>{host: код тенанта}
         Lic-->>Distr: {active_to, free_to, balans, credit_limit, ...}
-        Distr->>FS: write license2/2026-05-18.txt
+        Distr->>FS: записать license2/2026-05-18.txt
     end
     Distr->>Distr: checkAccess(license)
-    alt locked
-        Distr-->>Req: redirect to /dashboard/supervayzer/license
-    else active
-        Distr-->>Req: continue to controller
+    alt заблокировано
+        Distr-->>Req: перенаправить на /dashboard/supervayzer/license
+    else активно
+        Distr-->>Req: продолжить в контроллер
     end
 ```
 
-## Phase-by-phase narrative
+## Повествование по фазам
 
-### 1. Payment lands
+### 1. Платёж поступает
 
-A payment can arrive through any of sd-billing's intake channels:
+Платёж может прийти через любой из каналов приёма sd-billing:
 
-- Cash entered manually by a partner via `PaymentController::actionCreate`.
-- A Click webhook on `/api/click/...` (Click integration).
-- A Payme webhook on `/api/payme/...`.
-- A Paynet webhook on `/api/paynet/...`.
-- A 1C / accounting integration via `/api/api1c/...`.
+- Наличные, введённые вручную партнёром через `PaymentController::actionCreate`.
+- Webhook Click на `/api/click/...` (интеграция Click).
+- Webhook Payme на `/api/payme/...`.
+- Webhook Paynet на `/api/paynet/...`.
+- Интеграция 1C / учёта через `/api/api1c/...`.
 
-Every channel converges on a `Payment` row in sd-billing and updates the
-dealer's running balance (`Diler.BALANS`). When the payment closes a debt
-or pre-pays the next month, the controller calls
-`$dealer->deleteLicense()` before returning to the user — this is the
-trigger that says "the dealer's snapshot in their sd-main is stale, push a
-refresh out". The method name is misleading: it does not delete the
-subscription, only the cached license file on the dealer's instance.
+Каждый канал сходится в строку `Payment` в sd-billing и обновляет
+текущий баланс дилера (`Diler.BALANS`). Когда платёж закрывает долг
+или предоплачивает следующий месяц, контроллер вызывает
+`$dealer->deleteLicense()` перед возвратом пользователю — это и есть
+триггер, который говорит "снимок дилера в его sd-main устарел, отправь
+обновление". Имя метода вводит в заблуждение: он не удаляет
+подписку, только кэшированный файл лицензии на инстансе дилера.
 
-### 2. Subscription state changes
+### 2. Изменения состояния подписки
 
-In parallel with raw payments, subscription writes also call
+Параллельно с сырыми платежами записи подписки также вызывают
 `Diler::deleteLicense()`:
 
-- `SubscriptionCreateAction` after creating new month-bound subscriptions.
-- `SubscriptionDeleteAction` after cancelling.
-- `SubscriptionExchangeAction` on both ends of a dealer-to-dealer swap.
-- `SubscriptionUpdateAction` when the count or amount changes within the
-  early-month edit window.
+- `SubscriptionCreateAction` после создания новых подписок, привязанных к месяцу.
+- `SubscriptionDeleteAction` после отмены.
+- `SubscriptionExchangeAction` на обоих концах обмена дилер-в-дилер.
+- `SubscriptionUpdateAction` когда количество или сумма меняется в
+  раннем окне правки месяца.
 
-Each of these write paths reaches the same `Diler::deleteLicense()` method
-and enqueues exactly one `notify_cron` row.
+Каждый из этих путей записи достигает того же метода `Diler::deleteLicense()`
+и ставит в очередь ровно одну строку `notify_cron`.
 
-### 3. Async outbox
+### 3. Асинхронный outbox
 
-`Diler::deleteLicense()` does **not** make the HTTP call inline. It calls
-`NotifyCron::createLicenseDelete($url)`, where the URL is the dealer's
-own domain followed by `/api/billing/license`. That row sits in the
-`d0_notify_cron` table with `status = 0` and `type = 'license_delete'`
-until the cron picks it up.
+`Diler::deleteLicense()` **не** делает HTTP-вызов встроенно. Он вызывает
+`NotifyCron::createLicenseDelete($url)`, где URL — это домен дилера,
+за которым следует `/api/billing/license`. Эта строка остаётся в
+таблице `d0_notify_cron` с `status = 0` и `type = 'license_delete'`
+пока cron её не подберёт.
 
-This decoupling matters: the cache invalidation is best-effort, must
-survive transient dealer-side outages, and must not block the operator's
-UI response. The trade-off is a delivery latency of up to one minute
-(the cron tick interval).
+Это разделение важно: инвалидация кэша делается по принципу наилучших усилий,
+должна пережить временные сбои на стороне дилера и не должна блокировать
+UI-ответ оператора. Компромисс — задержка доставки до одной минуты
+(интервал тика cron).
 
-### 4. Synchronous fast path
+### 4. Синхронный быстрый путь
 
-A small set of API actions inside `LicenseController` must invalidate the
-dealer's cache **before** they return a response, because the same dealer
-will immediately re-read the snapshot. Those actions skip the outbox and
-call `deleteLicenseImmediately($diler)` instead, which curls the same
-URL inline (20 s connect, 60 s timeout) and swallows failures into the
-log so the API response is not affected.
+Небольшой набор API-действий внутри `LicenseController` должен инвалидировать
+кэш дилера **до** возврата ответа, потому что тот же дилер
+сразу же перечитает снимок. Эти действия пропускают outbox и
+вместо этого вызывают `deleteLicenseImmediately($diler)`, который curl'ит тот же
+URL встроенно (20 с на соединение, 60 с таймаут) и проглатывает сбои в
+лог, чтобы API-ответ не пострадал.
 
-The synchronous path runs for `actionBuyPackages`, `actionChangePackage`,
-`actionExchange`, and `actionDeleteOne` — every write that originates
-from sd-main itself.
+Синхронный путь работает для `actionBuyPackages`, `actionChangePackage`,
+`actionExchange` и `actionDeleteOne` — каждой записи, исходящей
+из самого sd-main.
 
-### 5. Cron drains the outbox
+### 5. Cron опустошает outbox
 
-`php cron.php notify` runs on a per-minute schedule (configured at the
-infra level). `NotifyCommand::run` selects every `notify_cron` row with
-`status = 0` and dispatches by `type`. For `license_delete`, the
-dispatcher runs `sendLicenseDelete()` which delegates to a shared helper
-`sendUrlGetExpectingStatusOk`. The helper:
+`php cron.php notify` работает по поминутному расписанию (настраивается на уровне
+инфры). `NotifyCommand::run` выбирает каждую строку `notify_cron` с
+`status = 0` и диспетчеризирует по `type`. Для `license_delete`,
+диспетчер запускает `sendLicenseDelete()`, который делегирует общему помощнику
+`sendUrlGetExpectingStatusOk`. Помощник:
 
-- curls the URL with 20 s connect / 60 s timeout.
-- decodes the JSON response.
-- considers it a success only when `decoded.status` is truthy.
-- on success, flips the row to `status = 1` and clears `error_response`.
-- on failure, leaves `status = 0` and writes the curl/HTTP error into
-  `error_response` so the next cron tick retries.
+- curl'ит URL с 20 с на соединение / 60 с таймаут.
+- декодирует JSON-ответ.
+- считает это успехом, только когда `decoded.status` истинно.
+- при успехе переводит строку в `status = 1` и очищает `error_response`.
+- при сбое оставляет `status = 0` и записывает ошибку curl/HTTP в
+  `error_response`, чтобы следующий тик cron повторил попытку.
 
-There is no max-retry count. A dealer that has been offline for an hour
-will still see the queue drain when it comes back, in row order.
+Нет лимита максимальных повторов. Дилер, который был офлайн час,
+всё ещё увидит опустошение очереди, когда вернётся, в порядке строк.
 
-### 6. sd-main receives the invalidation
+### 6. sd-main получает инвалидацию
 
-The dealer's sd-main answers `/api/billing/license` with
-`BillingController::actionLicense`. The implementation is intentionally
-trivial: `glob` every file in `protected/license2/*`, `unlink` each one,
-and return `{"status": true, "files": [...]}`. There is no auth on the
-endpoint — the assumption is that the dealer's hostname is private
-enough and the only consequence of an unauthorized call is a forced
-cache refresh on the next request. The endpoint also returns the full
-`$_SERVER` array if the caller IP equals the sd-billing primary
-(`185.22.234.226`) for diagnostic purposes.
+sd-main дилера отвечает на `/api/billing/license` через
+`BillingController::actionLicense`. Реализация намеренно
+тривиальна: `glob` каждый файл в `protected/license2/*`, `unlink` каждый,
+и вернуть `{"status": true, "files": [...]}`. На конечной точке нет auth — 
+предположение в том, что имя хоста дилера достаточно приватно,
+и единственное последствие неавторизованного вызова — это принудительное
+обновление кэша при следующем запросе. Конечная точка также возвращает полный
+массив `$_SERVER`, если IP вызывающего совпадает с основным sd-billing
+(`185.22.234.226`) для диагностических целей.
 
-### 7. Runtime license check on every sd-main request
+### 7. Проверка лицензии во время выполнения на каждом запросе sd-main
 
-`Distr::getLicense()` is invoked from the request pipeline (via the
-ServerSettings layer and the dashboard layouts). The logic:
+`Distr::getLicense()` вызывается из конвейера запроса (через
+слой ServerSettings и макеты дашборда). Логика:
 
-- Today's filename is `protected/license2/<YYYY-MM-DD>.txt`.
-- If the file exists and its `cached` flag is `true`, use it directly
-  (the file is the cache).
-- If the file does not exist, POST to
-  `<billingDomain>/dashboard/dashboard/license` with the dealer's host
-  as the body, parse the response into a flattened structure with
+- Сегодняшнее имя файла — `protected/license2/<YYYY-MM-DD>.txt`.
+- Если файл существует и его флаг `cached` равен `true`, используйте его напрямую
+  (файл — это кэш).
+- Если файл не существует, отправьте POST на
+  `<billingDomain>/dashboard/dashboard/license` с хостом дилера
+  в качестве тела, разберите ответ в плоскую структуру с
   `active_to`, `free_to`, `balans`, `credit_limit`, `credit_date`,
-  `tariff_name`, and `subcription` (the rest of the payload), set
-  `cached = true`, and write it to the daily file.
-- Yesterday's file is deleted to keep the folder small.
+  `tariff_name` и `subcription` (остальной payload), установите
+  `cached = true` и запишите его в дневной файл.
+- Вчерашний файл удаляется, чтобы папка оставалась маленькой.
 
-`Distr::checkAccess($license)` is the gate proper. It refuses access in
-three cases:
+`Distr::checkAccess($license)` — это собственно шлюз. Он отказывает в доступе в
+трёх случаях:
 
-1. `license.status === false` — the upstream call rejected the dealer.
-2. `left_days < 0` and no overriding `free_to` window — subscription
-   has lapsed and there is no grace period.
-3. `balans + (credit_limit if within credit_date) < 0` — the dealer is
-   in arrears.
+1. `license.status === false` — upstream-вызов отверг дилера.
+2. `left_days < 0` и нет переопределяющего окна `free_to` — подписка
+   истекла, и нет периода снисхождения.
+3. `balans + (credit_limit если в пределах credit_date) < 0` — дилер
+   в долгах.
 
-When any of those triggers fires, the request is redirected to
-`/dashboard/supervayzer/license` (or `/dashboard/billing` for select
-URLs that stay accessible during lockdown so the dealer can still pay
-their bill). Otherwise control returns to the actual controller.
+Когда любой из этих триггеров срабатывает, запрос перенаправляется на
+`/dashboard/supervayzer/license` (или `/dashboard/billing` для избранных
+URL, которые остаются доступными во время блокировки, чтобы дилер мог всё ещё оплатить
+свой счёт). Иначе управление возвращается к фактическому контроллеру.
 
-### 8. Grace period semantics
+### 8. Семантика периода снисхождения
 
-There is no fixed grace period. Instead there are two overrides:
+Нет фиксированного периода снисхождения. Вместо этого есть два переопределения:
 
-- **`free_to`** — a date string on the license payload. If today is on or
-  before this date, access is granted regardless of `left_days`. This
-  is used for trial accounts and goodwill extensions.
-- **`credit_limit` + `credit_date`** — sd-billing can extend a soft
-  credit limit until a particular date. As long as
-  `balans + credit_limit >= 0` and today is on or before `credit_date`,
-  the dealer keeps access even if their subscription is technically
-  past due.
+- **`free_to`** — строка даты в payload лицензии. Если сегодня — это или
+  до этой даты, доступ предоставляется независимо от `left_days`. Это
+  используется для пробных аккаунтов и продлений из доброй воли.
+- **`credit_limit` + `credit_date`** — sd-billing может продлить мягкий
+  кредитный лимит до определённой даты. Пока
+  `balans + credit_limit >= 0` и сегодня — это или до `credit_date`,
+  дилер сохраняет доступ, даже если его подписка технически
+  просрочена.
 
-Both knobs are configured on the dealer's record in sd-billing
-(`Diler.CREDIT_LIMIT`, `Diler.CREDIT_DATE`) and propagated through the
-license payload on the next refresh.
+Обе ручки настраиваются в записи дилера в sd-billing
+(`Diler.CREDIT_LIMIT`, `Diler.CREDIT_DATE`) и распространяются через
+payload лицензии при следующем обновлении.
 
-### 9. Lockdown unwound
+### 9. Разблокировка
 
-When sd-billing receives a payment that brings the balance back above
-zero (or restores the subscription), the same chain runs in reverse:
+Когда sd-billing получает платёж, который возвращает баланс выше
+нуля (или восстанавливает подписку), та же цепочка работает в обратном порядке:
 
-- `PaymentController` writes the `Payment` row and updates `BALANS`.
-- `Diler::deleteLicense()` enqueues the cache invalidation.
-- Within one cron tick, sd-main's daily license file is unlinked.
-- The next sd-main page load re-fetches the license, sees the positive
-  balance, and stops redirecting to the billing pages.
+- `PaymentController` записывает строку `Payment` и обновляет `BALANS`.
+- `Diler::deleteLicense()` ставит инвалидацию кэша в очередь.
+- В течение одного тика cron дневной файл лицензии sd-main удаляется.
+- Следующая загрузка страницы sd-main снова получает лицензию, видит положительный
+  баланс и прекращает перенаправлять на страницы биллинга.
 
-The dealer therefore typically unlocks within 60–90 seconds of payment.
+Поэтому дилер обычно разблокируется в течение 60–90 секунд после платежа.
 
-## State changes
+## Изменения состояния
 
-| Trigger | sd-billing side | sd-main side | Dealer visible result |
+| Триггер | Сторона sd-billing | Сторона sd-main | Видимый дилеру результат |
 | --- | --- | --- | --- |
-| Payment created via webhook | new `Payment` row, `BALANS` updated, `notify_cron(license_delete)` enqueued | unchanged | none yet |
-| Cron drains queue | `notify_cron.status` 0 to 1 | today's `license2/*.txt` files deleted | none yet |
-| Next sd-main page load | none | `Distr::getLicense` POSTs to sd-billing, writes fresh file | full access if subscription valid |
-| `actionBuyPackages` (sd-main initiated) | new `Subscription` rows, new `Payment(TYPE=10)`, synchronous invalidation | today's license file deleted inline | sees updated subscription immediately |
-| `actionDeleteOne` within day 1-5 | `Subscription.DELETED=1` plus payment adjustment, synchronous invalidation | today's license file deleted inline | seat count drops on next refresh |
-| `SubscriptionDeleteAction` | `Subscription.DELETED=1` plus payment reversal, async invalidation | today's license file deleted on next cron tick | lockdown within one tick if no other subs |
-| Cron HTTP call fails | row stays `status=0`, `error_response` populated, next tick retries | unchanged | none until cron succeeds |
-| sd-main cache hit (today's file present) | none | none, file served from disk | normal access |
-| sd-main cache miss | sd-billing POST hit on `/dashboard/dashboard/license` | new daily file written | normal access |
-| Cross-midnight cache rollover | none | yesterday's file deleted, today's fetched | one-off cache miss |
+| Платёж создан через webhook | новая строка `Payment`, `BALANS` обновлён, `notify_cron(license_delete)` в очереди | без изменений | пока ничего |
+| Cron опустошает очередь | `notify_cron.status` 0 в 1 | сегодняшние файлы `license2/*.txt` удалены | пока ничего |
+| Следующая загрузка страницы sd-main | без изменений | `Distr::getLicense` POST'ит в sd-billing, записывает свежий файл | полный доступ, если подписка действительна |
+| `actionBuyPackages` (инициировано sd-main) | новые строки `Subscription`, новый `Payment(TYPE=10)`, синхронная инвалидация | сегодняшний файл лицензии удалён встроенно | сразу видит обновлённую подписку |
+| `actionDeleteOne` в день 1-5 | `Subscription.DELETED=1` плюс корректировка платежа, синхронная инвалидация | сегодняшний файл лицензии удалён встроенно | количество мест уменьшается при следующем обновлении |
+| `SubscriptionDeleteAction` | `Subscription.DELETED=1` плюс реверс платежа, асинхронная инвалидация | сегодняшний файл лицензии удалён при следующем тике cron | блокировка в течение одного тика, если нет других подписок |
+| HTTP-вызов cron не удался | строка остаётся `status=0`, `error_response` заполнен, следующий тик повторяет | без изменений | ничего, пока cron не успеет |
+| попадание в кэш sd-main (сегодняшний файл присутствует) | без изменений | без изменений, файл обслуживается с диска | обычный доступ |
+| промах кэша sd-main | sd-billing POST hit на `/dashboard/dashboard/license` | новый дневной файл записан | обычный доступ |
+| Перекатывание кэша через полночь | без изменений | вчерашний файл удалён, сегодняшний получен | разовый промах кэша |
 
-## Failure modes and recovery
+## Режимы сбоя и восстановление
 
-**Cron not running.** The single most common cause of "I paid and nothing
-changed" tickets. The `notify_cron` table fills with `status=0` rows.
-Recovery: check the cron host (`/etc/cron.d/`, `crontab -l`, or the
-systemd timer), tail the cron stdout. Re-running `php cron.php notify`
-once will drain the backlog.
+**Cron не работает.** Самая частая причина обращений "я заплатил, и ничего
+не изменилось". Таблица `notify_cron` заполняется строками `status=0`.
+Восстановление: проверьте хост cron (`/etc/cron.d/`, `crontab -l` или
+systemd-таймер), читайте stdout cron. Повторный запуск `php cron.php notify`
+один раз опустошит backlog.
 
-**Dealer domain unreachable.** Each row's `error_response` contains the
-curl error and HTTP code. Recovery: fix DNS / SSL on the dealer's host,
-let the next cron tick retry. If the dealer is permanently moving
-domains, update `Diler.DOMAIN` so future enqueues use the new URL — the
-existing stuck rows can either be retried by hand (edit the `text`
-column) or marked `status=2` to drop them.
+**Домен дилера недоступен.** `error_response` каждой строки содержит
+ошибку curl и HTTP-код. Восстановление: исправьте DNS / SSL на хосте дилера,
+позвольте следующему тику cron повторить попытку. Если дилер постоянно меняет
+домены, обновите `Diler.DOMAIN`, чтобы будущие постановки в очередь использовали новый URL — 
+существующие застрявшие строки можно либо повторить вручную (отредактировать столбец
+`text`), либо пометить `status=2`, чтобы их сбросить.
 
-**Cache invalidation succeeded but sd-main still locked out.** Two
-sub-cases:
-- Today's license file was deleted but the next request happens to hit
-  while sd-billing is unreachable. `Distr::getLicense` returns
-  `status=false` from the empty response and `checkAccess` redirects to
-  billing. Recovery: restore sd-billing connectivity, the next request
-  re-fetches.
-- The subscription truly is expired or cancelled. Recovery: pay or
-  re-create the subscription in sd-billing, which re-triggers the
-  whole chain.
+**Инвалидация кэша удалась, но sd-main всё ещё заблокирован.** Два
+подкейса:
+- Сегодняшний файл лицензии был удалён, но следующий запрос случайно попал
+  пока sd-billing недоступен. `Distr::getLicense` возвращает
+  `status=false` от пустого ответа, и `checkAccess` перенаправляет на
+  биллинг. Восстановление: восстановите связь с sd-billing, следующий запрос
+  снова получит файл.
+- Подписка действительно истекла или отменена. Восстановление: оплатите или
+  пересоздайте подписку в sd-billing, что повторно запускает
+  всю цепочку.
 
-**Manual re-push.** Operators can force the same flow by issuing the GET
-manually: `curl https://dealer.example/api/billing/license`. This is the
-same call the cron makes and the supported recovery for a stuck queue
-row. After the GET, the operator can verify the unlock by loading any
-sd-main page — the request will trigger a refresh of the daily license
-file.
+**Ручное повторное продвижение.** Операторы могут принудительно запустить тот же поток,
+сделав GET вручную: `curl https://dealer.example/api/billing/license`. Это
+тот же вызов, что делает cron, и поддерживаемое восстановление для застрявшей строки в очереди.
+После GET оператор может проверить разблокировку, загрузив любую
+страницу sd-main — запрос вызовет обновление дневного файла лицензии.
 
-**Wrong tenant unlocked.** Misrouted because two `Diler` rows share the
-same `DOMAIN`. Recovery: deduplicate the `Diler` table, update the
-authoritative row, and re-issue the invalidation. The diagnostic
-fingerprint in `BillingController::actionLicense` (the `server` block
-returned when called from `185.22.234.226`) helps confirm which tenant
-answered.
+**Неправильный тенант разблокирован.** Неправильно маршрутизировано из-за того, что две строки `Diler` имеют
+один и тот же `DOMAIN`. Восстановление: дедуплицируйте таблицу `Diler`, обновите
+авторитетную строку и повторно отправьте инвалидацию. Диагностический
+отпечаток в `BillingController::actionLicense` (блок `server`,
+возвращаемый при вызове с `185.22.234.226`) помогает подтвердить, какой тенант
+ответил.
 
-**License JSON deleted from disk by external process.** Harmless — the
-next request rebuilds it from sd-billing. The system was designed
-around this since the cache invalidation IS a delete.
+**JSON лицензии удалён с диска внешним процессом.** Безвредно — 
+следующий запрос пересоздаёт его из sd-billing. Система была спроектирована
+вокруг этого, поскольку инвалидация кэша И ЕСТЬ удаление.
 
-**`free_to` typo.** A misformatted `free_to` date can either lock a
-trial dealer out early or keep a closed account active. Recovery: fix
-the date on the `Diler` row in sd-billing, invalidate the cache. The
-next refresh adopts the corrected value.
+**Опечатка в `free_to`.** Неправильно форматированная дата `free_to` может либо заблокировать
+пробного дилера слишком рано, либо сохранить закрытый аккаунт активным. Восстановление: исправьте
+дату в строке `Diler` в sd-billing, инвалидируйте кэш. Следующее обновление
+примет исправленное значение.
 
-**License2 folder permissions.** A web server that cannot write
-`protected/license2/` will refetch the JSON on every request, which
-both spams sd-billing and makes every page slow. Recovery: ensure the
-folder is owned by the PHP user and is writable.
+**Права на папку License2.** Веб-сервер, который не может записывать
+`protected/license2/`, будет повторно получать JSON при каждом запросе, что
+и спамит sd-billing, и замедляет каждую страницу. Восстановление: убедитесь, что
+папка принадлежит пользователю PHP и доступна для записи.
 
-**Partner-initiated cancel that should not have happened.** If a
-SubscriptionDelete went through in error, recreate the subscription via
-`SubscriptionCreateAction` (or the operator UI). The replacement will
-re-enqueue the invalidation and the dealer will unlock on the next cron
-tick. The audit log preserves the cancel-then-recreate so finance can
-reconcile.
+**Отмена партнёром, которая не должна была произойти.** Если
+SubscriptionDelete прошла по ошибке, пересоздайте подписку через
+`SubscriptionCreateAction` (или операторский UI). Замена
+снова поставит инвалидацию в очередь, и дилер разблокируется при следующем тике
+cron. Аудит-лог сохраняет cancel-then-recreate, чтобы финансы могли
+свериться.
 
-## See also
+## См. также
 
-- [License push API (sd-billing)](/docs/sd-billing/workflows/license-push) —
-  the full controller-by-controller reference for `LicenseController`,
-  including the 15 actions, the TOKEN auth, and the synchronous
-  fast-path helper.
-- [Operation: payment](/docs/sd-billing/workflows/operation-payment) — how
-  payments are recorded and how each channel converges on the same
-  enqueue.
-- [Operation: subscription](/docs/sd-billing/workflows/operation-subscription) —
-  subscription create / delete / exchange / update actions and the early
-  edit window.
-- [Operation module overview](/docs/sd-billing/modules/operation) — the
-  module that owns the payment and subscription state machines.
-- [Notification module](/docs/sd-billing/modules/notification) — the
-  outbox and cron that this flow rides on top of.
-- [Cross-project integration](/docs/architecture/cross-project-integration) —
-  the broader picture of which projects call which.
-- [Ecosystem overview](/docs/ecosystem) — high-level map of sd-main,
-  sd-billing, and sd-cs.
+- [License push API (sd-billing)](/docs/sd-billing/workflows/license-push) — 
+  полный справочник по контроллерам для `LicenseController`,
+  включая 15 действий, TOKEN auth и помощник синхронного
+  быстрого пути.
+- [Operation: payment](/docs/sd-billing/workflows/operation-payment) — как
+  записываются платежи и как каждый канал сходится в одной
+  постановке в очередь.
+- [Operation: subscription](/docs/sd-billing/workflows/operation-subscription) — 
+  действия создания / удаления / обмена / обновления подписки и раннее
+  окно правки.
+- [Обзор модуля Operation](/docs/sd-billing/modules/operation) — 
+  модуль, который владеет машинами состояний платежа и подписки.
+- [Модуль уведомлений](/docs/sd-billing/modules/notification) — 
+  outbox и cron, на которых работает этот поток.
+- [Кросс-проектная интеграция](/docs/architecture/cross-project-integration) — 
+  более широкая картина того, какие проекты вызывают какие.
+- [Обзор экосистемы](/docs/ecosystem) — высокоуровневая карта sd-main,
+  sd-billing и sd-cs.

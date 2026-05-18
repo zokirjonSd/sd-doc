@@ -1,59 +1,60 @@
 ---
 sidebar_position: 10
-title: "dashboard · Internal admin UI"
-audience: Backend engineers, ops engineers
-summary: 17 controllers, 116 actions. The internal admin surface for SalesDoctor staff — dealers, distributors, payments, subscriptions, charts, and a pile of fix / reset scripts that can permanently destroy data if misused.
+title: "dashboard · Ichki admin UI"
+audience: Backend muhandislari, ops muhandislari
+summary: 17 kontroller, 116 amal. SalesDoctor xodimlari uchun ichki admin sirti — dilerlar, distribyutorlar, to'lovlar, obunalar, grafiklar va noto'g'ri ishlatilganda ma'lumotlarni doimiy o'chirishi mumkin bo'lgan fix / reset skriptlar to'plami.
 topics: [sd-billing, dashboard, admin, internal, fix, reset, dealer-admin]
 ---
 
-# `dashboard` module
+# `dashboard` moduli
 
-`sd-billing/protected/modules/dashboard/` is the **internal admin UI**
-for SalesDoctor staff. Operators, country managers, and admins use it
-to inspect every dealer in the system, register payments, attach
-tariffs, push licences, manage distributors, and run ad-hoc one-shot
-fix scripts when production drifts.
+`sd-billing/protected/modules/dashboard/` — SalesDoctor xodimlari
+uchun **ichki admin UI**. Operatorlar, davlat menejerlari va adminlar
+undan tizimdagi har bir dilerni tekshirish, to'lovlarni qayd qilish,
+tariflarni biriktirish, litsenziyalarni itarish, distribyutorlarni
+boshqarish va prodaksiyon dreyfaganda ad-hoc bir martalik fix
+skriptlarini ishga tushirish uchun foydalanadi.
 
-It is the biggest module in sd-billing by both controller count and
-action count. Three sub-families warrant special caution before you
-touch them:
+Bu sd-billing'dagi eng katta modul ham kontroller soni, ham amal soni
+bo'yicha. Uchta sub-oilani tegishdan oldin alohida ehtiyot bo'lish kerak:
 
-1. **`DealerController`** — the Vue-based dealer admin (17 actions).
-   The primary screen for everything dealer-related.
-2. **`FixController`** — ad-hoc one-shot scripts (12 actions). These
-   are recovery tools, not feature endpoints. Each action solves a
-   different historical problem.
-3. **`ResetController`** — destructive ops (5 actions). Wipes data.
-   **Never run in production without a verified backup.**
+1. **`DealerController`** — Vue asosidagi diler admin (17 amal). Diler
+   bilan bog'liq hamma narsa uchun asosiy ekran.
+2. **`FixController`** — ad-hoc bir martalik skriptlar (12 amal).
+   Bular tiklash vositalari, xususiyat endpointlari emas. Har bir amal
+   boshqa tarixiy muammoni hal qiladi.
+3. **`ResetController`** — buzg'unchi operatsiyalar (5 amal).
+   Ma'lumotlarni o'chiradi. **Tasdiqlangan zaxiraga ega bo'lmagan
+   prodaksiyon muhitida hech qachon ishga tushirmang.**
 
-## Controller catalog
+## Kontroller katalogi
 
-17 controllers, 116 actions total. Sorted by action count:
+17 ta kontroller, 116 ta amal. Amallar soni bo'yicha tartiblangan:
 
-| Controller | Purpose | # actions |
+| Kontroller | Maqsadi | # amal |
 |---|---|---:|
-| `DealerController` | Vue-based dealer admin — the primary internal screen. List, search, edit dealer rows, attach tariffs, change subscriptions, import contacts, sync to server. | 17 |
-| `FixController` | Ad-hoc one-shot scripts. Each action is a historical recovery tool. | 12 |
-| `DistrController` | Distributor admin — distributors, distribute payments, import via Excel, reconciliation. | 11 |
-| `DilerController` | Legacy (non-Vue) dealer admin — full CRUD on `Diler` rows, bonus attach, history, Excel import. | 10 |
-| `NotificationController` | In-app notification admin. | 8 |
-| `ComputationController` | Computation runs — dealer-side compute jobs. | 6 |
-| `DashboardController` | Top-level dashboard — license stats, bot updates, deletion, balance-fix triggers. | 6 |
-| `DistrComputationController` | Distributor computation runs. | 6 |
-| `SettingController` | Module-scoped settings. | 6 |
-| `SubscripController` | Subscription admin. | 6 |
-| `PaymentController` | Internal payment admin — date patches, create / update flows. | 5 |
-| `ResetController` | Destructive wipes — delete a dealer's history, reset balances, fix or delete servers. | 5 |
-| `ServiceController` | Service-fee admin. | 5 |
-| `CountrysaleController` | Country-sale rollup admin. | 4 |
-| `DistrPaymentController` | Distributor payments admin. | 4 |
-| `ChartController` | Charts feed for the dashboard. | 3 |
-| `ServerController` | Server-side push triggers (admin shortcuts). | 2 |
+| `DealerController` | Vue asosidagi diler admin — asosiy ichki ekran. Diler qatorlarini ro'yxatlash, qidirish, tahrirlash, tariflarni biriktirish, obunalarni o'zgartirish, kontaktlarni import qilish, serverga sinxronizatsiya. | 17 |
+| `FixController` | Ad-hoc bir martalik skriptlar. Har bir amal — tarixiy tiklash vositasi. | 12 |
+| `DistrController` | Distribyutor admin — distribyutorlar, distribute to'lovlar, Excel orqali import, solishtirish. | 11 |
+| `DilerController` | Legacy (Vue emas) diler admin — `Diler` qatorlarida to'liq CRUD, bonus biriktirish, tarix, Excel import. | 10 |
+| `NotificationController` | Ilova ichidagi bildirishnoma admin. | 8 |
+| `ComputationController` | Hisoblash ishga tushirishlari — diler tomonidagi compute ishlari. | 6 |
+| `DashboardController` | Yuqori darajadagi panel — litsenziya statistikasi, bot yangilanishlari, o'chirish, balans-fix triggerlari. | 6 |
+| `DistrComputationController` | Distribyutor bo'yicha hisoblash ishga tushirishlari. | 6 |
+| `SettingController` | Modul doirasidagi sozlamalar. | 6 |
+| `SubscripController` | Obuna admin. | 6 |
+| `PaymentController` | Ichki to'lov admin — sana yamoqlari, yaratish / yangilash oqimlari. | 5 |
+| `ResetController` | Buzg'unchi tozalashlar — diler tarixini o'chirish, balanslarni qayta tiklash, serverlarni fix yoki o'chirish. | 5 |
+| `ServiceController` | Xizmat to'lovi admin. | 5 |
+| `CountrysaleController` | Davlat-sotuv yig'masi admin. | 4 |
+| `DistrPaymentController` | Distribyutor to'lovlari admin. | 4 |
+| `ChartController` | Panel uchun grafik feed. | 3 |
+| `ServerController` | Server tomondan itarish triggerlari (admin tezkor buyruqlari). | 2 |
 
-Source: `protected/modules/dashboard/controllers/*Controller.php`.
-Action totals from `grep -c "public function action"`.
+Manba: `protected/modules/dashboard/controllers/*Controller.php`.
+Amallar yig'indisi `grep -c "public function action"` dan.
 
-## How the dealer admin loads
+## Diler admin qanday yuklanadi
 
 ```mermaid
 sequenceDiagram
@@ -61,197 +62,201 @@ sequenceDiagram
   participant U as Operator
   participant D as DealerController
   participant DB as MySQL
-  participant SD as Dealer sd-app
+  participant SD as Diler sd-app
   participant CRON as notify cron
 
   U->>D: GET /dashboard/dealer/index
-  D->>DB: Load distributors, dealers, countrysales, countries
-  D-->>U: Render Vue shell with bootstrap data
-  U->>D: POST /dashboard/dealer/getData (filters)
-  D->>DB: Query dealers with filters
-  D-->>U: JSON grid rows
+  D->>DB: Distribyutorlar, dilerlar, countrysales, davlatlar yuklash
+  D-->>U: Bootstrap ma'lumoti bilan Vue qobiq render
+  U->>D: POST /dashboard/dealer/getData (filtrlar)
+  D->>DB: Filtrlar bilan dilerlar so'rovi
+  D-->>U: JSON panjara qatorlari
   U->>D: POST /dashboard/dealer/createOrUpdate
-  D->>DB: Save Diler row
-  alt Server attachment
-    D->>SD: actionSaveServer → push tariff / package
-  else License push needed
-    D->>DB: NotifyCron row enqueued
-    CRON-->>SD: GET /api/billing/license (within 1 min)
+  D->>DB: Diler qatorini saqlash
+  alt Server biriktirish
+    D->>SD: actionSaveServer → tarif / paket itarish
+  else Litsenziya itarish kerak
+    D->>DB: NotifyCron qatori navbatga qo'yiladi
+    CRON-->>SD: GET /api/billing/license (1 daqiqa ichida)
   end
   D-->>U: {"success": true}
 ```
 
-Most write actions resolve through `actionCreateOrUpdate`, which both
-inserts and updates dealer rows. Server-side sync (the Vue
-*Push to server* button) routes through `actionServer` / `actionSaveServer`
-which talks directly to the dealer's sd-app over HTTP — not through
-the `notify` cron queue. Licence-related changes go through the queue.
+Ko'pchilik yozish amallari `actionCreateOrUpdate` orqali hal qilinadi,
+u ham diler qatorlarini kiritadi ham yangilaydi. Server tomondan
+sinxronizatsiya (Vue *Push to server* tugmasi) `actionServer` /
+`actionSaveServer` orqali yo'naltiriladi, u to'g'ridan-to'g'ri diler
+sd-app bilan HTTP orqali muloqot qiladi — `notify` cron navbati orqali
+emas. Litsenziya bilan bog'liq o'zgarishlar navbat orqali boradi.
 
-## Top 3 controllers in detail
+## Top 3 kontroller tafsilotda
 
-### `DealerController` (17 actions)
+### `DealerController` (17 amal)
 
-The single largest controller in the module. Vue-based dealer admin
-for everything you can do with a dealer.
+Moduldagi yagona eng katta kontroller. Diler bilan qila oladigan
+hamma narsa uchun Vue asosidagi diler admin.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Render the Vue shell with distributors, dealers, countrysales, countries. |
-| `actionGetData` | Main grid feed — paginated dealer rows with filter applied. |
-| `actionGetOne` | Single dealer load — the edit-form data feed. |
-| `actionCreateOrUpdate` | Insert / update a `Diler` row. |
-| `actionServer` | Read the current server-attached tariff / package state. |
-| `actionBonus` | Read dealer bonus override row. |
-| `actionSaveBonus` | Write dealer bonus override row. |
-| `actionSaveServer` | Push tariff / package to the dealer's sd-app server. |
-| `actionDbUsers` | List the dealer's sd-app user accounts (read-through). |
-| `actionMonthly` | Monthly billing summary for the dealer. |
-| `actionContacts` | List dealer contact rows. |
-| `actionMigrate` | Trigger a one-shot migration on the dealer's server. |
-| `actionImportContacts` | Bulk-import contacts from Excel. |
-| `actionExportContactTemplate` | Download the contact-import Excel template. |
-| `actionChangeTariff` | Switch the dealer's active tariff mid-subscription. |
-| `actionAttachTariff` | First-time tariff attachment for a new dealer. |
-| `actionUpdateMinLicense` | Patch the minimum-licences-required floor. |
+| `actionIndex` | Distribyutorlar, dilerlar, countrysales, davlatlar bilan Vue qobiq render qiladi. |
+| `actionGetData` | Asosiy panjara feedi — filtr qo'llanilgan sahifalangan diler qatorlari. |
+| `actionGetOne` | Bitta diler yuklash — tahrirlash forma ma'lumotlari feedi. |
+| `actionCreateOrUpdate` | `Diler` qatorini kiritish / yangilash. |
+| `actionServer` | Joriy serverga biriktirilgan tarif / paket holatini o'qish. |
+| `actionBonus` | Diler bonus override qatorini o'qish. |
+| `actionSaveBonus` | Diler bonus override qatorini yozish. |
+| `actionSaveServer` | Tarif / paketni diler sd-app serveriga itarish. |
+| `actionDbUsers` | Dilerning sd-app foydalanuvchi akkauntlarini ro'yxatlash (read-through). |
+| `actionMonthly` | Diler uchun oylik biling xulosasi. |
+| `actionContacts` | Diler kontakt qatorlarini ro'yxatlash. |
+| `actionMigrate` | Diler serverida bir martalik migratsiyani ishga tushirish. |
+| `actionImportContacts` | Excel dan kontaktlarni ommaviy import qilish. |
+| `actionExportContactTemplate` | Kontakt-import Excel shablonini yuklab olish. |
+| `actionChangeTariff` | Obuna o'rtasida dilerning faol tarifini almashtirish. |
+| `actionAttachTariff` | Yangi diler uchun birinchi marta tarif biriktirish. |
+| `actionUpdateMinLicense` | Minimal litsenziyalar qabul qilingan floor ni yamash. |
 
-Auth: `accessRules` allows `@` (authenticated) for the core actions;
-country-scope filtering inside each action via `getUserCountryIds()`
-narrows the result set for non-admins.
+Avtorizatsiya: `accessRules` asosiy amallar uchun `@` (autentifikatsiya
+qilingan) ga ruxsat beradi; har bir amal ichida `getUserCountryIds()`
+orqali davlat-doirasidagi filtrlash admin bo'lmaganlar uchun natijalar
+to'plamini qisqartiradi.
 
-### `FixController` (12 actions)
+### `FixController` (12 amal)
 
-Ad-hoc one-shot recovery tools. Each `action*` here exists because
-something went wrong in production at some point. These are **not**
-general-purpose endpoints — read the source for the action you're
-about to invoke before clicking it.
+Ad-hoc bir martalik tiklash vositalari. Bu yerdagi har bir `action*`
+prodaksiyon muhitida biron paytda nimadir noto'g'ri ketgani uchun
+mavjud. Bular umumiy maqsadli endpointlar **emas** — chaqirish niyatida
+bo'lgan amalning manbasini bosishdan oldin o'qing.
 
-| Action | Purpose | Notes |
+| Amal | Maqsadi | Eslatmalar |
 |---|---|---|
-| `actionIndex` | List of available fix commands. | Access: `operation.fix.index` SHOW |
-| `actionGiveDiscount` | Bulk-apply a discount to many dealers across many months. | Paginated 5 dealers per request via `actionGdProgress`. |
-| `actionGdProgress` | The actual loop for `actionGiveDiscount`. | Offset / limit driven. |
-| `actionWriteServer` | Re-push server attachments for a batch of dealers. | |
-| `actionCheckServer` | Diagnostic — server reachability for a batch. | |
-| `actionCheckStatusServer` | Diagnostic — server status for a batch. | |
-| `actionWriteVisit` | One-shot — write back visit records. | |
-| `actionRunAction` | Execute a Yii action by name on the dealer's server. | Effectively eval-by-route. |
-| `actionAddOperation` | Insert a missing `Operation` row. | |
-| `actionAddTypes` | Insert missing types. | |
-| `actionRemoveAccessBillingAllUsers` | Strip billing access from every user. | Destructive — admins lose access too unless re-granted. |
-| `actionRun` | Generic runner — invoked by other fix flows. | |
+| `actionIndex` | Mavjud fix buyruqlari ro'yxati. | Kirish: `operation.fix.index` SHOW |
+| `actionGiveDiscount` | Ko'p dilerlarga ko'p oylar uchun ommaviy chegirma qo'llash. | `actionGdProgress` orqali so'rov boshiga 5 ta diler sahifalangan. |
+| `actionGdProgress` | `actionGiveDiscount` uchun haqiqiy tsikl. | Offset / limit asosida. |
+| `actionWriteServer` | Bir guruh dilerlar uchun server biriktirishlarini qayta itarish. | |
+| `actionCheckServer` | Diagnostika — bir guruh uchun server yetishish qobiliyati. | |
+| `actionCheckStatusServer` | Diagnostika — bir guruh uchun server holati. | |
+| `actionWriteVisit` | Bir martalik — tashrif yozuvlarini qaytarish. | |
+| `actionRunAction` | Yii amalini nom bo'yicha diler serverida bajarish. | Aslida eval-by-route. |
+| `actionAddOperation` | Yo'q `Operation` qatorini kiritish. | |
+| `actionAddTypes` | Yo'q turlarni kiritish. | |
+| `actionRemoveAccessBillingAllUsers` | Har bir foydalanuvchidan biling kirishini olib tashlash. | Buzg'unchi — qayta berilmasa adminlar ham kirishni yo'qotadi. |
+| `actionRun` | Umumiy runner — boshqa fix oqimlaridan chaqiriladi. | |
 
-All actions gate on `operation.fix.*` access constants. Most are
-admin-only by ACL in practice.
+Barcha amallar `operation.fix.*` kirish konstantalarida darvozalanadi.
+Aksariyati amaliyotda ACL bo'yicha faqat admin uchun.
 
-### `ResetController` (5 actions)
+### `ResetController` (5 amal)
 
-**Destructive.** Every action here deletes rows from production
-tables. The controller protects itself with a date-as-password gate
-(`$_GET["pass"] == date("md")`) — but that gate is by design weak.
-The real protection is the `accessRules` admin role check and the
-fact that the URLs are not linked from any normal screen.
+**Buzg'unchi.** Bu yerdagi har bir amal prodaksiyon jadvallaridan
+qatorlarni o'chiradi. Kontroller o'zini sana-parol darvozasi bilan
+himoya qiladi (`$_GET["pass"] == date("md")`) — lekin bu darvoza
+qasddan zaif. Haqiqiy himoya — `accessRules` admin rol tekshiruvi va
+URL larning oddiy ekranlardan havola qilinmaganligi.
 
-| Action | Purpose | What it deletes |
+| Amal | Maqsadi | Nima o'chiradi |
 |---|---|---|
-| `actionIndex` | Wipe a dealer's history — keeps the `Diler` row, drops everything attached. | `d0_log_balans`, `d0_payment`, `d0_services`, `d0_subscription`, `d0_diler_bonus`, `d0_diler_package`, `d0_distr_payment` (type 11), `d0_report_comment`, `d0_active_record_log` (model=Diler), `d0_bot_statistic`, `d0_comp_details`. Then resets `BALANS = 0` and calls `deleteLicense()`. |
-| `actionDelete` | Full dealer deletion — also drops the `Diler` row itself. | Everything in `actionIndex` plus the dealer row. |
-| `actionFixServer` | Reset the server-attachment state to a known-good shape. | Touches `d0_server` rows. |
-| `actionDeleteServer` | Drop server rows from `d0_server` for the dealer. | `d0_server`. |
-| `actionDoneServer` | Mark server rows as done / inactive. | `d0_server.STATUS` patch. |
+| `actionIndex` | Diler tarixini o'chirish — `Diler` qatorini saqlaydi, biriktirilgan hamma narsani tashlaydi. | `d0_log_balans`, `d0_payment`, `d0_services`, `d0_subscription`, `d0_diler_bonus`, `d0_diler_package`, `d0_distr_payment` (type 11), `d0_report_comment`, `d0_active_record_log` (model=Diler), `d0_bot_statistic`, `d0_comp_details`. Keyin `BALANS = 0` ni qayta tiklaydi va `deleteLicense()` ni chaqiradi. |
+| `actionDelete` | To'liq diler o'chirish — `Diler` qatorini ham tashlaydi. | `actionIndex` dagi hamma narsa plyus diler qatori. |
+| `actionFixServer` | Server biriktirish holatini ma'lum-yaxshi shaklga qayta tiklash. | `d0_server` qatorlariga tegadi. |
+| `actionDeleteServer` | Diler uchun `d0_server` dan server qatorlarini tashlash. | `d0_server`. |
+| `actionDoneServer` | Server qatorlarini done / nofaol deb belgilash. | `d0_server.STATUS` yamoq. |
 
-The `pass` gate is `date("md")` — today's month-day digits.
-A 4-character per-day rotating "password" with **365 distinct values
-across the year**. It is intentionally trivial; the real lock is the
-admin role check and the URL obscurity.
+`pass` darvozasi `date("md")` — bugungi oy-kun raqamlari. Yil davomida
+**365 ta turli qiymat bilan** 4 belgili kun bo'yicha aylanma "parol".
+U qasddan oson; haqiqiy qulf — admin rol tekshiruvi va URL ning
+noaniqligi.
 
-## Cross-module touchpoints
+## Boshqa modullar bilan aloqa nuqtalari
 
-### Reads
+### O'qishlar
 
-| Controller family | Tables read |
+| Kontroller oilasi | O'qiladigan jadvallar |
 |---|---|
 | `Dealer`, `Diler`, `DistrController` | `d0_diler`, `d0_distributor`, `d0_country`, `d0_countrysale`, `d0_currency`, `d0_user` |
 | `Payment`, `DistrPayment` | `d0_payment`, `d0_distr_payment`, `d0_cashbox` |
 | `Subscrip`, `Computation`, `Service` | `d0_subscription`, `d0_diler_package`, `d0_services`, `d0_tariff` |
-| `Fix`, `Reset` | All of the above plus `d0_log_balans`, `d0_server`, `d0_report_comment`, `d0_active_record_log`, `d0_bot_statistic`, `d0_comp_details`, `d0_notify_cron` |
-| `Chart`, `Dashboard` | Aggregate reads across `d0_payment` and `d0_diler` |
-| `Notification`, `Setting` | Their own master tables |
+| `Fix`, `Reset` | Yuqoridagilarning barchasi plyus `d0_log_balans`, `d0_server`, `d0_report_comment`, `d0_active_record_log`, `d0_bot_statistic`, `d0_comp_details`, `d0_notify_cron` |
+| `Chart`, `Dashboard` | `d0_payment` va `d0_diler` bo'ylab yig'ma o'qishlar |
+| `Notification`, `Setting` | Ularning o'z master jadvallari |
 
-### Writes
+### Yozishlar
 
-| Controller | Writes / destructive ops |
+| Kontroller | Yozadi / buzg'unchi operatsiyalar |
 |---|---|
-| `DealerController` | `d0_diler` (CRUD), `d0_diler_bonus` (saveBonus), `d0_contact` (importContacts), server-side push via HTTP |
+| `DealerController` | `d0_diler` (CRUD), `d0_diler_bonus` (saveBonus), `d0_contact` (importContacts), HTTP orqali server tomondan itarish |
 | `DilerController` | `d0_diler` (CRUD), `d0_diler_bonus`, Excel import |
 | `DistrController` | `d0_distributor`, `d0_distr_payment` (distribute) |
 | `PaymentController` | `d0_payment` (createAjax / updateAjax / updateDate) |
 | `SubscripController` | `d0_subscription` |
-| `FixController` | Many tables — depends on the action |
-| `ResetController` | **Destructive deletes** — see the action table above |
+| `FixController` | Ko'p jadvallar — amalga bog'liq |
+| `ResetController` | **Buzg'unchi o'chirishlar** — yuqoridagi amallar jadvaliga qarang |
 | `DashboardController` | `d0_notify_cron` (deleteLicense), `d0_diler.BALANS` (fixBalance) |
 
-### Cross-module
+### Modullar aro
 
-- `operation/PaymentController` shares much of its read schema with
-  `dashboard/PaymentController`. The dashboard one is intended for
-  admin maintenance flows (date patches, batch operations) while the
-  operation one is the day-to-day data entry surface.
-- `bonus/MentorController` reads `Payment` rows attributed to dealers
-  via `Diler.SALE_ID`. Bulk-changing SALE_ID via `DealerController`
-  shifts past bonus attribution — see the bonus module's gotchas.
-- `cashbox/ConsumptionController` consumes the same ledger this
-  module helps maintain.
+- `operation/PaymentController` o'zining ko'p o'qish sxemasini
+  `dashboard/PaymentController` bilan baham ko'radi. Panel admin
+  parvarish oqimlari (sana yamoqlari, paket operatsiyalari) uchun
+  mo'ljallangan, operation kundalik ma'lumot kiritish sirti.
+- `bonus/MentorController` `Diler.SALE_ID` orqali dilerlarga
+  atributsiyalangan `Payment` qatorlarini o'qiydi. `DealerController`
+  orqali SALE_ID ni ommaviy o'zgartirish o'tgan bonus atributsiyani
+  siljitadi — bonus modulining tuzoqlariga qarang.
+- `cashbox/ConsumptionController` bu modul saqlashga yordam beradigan
+  xuddi shu defterni iste'mol qiladi.
 
-## Gotchas
+## Tuzoqlar
 
-- **`ResetController` is one CSRF away from data loss.** The
-  `date("md")` "password" is per-day and trivially guessable. Admin
-  role is the real gate. If admin credentials leak, `/dashboard/reset/index`
-  with `pass=` today's `md` permanently deletes a dealer's history.
-  **Never run in production without a verified backup taken in the
-  last hour.**
-- **`FixController` actions are one-shots, not features.** Don't link
-  to them from menus. Don't add new fix actions for recurring needs —
-  the right place is `operation` or a cron command.
-- **`actionRunAction` in `FixController` is eval-by-route.** It
-  invokes a Yii action by name on the dealer's server. Treat it as a
-  remote-code-execution primitive and gate it accordingly.
-- **`DealerController` and `DilerController` overlap.**
-  `DealerController` is the Vue-based newer screen; `DilerController`
-  is the legacy non-Vue screen. Both write to `d0_diler`. Some fields
-  (`HOST`, `NAME`, `IS_DEMO`) are editable in both — concurrent edits
-  produce last-write-wins.
-- **`actionSaveServer` is synchronous HTTP to the dealer's sd-app.**
-  Unlike `deleteLicense()` which queues to `d0_notify_cron`,
-  `saveServer` calls the dealer's host directly. If the dealer's
-  server is unreachable the operator sees the timeout in the UI.
-- **`actionImportContacts` runs unbatched.** Large Excel files (>1k
-  rows) can exceed PHP `max_execution_time`. Split into smaller
-  files before importing.
-- **`actionMigrate` triggers a server-side migration.** It is not
-  reversible from this UI. Confirm the migration name before
-  clicking — it executes whatever the dealer's sd-app has registered
-  under that name.
-- **`actionRemoveAccessBillingAllUsers` in `FixController` strips
-  every user including admins.** Recovery requires direct DB access.
-  Never click without a recovery plan.
-- **`accessRules` shapes differ across controllers.** Some return
-  `roles => array(3)` (admin only); some return `users => array('@')`
-  (any authenticated). Don't assume one controller's gating from
-  another's.
+- **`ResetController` ma'lumotlar yo'qotishidan bitta CSRF uzoqlikda.**
+  `date("md")` "paroli" har kunlik va oson taxmin qilinadi. Admin roli
+  haqiqiy darvoza. Agar admin ma'lumotlari sizib chiqsa, bugungi `md`
+  bilan `pass=` parametri orqali `/dashboard/reset/index` dilerning
+  tarixini doimiy o'chiradi. **Oxirgi soatda olingan tasdiqlangan
+  zaxira bo'lmaganda prodaksiyon muhitida hech qachon ishga tushirmang.**
+- **`FixController` amallari bir martalik, xususiyatlar emas.** Ularga
+  menyulardan havola qilmang. Takrorlanuvchi ehtiyojlar uchun yangi
+  fix amallarni qo'shmang — to'g'ri joy — `operation` yoki cron buyruq.
+- **`FixController` dagi `actionRunAction` — eval-by-route.** U Yii
+  amalini nom bo'yicha diler serverida chaqiradi. Uni masofadan kod
+  bajarish primitivi sifatida ko'ring va shunga mos darvozalang.
+- **`DealerController` va `DilerController` bir-birini qoplaydi.**
+  `DealerController` — yangiroq Vue asosidagi ekran; `DilerController`
+  — legacy Vue bo'lmagan ekran. Ikkalasi `d0_diler` ga yozadi. Ba'zi
+  maydonlar (`HOST`, `NAME`, `IS_DEMO`) ikkalasida ham tahrirlanadi —
+  bir vaqtning o'zida tahrirlash oxirgi-yozish-g'alaba qozonadi.
+- **`actionSaveServer` — diler sd-app ga sinxron HTTP.** `d0_notify_cron`
+  ga navbatga qo'yiladigan `deleteLicense()` dan farqli,
+  `saveServer` diler hostini to'g'ridan-to'g'ri chaqiradi. Agar diler
+  serveri yetib bo'lmaydigan bo'lsa, operator UI da taym-aut ni ko'radi.
+- **`actionImportContacts` paketlashsiz ishlaydi.** Katta Excel fayllar
+  (>1k qator) PHP `max_execution_time` dan oshib ketishi mumkin.
+  Import qilishdan oldin kichikroq fayllarga bo'ling.
+- **`actionMigrate` server tomondan migratsiyani ishga tushiradi.** U
+  bu UI dan qaytarilmaydi. Bosishdan oldin migratsiya nomini tasdiqlang —
+  u diler sd-app shu nom ostida ro'yxatga olgan har qanday narsani
+  bajaradi.
+- **`FixController` dagi `actionRemoveAccessBillingAllUsers` adminlar
+  ham kiritilgan har bir foydalanuvchini ajratadi.** Tiklash to'g'ridan-
+  to'g'ri DB kirishini talab qiladi. Tiklash rejasisiz hech qachon
+  bosmang.
+- **`accessRules` shakllari kontrollerlar bo'ylab farq qiladi.** Ba'zilari
+  `roles => array(3)` (faqat admin) qaytaradi; ba'zilari
+  `users => array('@')` (har qanday autentifikatsiya qilingan) qaytaradi.
+  Bir kontrollerning darvozasini boshqasidan taxmin qilmang.
 
-## See also
+## Shuningdek qarang
 
-- [`operation.payment` workflow](../workflows/operation-payment.md) — the
-  customer-facing payment screen; dashboard's `PaymentController` is
-  the admin-side counterpart.
-- [`bonus` module](./bonus.md) — `DealerController` and `DilerController`
-  carry the `*Bonus` actions that drive the bonus tier formula.
-- [`cashbox` module](./cashbox.md) — ledger destination for payment
-  rows registered here.
-- [Cron & settlement](../cron-and-settlement.md) — the `notify` cron
-  that processes `d0_notify_cron` rows enqueued by this module's
-  `deleteLicense()` calls.
-- [Security landmines](../security-landmines.md) — the auth flaws
-  this module's destructive endpoints rely on.
-- Source: `protected/modules/dashboard/controllers/`.
+- [`operation.payment` workflow](../workflows/operation-payment.md) —
+  mijozga yo'naltirilgan to'lov ekrani; dashboard `PaymentController`
+  admin tomondagi hamkasbi.
+- [`bonus` moduli](./bonus.md) — `DealerController` va `DilerController`
+  bonus daraja formulasini boshqaradigan `*Bonus` amallarini olib yuradi.
+- [`cashbox` moduli](./cashbox.md) — bu yerda qayd qilingan to'lov
+  qatorlari uchun defter manzili.
+- [Cron & settlement](../cron-and-settlement.md) — bu modulning
+  `deleteLicense()` chaqiruvlari tomonidan navbatga qo'yilgan
+  `d0_notify_cron` qatorlarini qayta ishlovchi `notify` cron.
+- [Security landmines](../security-landmines.md) — bu modulning
+  buzg'unchi endpointlari tayanadigan auth nuqsonlari.
+- Manba: `protected/modules/dashboard/controllers/`.

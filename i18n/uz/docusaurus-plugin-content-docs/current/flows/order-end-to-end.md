@@ -1,247 +1,247 @@
 ---
 sidebar_position: 1
-title: Order end-to-end (sale to settled debt)
+title: Buyurtma boshidan oxirigacha (sotuvdan yopilgan qarzgacha)
 audience: All
-summary: The canonical sale-to-debt flow. An agent visits a client, captures an order on the mobile app, the order syncs to the server, gets reserved against stock, allocated to a van, delivered by an expeditor, lands as debt in finans, and is finally settled when the client pays the cashier.
+summary: Kanonik sotuv-dan-qarzgacha oqimi. Agent mijozga tashrif buyuradi, mobil ilovada buyurtmani oladi, buyurtma serverga sinxronlanadi, qoldiqqa zaxiraga olinadi, furgonga ajratiladi, ekspeditor tomonidan yetkazib beriladi, finans ga qarz sifatida tushadi va nihoyat mijoz kassirga to'laganda hisob-kitob qilinadi.
 topics: [flow, orders, stock, vs, finans, payment, sms, sync]
 ---
 
-# Order end-to-end (sale to settled debt)
+# Buyurtma boshidan oxirigacha (sotuvdan yopilgan qarzgacha)
 
-> **TL;DR** — One `Order` row travels through **seven modules** and **three apps** before the books are square. Mobile captures it, api3 syncs it, `orders` validates and reserves it, `stock`/`vs` deduct inventory, the expeditor flips it to delivered, `Order::afterSave()` fans out to `finans` (creating the debt) and the notification bots (telling the client), and `payment` finally closes the ledger when the cashier records the cash. Every state transition lives in exactly one place — this page traces them all.
+> **TL;DR** — Bitta `Order` qatori kitoblar tenglashishidan oldin **yetti modul** va **uchta ilova** orqali o'tadi. Mobil uni qabul qiladi, api3 sinxronlaydi, `orders` tekshiradi va zaxiraga oladi, `stock`/`vs` inventarni ayriydi, ekspeditor uni yetkazib berildi ga o'tkazadi, `Order::afterSave()` `finans` ga (qarz yaratish) va xabar botlariga (mijozga aytish) tarqaladi va `payment` nihoyat kassir naqd pulni yozganda reestrni yopadi. Har bir holat o'tishi aniq bitta joyda yashaydi — bu sahifa ularning hammasini kuzatadi.
 
-## Purpose
+## Maqsadi
 
-A field agent walks into a retail outlet, opens the mobile app, scans the client, builds an order line-by-line from a price list, and presses **Send**. Twenty seconds later — or twenty hours later, if the agent was offline at an underground bazaar — the same order surfaces on the office screen, is folded into a delivery trip, leaves the warehouse on a van, gets handed to the client by an expeditor, and shows up as a row in the client's debt statement. When the client pays (in cash to the agent, or at the kassa, or by wire), the debt row is reduced; when fully paid, the order is done.
+Dala agenti chakana savdo nuqtasiga kiradi, mobil ilovani ochadi, mijozni skanerlaydi, narxlar ro'yxatidan qator-bo'yicha buyurtma tuzadi va **Yuborish** ni bosadi. Yigirma soniya keyin — yoki yigirma soat keyin, agar agent yer ostidagi bozorda oflayn bo'lgan bo'lsa — xuddi shu buyurtma ofis ekranida paydo bo'ladi, yetkazib berish reysiga yig'iladi, omborni furgonda tark etadi, ekspeditor tomonidan mijozga topshiriladi va mijoz qarz hisobotida qator sifatida paydo bo'ladi. Mijoz to'laganda (naqd agentga, yoki kassada, yoki o'tkazma orqali), qarz qatori kamayadi; to'liq to'langanda, buyurtma tugagan.
 
-This page is the canonical reference for that journey. Every other flow doc on the site (online portal, Telegram bot, B2B api4) **forks off** this trunk — they all end up calling the same `orders` writes and the same `Order::afterSave()` fan-out. If you only read one cross-module page, read this one.
+Bu sahifa ushbu sayohat uchun kanonik ma'lumotnoma. Saytdagi har qanday boshqa oqim hujjati (onlayn portal, Telegram bot, B2B api4) bu magistraldan **ajraladi** — ularning hammasi oxirida xuddi shu `orders` yozuvlari va xuddi shu `Order::afterSave()` tarqalishini chaqirishni tugatadi. Agar siz faqat bitta modul-aro sahifani o'qisangiz, shuni o'qing.
 
-## Modules involved
+## Ishtirok etgan modullar
 
-| Module | What it does in this flow | Key file path |
+| Modul | Bu oqimdagi vazifasi | Asosiy fayl yo'li |
 | --- | --- | --- |
-| `api3` (mobile sync) | Receives the order JSON from the agent's phone, de-duplicates by `MOBILE_ORDER_ID`, creates the `Order` row | `protected/modules/api3/controllers/OrderController.php` |
-| `agents` | Resolves the agent identity by device token; determines `VAN_SELLING` mode (regular vs van-sel vs seller) | `protected/modules/agents/` |
-| `orders` | Office-side state machine: edit, change status, cancel, reject, expeditor confirmation | `protected/modules/orders/controllers/` (Edit, OrderState, Expeditor) |
-| `stock` | Warehouse stock balance; emits reservation entries on order create, deducts on ship | `protected/modules/stock/` |
-| `vs` (van-stock) | Sub-warehouse tied to a van; van-sel agents post directly from van-stock instead of central stock | `protected/modules/vs/` |
-| `finans` | Writes `ClientTransaction` rows (order debt, payment credit); produces client statement and agent PnL | `protected/modules/finans/` |
-| `payment` | Cashier-side approval queue; converts pending tendered amounts into posted `ClientTransaction` payments | `protected/modules/payment/controllers/ApprovalController.php` |
-| `sms` / notification | Sends inout-report Telegram messages and SMS on status transitions | `protected/modules/sms/`, `Order::notifyInoutReporter()` |
+| `api3` (mobil sinx) | Agentning telefonidan buyurtma JSON ni qabul qiladi, `MOBILE_ORDER_ID` bo'yicha deduplikatsiya qiladi, `Order` qatorini yaratadi | `protected/modules/api3/controllers/OrderController.php` |
+| `agents` | Qurilma tokeni bo'yicha agent shaxsini hal qiladi; `VAN_SELLING` rejimini (oddiy vs van-sel vs sotuvchi) aniqlaydi | `protected/modules/agents/` |
+| `orders` | Ofis tomonidagi holat mashinasi: tahrirlash, holatni o'zgartirish, bekor qilish, rad etish, ekspeditor tasdiqlashi | `protected/modules/orders/controllers/` (Edit, OrderState, Expeditor) |
+| `stock` | Ombor qoldiq balansi; buyurtma yaratilganda zaxira yozuvlarini chiqaradi, jo'natishda ayriydi | `protected/modules/stock/` |
+| `vs` (van-stok) | Furgonga bog'langan kichik ombor; van-sel agentlari markaziy stok o'rniga van-stokdan to'g'ridan-to'g'ri post qiladi | `protected/modules/vs/` |
+| `finans` | `ClientTransaction` qatorlarini yozadi (buyurtma qarzi, to'lov krediti); mijoz hisobotini va agent PnLni ishlab chiqaradi | `protected/modules/finans/` |
+| `payment` | Kassir tomoni tasdiqlash navbati; kutilayotgan tender summalarini joylashtirilgan `ClientTransaction` to'lovlariga aylantiradi | `protected/modules/payment/controllers/ApprovalController.php` |
+| `sms` / notification | Holat o'tishlarida inout-report Telegram xabarlarini va SMS yuboradi | `protected/modules/sms/`, `Order::notifyInoutReporter()` |
 
-Cross-references — module deep dives: [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms), [agents](/docs/modules/agents). Concept pages: [trip lifecycle](/docs/concepts/trip-lifecycle), [payment lifecycle](/docs/concepts/payment-lifecycle), [visit lifecycle](/docs/concepts/visit-lifecycle). API: [api v3 mobile — order](/docs/api/api-v3-mobile/order).
+O'zaro havolalar — modul chuqur tahlillari: [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms), [agents](/docs/modules/agents). Kontsept sahifalari: [reys hayot tsikli](/docs/concepts/trip-lifecycle), [to'lov hayot tsikli](/docs/concepts/payment-lifecycle), [tashrif hayot tsikli](/docs/concepts/visit-lifecycle). API: [api v3 mobile — order](/docs/api/api-v3-mobile/order).
 
-## End-to-end sequence
+## Boshidan oxirigacha ketma-ketlik
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Agent
-    participant Mobile as Mobile app
+    actor Agent as Agent
+    participant Mobile as Mob. ilova
     participant API3 as api3<br/>OrderController
-    participant Orders as orders<br/>state machine
+    participant Orders as orders<br/>holat mashinasi
     participant Stock as stock + vs
-    participant Office as Office UI
-    actor Expeditor
+    participant Office as Ofis UI
+    actor Expeditor as Ekspeditor
     participant Hook as Order::afterSave
     participant Finans as finans<br/>ClientTransaction
-    participant Cashier
+    participant Cashier as Kassir
     participant Payment as payment<br/>Approval
     participant Notify as sms / Telegram
 
-    Agent->>Mobile: Visit client, build order, press Send
-    Mobile->>Mobile: Persist locally, mark unsent
-    Mobile->>API3: POST /api3/order/post (when online)
-    API3->>API3: Resolve agent by DEVICE_TOKEN
-    API3->>API3: SyncLog dedupe by MOBILE_ORDER_ID
+    Agent->>Mobile: Mijozga tashrif, buyurtma tuzish, Yuborishni bosish
+    Mobile->>Mobile: Mahalliy saqlash, yuborilmagan deb belgilash
+    Mobile->>API3: POST /api3/order/post (onlayn bo'lganda)
+    API3->>API3: DEVICE_TOKEN bo'yicha agentni hal qilish
+    API3->>API3: MOBILE_ORDER_ID bo'yicha SyncLog dedupi
     API3->>Orders: new Order(STATUS=1)
-    Orders->>Stock: Reserve / decrement vs-stock<br/>(if van-sel)
+    Orders->>Stock: Zaxiraga / vs-stokni kamaytirish<br/>(agar van-sel)
     Orders->>Hook: afterSave (isNewRecord)
-    Hook->>Finans: ClientTransaction::newOrderTransaction<br/>(if debtNewOrder)
+    Hook->>Finans: ClientTransaction::newOrderTransaction<br/>(agar debtNewOrder)
     Hook-->>Mobile: 200 OK + ORDER_ID
-    Mobile->>Mobile: Mark sent, drop draft
+    Mobile->>Mobile: Yuborildi deb belgilash, qoralamani tashlash
 
-    Note over Office,Expeditor: Office assigns to trip
-    Office->>Orders: Build Trip, assign EXPEDITOR
-    Orders->>Stock: Pick / load (DOB_STATUS picking → picked)
-    Expeditor->>Orders: Confirm delivered (STATUS 1/2 → 3)
-    Orders->>Hook: afterSave (status changed)
-    Hook->>Finans: ClientTransaction::orderTransaction<br/>(post real debt)
+    Note over Office,Expeditor: Ofis reysga tayinlaydi
+    Office->>Orders: Reys tuzish, EXPEDITORni tayinlash
+    Orders->>Stock: Tanlash / yuklash (DOB_STATUS picking → picked)
+    Expeditor->>Orders: Yetkazildi deb tasdiqlash (STATUS 1/2 → 3)
+    Orders->>Hook: afterSave (holat o'zgardi)
+    Hook->>Finans: ClientTransaction::orderTransaction<br/>(haqiqiy qarzni joylashtirish)
     Hook->>Notify: notifyInoutReporter (Telegram)
-    Hook->>Notify: SMS to client (if configured)
+    Hook->>Notify: Mijozga SMS (agar sozlangan bo'lsa)
     Hook->>Orders: Trip::finishIfAllDelivered
 
-    Note over Agent,Cashier: Settlement (any time after delivery)
-    Agent->>Payment: Tender cash collected at outlet
-    Cashier->>Payment: Approve in Approval queue
-    Payment->>Finans: ClientTransaction (PAYMENT credit)
-    Finans->>Finans: Reduce Order.DEBT
-    Notify->>Agent: Receipt / confirmation
+    Note over Agent,Cashier: Hisob-kitob (yetkazib berishdan keyin istalgan vaqtda)
+    Agent->>Payment: Savdo nuqtasidan yig'ilgan naqd pulni topshirish
+    Cashier->>Payment: Approval navbatida tasdiqlash
+    Payment->>Finans: ClientTransaction (PAYMENT krediti)
+    Finans->>Finans: Order.DEBTni kamaytirish
+    Notify->>Agent: Kvitansiya / tasdiq
 ```
 
-## Phase-by-phase narrative
+## Bosqichma-bosqich tavsif
 
-### Phase 1 — Order capture on mobile
+### Bosqich 1 — Mobilda buyurtma olish
 
-**Who triggers:** the field agent, inside an active visit.
+**Kim ishga tushiradi:** dala agenti, aktiv tashrif ichida.
 
-**What happens:** the mobile app builds an `Order` object locally — `CLIENT_ID`, `AGENT_ID`, `DATE`, an array of `OrderDetail` lines (product, price, quantity, unit, optional discount, optional bonus), free-text comment. The order gets a **client-side** `MOBILE_ORDER_ID` (monotonic per device) and is written to the device's offline draft store immediately, before any network call. The agent can keep building more orders while this one waits to sync.
+**Nima sodir bo'ladi:** mobil ilova `Order` obyektini mahalliy ravishda tuzadi — `CLIENT_ID`, `AGENT_ID`, `DATE`, `OrderDetail` qatorlari massivi (mahsulot, narx, miqdor, birlik, ixtiyoriy chegirma, ixtiyoriy bonus), erkin matn izoh. Buyurtma **mijoz tomonidan** `MOBILE_ORDER_ID` (qurilma bo'yicha monoton) ni oladi va har qanday tarmoq chaqirig'idan oldin darhol qurilmaning oflayn qoralama do'koniga yoziladi. Agent bu sinxronlashni kutayotganda boshqa buyurtmalarni tuzishda davom etishi mumkin.
 
-**Where the state lives:** purely on the device. The server knows nothing yet. If the agent's battery dies before sync, the draft survives the next app launch.
+**Holat qayerda yashaydi:** sof qurilmada. Server hali hech narsa bilmaydi. Agar agentning batareyasi sinxronlashdan oldin tugasa, qoralama keyingi ilova ishga tushishidan omon qoladi.
 
-See also: [tutorial — create an order on mobile](/docs/tutorials/create-order-mobile), [visit lifecycle](/docs/concepts/visit-lifecycle).
+Shuningdek qarang: [qo'llanma — mobilda buyurtma yaratish](/docs/tutorials/create-order-mobile), [tashrif hayot tsikli](/docs/concepts/visit-lifecycle).
 
-### Phase 2 — Offline-tolerant sync to api3
+### Bosqich 2 — api3 ga chidamli oflayn sinxronlash
 
-**Who triggers:** the mobile app's background sync, when it has connectivity.
+**Kim ishga tushiradi:** ulanish bo'lganda mobil ilovaning fon sinxronlashi.
 
-**What happens:** the app `POST`s the order JSON to `api3/order/post`. `OrderController::actionPost` (`protected/modules/api3/controllers/OrderController.php`) does three things before it ever touches the `Order` model:
+**Nima sodir bo'ladi:** ilova buyurtma JSON ni `api3/order/post` ga `POST` qiladi. `OrderController::actionPost` (`protected/modules/api3/controllers/OrderController.php`) `Order` modeliga tegishidan oldin uchta narsa qiladi:
 
-1. **Authenticates** by the `HTTP_DEVICETOKEN` header — `User::userByDeviceToken` → `Agent`.
-2. **Deduplicates** by `MOBILE_ORDER_ID` against the `SyncLog` table. If a row already exists with `STATUS = success`, the server returns the previously assigned `ORDER_ID` without re-creating anything — this is what makes retries safe.
-3. **Reserves a SyncLog slot** with `STATUS = wait`. Concurrent retries within a 120-second window short-circuit with `die()` so the same order is never double-inserted.
+1. `HTTP_DEVICETOKEN` sarlavhasi bo'yicha **autentifikatsiya qiladi** — `User::userByDeviceToken` → `Agent`.
+2. `SyncLog` jadvaliga qarshi `MOBILE_ORDER_ID` bo'yicha **deduplikatsiya qiladi**. Agar qator allaqachon `STATUS = success` bilan mavjud bo'lsa, server hech narsani qayta yaratmasdan oldindan tayinlangan `ORDER_ID` ni qaytaradi — bu qayta urinishlarni xavfsiz qiladi.
+3. `STATUS = wait` bilan **SyncLog slotini zaxiraga oladi**. 120 soniyalik oyna ichidagi parallel qayta urinishlar `die()` bilan qisqartiriladi, shunda xuddi shu buyurtma hech qachon ikki marta kiritilmaydi.
 
-Only after these guards does the controller create the `Order` row (`STATUS = 1`, *New*), iterate the payload to insert each `OrderDetail`, and update the `SyncLog` row to `STATUS = success` with the freshly minted `ORDER_ID`.
+Faqat bu himoyalardan keyin kontroller `Order` qatorini yaratadi (`STATUS = 1`, *Yangi*), har bir `OrderDetail` ni kiritish uchun yukni iteratsiya qiladi va `SyncLog` qatorini yangi yaratilgan `ORDER_ID` bilan `STATUS = success` ga yangilaydi.
 
-**Where the state lives:** `{{order}}` table on the server, plus a `{{sync_log}}` row keyed by `(DEVICE_TOKEN, MOBILE_ORDER_ID, DAY)`.
+**Holat qayerda yashaydi:** serverdagi `{{order}}` jadvali, plyus `(DEVICE_TOKEN, MOBILE_ORDER_ID, DAY)` bilan kalitlangan `{{sync_log}}` qatori.
 
-API reference: [api v3 mobile — order](/docs/api/api-v3-mobile/order).
+API ma'lumotnomasi: [api v3 mobile — order](/docs/api/api-v3-mobile/order).
 
-### Phase 3 — Server-side stock reservation
+### Bosqich 3 — Server tomonidagi qoldiq zaxiralash
 
-**Who triggers:** `Order::afterSave()` and `OrderDetail::updateLotDistribution()`, fired automatically on the new `Order` insert.
+**Kim ishga tushiradi:** yangi `Order` kiritilganda avtomatik ravishda yondiriladigan `Order::afterSave()` va `OrderDetail::updateLotDistribution()`.
 
-**What happens:** what gets reserved depends on the agent's selling mode (`Agent.VAN_SELLING`):
+**Nima sodir bo'ladi:** nima zaxiraga olinishi agentning sotish rejimiga (`Agent.VAN_SELLING`) bog'liq:
 
-- **Regular agent (presale):** the order is a *promise to deliver later*. Central stock balance is **not** physically deducted yet — the office only sees a pending obligation. Lot management (if enabled) writes provisional lot distribution rows so FIFO/expiry tracking stays accurate.
-- **Van-sel / seller agent:** the agent is selling **from the truck**. The order's lines are immediately deducted from that agent's van-stock (`{{vs}}`). If the van doesn't have enough, the validation in `EditOrderController::actionGetDetail` (and api3 equivalents) rejects the line before save.
+- **Oddiy agent (presale):** buyurtma — *keyinroq yetkazib berish va'dasi*. Markaziy qoldiq balansi hali fizik ravishda **ayrilmaydi** — ofis faqat kutilayotgan majburiyatni ko'radi. Lot boshqaruvi (agar yoqilgan bo'lsa) FIFO/yaroqlilik kuzatishi aniq qolishi uchun vaqtinchalik lot taqsimot qatorlarini yozadi.
+- **Van-sel / sotuvchi agent:** agent **furgondan** sotmoqda. Buyurtmaning qatorlari darhol o'sha agentning van-stokidan (`{{vs}}`) ayriladi. Agar furgonda yetarli bo'lmasa, `EditOrderController::actionGetDetail` (va api3 ekvivalentlari) dagi tekshiruv qatorni saqlashdan oldin rad etadi.
 
-The same `afterSave` hook calls `OrderReplace::changeStatus` and `BonusOrder::changeStatus` so any linked return-from-shelf, exchange, or bonus order rides along with the parent.
+Xuddi shu `afterSave` huk `OrderReplace::changeStatus` va `BonusOrder::changeStatus` ni chaqiradi, shunda har qanday bog'langan javondan-qaytarish, almashtirish yoki bonus buyurtmasi ota bilan birga yuradi.
 
-**Where the state lives:** `{{stock_log}}` (for central stock movements), `{{vs}}` (for van-stock balance), `{{lot_distribution}}` (when lot management is enabled).
+**Holat qayerda yashaydi:** `{{stock_log}}` (markaziy stok harakatlari uchun), `{{vs}}` (van-stok balansi uchun), `{{lot_distribution}}` (lot boshqaruvi yoqilganda).
 
-See also: [stock module](/docs/modules/stock), [vs module](/docs/modules/vs).
+Shuningdek qarang: [stock moduli](/docs/modules/stock), [vs moduli](/docs/modules/vs).
 
-### Phase 4 — Office processing and trip assignment
+### Bosqich 4 — Ofis ishlovi va reys tayinlash
 
-**Who triggers:** the operator (logistics coordinator) on the office web UI.
+**Kim ishga tushiradi:** ofis veb UIdagi operator (logistika muvofiqlashtiruvchi).
 
-**What happens:** the office sees new orders on the *Orders* list (`orders/list`). For each order the operator:
+**Nima sodir bo'ladi:** ofis yangi buyurtmalarni *Buyurtmalar* ro'yxatida (`orders/list`) ko'radi. Har bir buyurtma uchun operator:
 
-1. Reviews and optionally edits via `EditController::actionIndex` — changing line quantities, applying a discount, switching the price type, swapping `STORE_ID`.
-2. Picks a delivery date `DATE_LOAD` and an expeditor.
-3. Adds the order to a Trip (see [trip lifecycle](/docs/concepts/trip-lifecycle)) — Trip stays `waiting` until dispatch.
-4. Optionally moves the picking sub-status via `DOB_STATUS` (`picking` → `picked`) — warehouse staff use this to track preparation independent of the order's main `STATUS`.
+1. `EditController::actionIndex` orqali ko'rib chiqadi va ixtiyoriy ravishda tahrirlaydi — qator miqdorlarini o'zgartiradi, chegirma qo'llaydi, narx turini almashtiradi, `STORE_ID` ni almashtiradi.
+2. Yetkazib berish sanasi `DATE_LOAD` va ekspeditorni tanlaydi.
+3. Buyurtmani Reysga qo'shadi (qarang [reys hayot tsikli](/docs/concepts/trip-lifecycle)) — Reys jo'natilgunga qadar `waiting` da qoladi.
+4. Ixtiyoriy ravishda `DOB_STATUS` (`picking` → `picked`) orqali tanlash kichik holatini harakatlantiradi — ombor xodimlari tayyorgarlikni buyurtmaning asosiy `STATUS` idan mustaqil ravishda kuzatish uchun foydalanadilar.
 
-When the trip is dispatched, the orders transition `STATUS = 1` (New) → `STATUS = 2` (Shipped). Inventory is now physically deducted from central stock.
+Reys jo'natilganda, buyurtmalar `STATUS = 1` (Yangi) → `STATUS = 2` (Jo'natildi) ga o'tadi. Inventar endi markaziy stokdan fizik ravishda ayriladi.
 
-**Where the state lives:** `{{order}}.STATUS` = 2, `{{order}}.DATE_LOAD` set, `{{trip}}` and `{{trip_orders}}` populated, `{{order}}.EXPEDITOR` and `{{order}}.TRIP_NUMBER` mirrored for legacy mobile queries.
+**Holat qayerda yashaydi:** `{{order}}.STATUS` = 2, `{{order}}.DATE_LOAD` o'rnatildi, `{{trip}}` va `{{trip_orders}}` to'ldirildi, `{{order}}.EXPEDITOR` va `{{order}}.TRIP_NUMBER` legacy mobil so'rovlar uchun aks ettirildi.
 
-See also: [orders module](/docs/modules/orders), [trip lifecycle](/docs/concepts/trip-lifecycle).
+Shuningdek qarang: [orders moduli](/docs/modules/orders), [reys hayot tsikli](/docs/concepts/trip-lifecycle).
 
-### Phase 5 — Expeditor delivery confirmation
+### Bosqich 5 — Ekspeditor yetkazib berishni tasdiqlash
 
-**Who triggers:** the expeditor, on their app (`api3/expeditor*` or `api4` driver app).
+**Kim ishga tushiradi:** ekspeditor, o'z ilovasida (`api3/expeditor*` yoki api4 haydovchi ilovasi).
 
-**What happens:** the expeditor arrives at the client. The client signs, partial-accepts, or refuses. The expeditor flips one of three terminal sub-states:
+**Nima sodir bo'ladi:** ekspeditor mijozga keladi. Mijoz imzolaydi, qisman qabul qiladi yoki rad etadi. Ekspeditor uchta terminal kichik-holatlardan birini o'zgartiradi:
 
-- **Delivered in full** — `STATUS = 3` (Delivered). The order rides as-is.
-- **Partial refusal** — the expeditor edits down `COUNT` and `SUMMA` for one or more lines, then sets `STATUS = 3`. The original quantities are preserved in `OrderHistory`.
-- **Full refusal** — `STATUS = 5` (Cancelled) or a return is created against this order.
+- **To'liq yetkazildi** — `STATUS = 3` (Yetkazildi). Buyurtma o'zgartirilmasdan boradi.
+- **Qisman rad etish** — ekspeditor bir yoki bir nechta qator uchun `COUNT` va `SUMMA` ni pasaytiradi, keyin `STATUS = 3` ni o'rnatadi. Asl miqdorlar `OrderHistory` da saqlanadi.
+- **To'liq rad etish** — `STATUS = 5` (Bekor qilindi) yoki bu buyurtmaga qarshi qaytarish yaratiladi.
 
-The save flows through `EditController` → `Order::save()` → `Order::afterSave()`. Because `oldStatus != STATUS` and `STATUS == 3`, `afterSave` also calls `Trip::finishIfAllDelivered($ORDER_ID)` — the moment every order on the trip is at 3 the trip auto-completes.
+Saqlash `EditController` → `Order::save()` → `Order::afterSave()` orqali o'tadi. Chunki `oldStatus != STATUS` va `STATUS == 3`, `afterSave` shuningdek `Trip::finishIfAllDelivered($ORDER_ID)` ni chaqiradi — reysdagi har bir buyurtma 3 da bo'lgan paytda reys avtomatik tugaydi.
 
-**Where the state lives:** `{{order}}.STATUS` = 3, `{{order}}.DATE_DELIVERED` set, `{{order_history}}` row appended.
+**Holat qayerda yashaydi:** `{{order}}.STATUS` = 3, `{{order}}.DATE_DELIVERED` o'rnatildi, `{{order_history}}` qatori qo'shildi.
 
-### Phase 6 — Finans entry on delivery
+### Bosqich 6 — Yetkazib berishda finans yozuvi
 
-**Who triggers:** `Order::afterSave()`, when the save isn't a new record and `Yii::app()->params['finans']` is enabled.
+**Kim ishga tushiradi:** `Order::afterSave()`, saqlash yangi yozuv bo'lmasa va `Yii::app()->params['finans']` yoqilgan bo'lsa.
 
-**What happens:** the hook reads `Agent.VAN_SELLING` and one of two server params:
+**Nima sodir bo'ladi:** huk `Agent.VAN_SELLING` va ikkita server parametridan birini o'qiydi:
 
-- If `debtNewOrder` is set and agent is `VAN_SELLING` ∈ &#123;VANSEL, SELLER&#125;, **or** if `debtNewOrderAgent` is set globally — the debt was already written on insert (Phase 3). The delivery save just no-ops the finans branch (or refreshes if amounts changed).
-- Otherwise (the regular presale case) — `ClientTransaction::orderTransaction($this)` posts a new debit row to the client's ledger for the delivered amount.
+- Agar `debtNewOrder` o'rnatilgan bo'lsa va agent `VAN_SELLING` ∈ \{VANSEL, SELLER\}, **yoki** agar `debtNewOrderAgent` global o'rnatilgan bo'lsa — qarz allaqachon kiritishda yozilgan edi (3-bosqich). Yetkazib berish saqlashi finans filialida hech narsa qilmaydi (yoki summalar o'zgargan bo'lsa yangilaydi).
+- Aks holda (oddiy presale holati) — `ClientTransaction::orderTransaction($this)` mijoz reestriga yetkazib berilgan summa uchun yangi debet qatorini joylashtiradi.
 
-The hook also respects `startFinans` — orders older than that cutoff date are skipped (used during go-live migrations so historical orders don't double-count).
+Huk shuningdek `startFinans` ni hisobga oladi — o'sha kesish sanasidan eskiroq buyurtmalar o'tkazib yuboriladi (tarixiy buyurtmalar ikki marta sanab bo'lmasligi uchun go-live migratsiyalarida ishlatiladi).
 
-**Where the state lives:** `{{client_transaction}}` rows tagged `ORDER_ID = X` with debit-side amount = `Order.SUMMA - Order.DISCOUNT`. `Order.DEBT` is recomputed.
+**Holat qayerda yashaydi:** debet summasi = `Order.SUMMA - Order.DISCOUNT` bilan `ORDER_ID = X` belgilangan `{{client_transaction}}` qatorlari. `Order.DEBT` qayta hisoblanadi.
 
-See also: [finans module](/docs/modules/finans), [payment lifecycle](/docs/concepts/payment-lifecycle).
+Shuningdek qarang: [finans moduli](/docs/modules/finans), [to'lov hayot tsikli](/docs/concepts/payment-lifecycle).
 
-### Phase 7 — Notifications fan-out
+### Bosqich 7 — Xabar tarqatish
 
-**Who triggers:** `Order::afterSave()` → `AfterResponse::run(...)` deferred block.
+**Kim ishga tushiradi:** `Order::afterSave()` → kechiktirilgan `AfterResponse::run(...)` bloki.
 
-**What happens:** after the response has been flushed to the caller (so the mobile app sees a fast 200), the runtime executes three deferred jobs:
+**Nima sodir bo'ladi:** javob chaqiruvchiga yuborilgandan keyin (shunda mobil ilova tezkor 200 ni ko'radi), ish vaqti uchta kechiktirilgan ishni bajaradi:
 
-1. **OnlineOrder bridge** — if the original `Order` came from a portal/Telegram entry, `OnlineOrderController::onOrderChange` re-renders the client-facing state and pushes a Telegram update. See [online order flow](/docs/flows/online-order-fulfillment).
-2. **InoutReporter** — `Order::notifyInoutReporter()` sends a Telegram message to each configured chat (supplier reporting bot, supervisor channels). Skipped during `BULK_STATUS_CHANGE` to avoid storms.
-3. **SD integration** — `SDIntegration::sendOrder($ORDER_ID)` pushes the order to the external company (1C, ERP, accounting) if integration is wired.
+1. **OnlineOrder ko'prigi** — agar asl `Order` portal/Telegram kirishidan kelgan bo'lsa, `OnlineOrderController::onOrderChange` mijozga qaratilgan holatni qayta tortadi va Telegram yangilanishini push qiladi. Qarang [onlayn buyurtma oqimi](/docs/flows/online-order-fulfillment).
+2. **InoutReporter** — `Order::notifyInoutReporter()` har bir sozlangan chatga (yetkazib beruvchi hisobot boti, supervayzer kanallari) Telegram xabarini yuboradi. Bo'ronlardan qochish uchun `BULK_STATUS_CHANGE` davomida o'tkazib yuboriladi.
+3. **SD integratsiyasi** — agar integratsiya ulangan bo'lsa, `SDIntegration::sendOrder($ORDER_ID)` buyurtmani tashqi kompaniyaga (1C, ERP, hisobchilik) push qiladi.
 
-SMS dispatch (when enabled at tenant level) piggybacks on `notifyInoutReporter` via the SMS module — the same chat-id resolution code is reused.
+SMS yuborish (tenant darajasida yoqilganda) SMS moduli orqali `notifyInoutReporter` ga aralashadi — xuddi shu chat-id hal qilish kodi qayta ishlatiladi.
 
-**Where the state lives:** outbound only. No DB write inside the hook beyond the audit row on a delivered SMS (`{{sms_log}}`).
+**Holat qayerda yashaydi:** faqat chiquvchi. Yetkazilgan SMSdagi audit qator (`{{sms_log}}`) dan tashqari huk ichida DB yozuvi yo'q.
 
-See also: [sms module](/docs/modules/sms), [integration module](/docs/modules/integration).
+Shuningdek qarang: [sms moduli](/docs/modules/sms), [integration moduli](/docs/modules/integration).
 
-### Phase 8 — Cash collected, payment approval, debt settled
+### Bosqich 8 — Naqd pul yig'ildi, to'lov tasdiqlandi, qarz hisob-kitob qilindi
 
-**Who triggers:** the cashier, in the *Approval* queue (`payment/approval`).
+**Kim ishga tushiradi:** kassir, *Approval* navbatida (`payment/approval`).
 
-**What happens:** cash flows back to the company along multiple paths:
+**Nima sodir bo'ladi:** naqd pul kompaniyaga bir nechta yo'llar bo'ylab qaytadi:
 
-- **Van-sel agent collected on the spot** — the agent records the payment on the mobile app at the time of sale; it lands in the cashier's *Approval* queue as **pending**.
-- **Client paid at the kassa** — front desk creates the payment row directly.
-- **Bank wire** — accounting imports via the reconciliation tool; arrives in approval queue.
+- **Van-sel agent joyda yig'di** — agent sotuv paytida mobil ilovada to'lovni yozadi; u kassirning *Approval* navbatiga **pending** sifatida tushadi.
+- **Mijoz kassada to'ladi** — old stol to'g'ridan-to'g'ri to'lov qatorini yaratadi.
+- **Bank o'tkazmasi** — hisobchilik solishtirish vositasi orqali import qiladi; tasdiqlash navbatiga keladi.
 
-`ApprovalController` (`protected/modules/payment/controllers/ApprovalController.php`) lets the cashier confirm or reject each row. Confirmation calls `ClientTransaction::paymentTransaction()` which writes a credit-side row in finans, recomputes the client's open balance, and reduces `Order.DEBT` for the orders that the payment is allocated against (FIFO by default, or explicit allocation if the operator selected specific orders).
+`ApprovalController` (`protected/modules/payment/controllers/ApprovalController.php`) kassirga har bir qatorni tasdiqlash yoki rad etish imkonini beradi. Tasdiqlash `ClientTransaction::paymentTransaction()` ni chaqiradi, u finans ga kredit qatorini yozadi, mijozning ochiq balansini qayta hisoblaydi va to'lov belgilangan buyurtmalar uchun `Order.DEBT` ni kamaytiradi (sukut bo'yicha FIFO yoki agar operator aniq buyurtmalarni tanlasa aniq taqsimlash).
 
-When the cumulative credits against an order reach the order's `SUMMA`, the order is considered settled — there is no separate `STATUS` for *paid* (the order stays at 3, Delivered), but `Order.DEBT` is 0 and the order drops off the open-AR lists.
+Buyurtmaga qarshi kumulyativ kreditlar buyurtmaning `SUMMA` siga yetganda, buyurtma hisob-kitob qilindi deb hisoblanadi — *to'langan* uchun alohida `STATUS` yo'q (buyurtma 3, Yetkazildi da qoladi), ammo `Order.DEBT` 0 va buyurtma ochiq AR ro'yxatlaridan tushib qoladi.
 
-**Where the state lives:** `{{client_transaction}}` credit row, `{{order}}.DEBT` recomputed, `{{payment_approval}}` row updated.
+**Holat qayerda yashaydi:** `{{client_transaction}}` kredit qatori, `{{order}}.DEBT` qayta hisoblandi, `{{payment_approval}}` qatori yangilandi.
 
-See also: [payment module](/docs/modules/payment), [payment lifecycle](/docs/concepts/payment-lifecycle), [tutorial — approve payment as cashier](/docs/tutorials/approve-payment-as-cashier).
+Shuningdek qarang: [payment moduli](/docs/modules/payment), [to'lov hayot tsikli](/docs/concepts/payment-lifecycle), [qo'llanma — kassir sifatida to'lovni tasdiqlash](/docs/tutorials/approve-payment-as-cashier).
 
-## State changes
+## Holat o'zgarishlari
 
-| Phase | Order.STATUS | Stock state | Finans state | Payment state |
+| Bosqich | Order.STATUS | Stok holati | Finans holati | Payment holati |
 | --- | --- | --- | --- | --- |
-| 1. Captured on mobile | n/a (no server row) | unchanged | unchanged | n/a |
-| 2. Synced to server | 1 (New) | unchanged for presale; pending lot rows if lot mgmt on | depends on `debtNewOrder` flag — see Phase 3 | n/a |
-| 3a. Van-sel reservation | 1 (New) | vs balance decremented | new debit row if `debtNewOrderAgent`/`debtNewOrder` | pending if agent collected cash |
-| 4. Loaded onto trip | 2 (Shipped) | central stock decremented, DOB_STATUS picked | unchanged (no double post) | unchanged |
-| 5. Delivered | 3 (Delivered) | stock state stable | debit row created (regular presale) or no-op (van-sel) | unchanged |
-| 6. Cash approved | 3 (Delivered) | unchanged | credit row created, Order.DEBT reduced | row confirmed |
-| 7. Fully paid | 3 (Delivered) | unchanged | Order.DEBT = 0 | nothing pending |
-| Cancelled mid-flow | 5 (Cancelled) | stock returned, reservation released | reversal entries posted | none unless prepaid (refund path) |
-| Partial refusal | 3 (Delivered, reduced amounts) | stock returned for refused lines | debit equals reduced sum only | as per phase 6 |
+| 1. Mobilda olindi | n/p (server qatori yo'q) | o'zgarmagan | o'zgarmagan | n/p |
+| 2. Serverga sinxronlandi | 1 (Yangi) | presale uchun o'zgarmagan; lot mgmt yoq bo'lsa pending lot qatorlari | `debtNewOrder` bayrog'iga bog'liq — qarang Bosqich 3 | n/p |
+| 3a. Van-sel zaxirasi | 1 (Yangi) | vs balansi kamaytirildi | agar `debtNewOrderAgent`/`debtNewOrder` bo'lsa yangi debet qator | agar agent naqd pul yig'gan bo'lsa pending |
+| 4. Reysga yuklandi | 2 (Jo'natildi) | markaziy stok kamaytirildi, DOB_STATUS picked | o'zgarmagan (ikki marta post yo'q) | o'zgarmagan |
+| 5. Yetkazildi | 3 (Yetkazildi) | stok holati barqaror | debet qator yaratildi (oddiy presale) yoki no-op (van-sel) | o'zgarmagan |
+| 6. Naqd tasdiqlandi | 3 (Yetkazildi) | o'zgarmagan | kredit qator yaratildi, Order.DEBT kamaytirildi | qator tasdiqlandi |
+| 7. To'liq to'landi | 3 (Yetkazildi) | o'zgarmagan | Order.DEBT = 0 | hech narsa pending emas |
+| Oqim o'rtasida bekor qilindi | 5 (Bekor qilindi) | stok qaytarildi, zaxira chiqarildi | teskari yozuvlar joylashtirildi | oldindan to'langan bo'lmasa hech narsa (qaytarish yo'li) |
+| Qisman rad etish | 3 (Yetkazildi, kamaytirilgan summalar) | rad etilgan qatorlar uchun stok qaytarildi | debet faqat kamaytirilgan summaga teng | 6-bosqich kabi |
 
-## Failure modes and recovery
+## Muvaffaqiyatsizlik rejimlari va tiklash
 
-**Mobile cannot reach the server (no network).** The order stays in the device draft store. The sync loop retries on every connectivity change. No data is lost because the `MOBILE_ORDER_ID` is local-monotonic and the server dedupes on it — the agent can sync at 2 PM tomorrow and the order arrives once.
+**Mobil serverga yeta olmaydi (tarmoq yo'q).** Buyurtma qurilma qoralama do'konida qoladi. Sinxronlash sikli har bir ulanish o'zgarishida qayta urinadi. Ma'lumotlar yo'qolmaydi, chunki `MOBILE_ORDER_ID` mahalliy-monoton va server uni dedup qiladi — agent ertaga 14:00 da sinxronlashishi mumkin va buyurtma bir marta keladi.
 
-**Sync succeeds at network layer but the server `Order::save` fails.** `SyncLog` row stays at `STATUS = wait` longer than 120 seconds, then gets garbage-collected on the next retry. The retry creates a fresh wait row, attempts the insert again. If the underlying validation error is persistent (e.g. price type withdrawn), the agent sees the failure in the app's *unsent* tray and edits or deletes the draft.
+**Sinxronlash tarmoq qatlamida muvaffaqiyatli, ammo server `Order::save` muvaffaqiyatsiz.** `SyncLog` qatori `STATUS = wait` da 120 soniyadan uzoq qoladi, keyin keyingi qayta urinishda axlat yig'iladi. Qayta urinish yangi wait qatorini yaratadi, yana kiritishga harakat qiladi. Agar asosiy tekshirish xatosi doimiy bo'lsa (masalan, narx turi olib tashlangan), agent ilovaning *yuborilmagan* lotogida muvaffaqiyatsizlikni ko'radi va qoralamani tahrirlaydi yoki o'chiradi.
 
-**Stock-out at office processing.** The operator either splits the order (delivers what is in stock, leaves the rest as a new order), or holds the order. Stock state stays where it was — no virtual deduction happens until a Trip carries the order out.
+**Ofis ishlovida stok-yo'q.** Operator yoki buyurtmani bo'ladi (stokda bo'lganini yetkazib beradi, qolganini yangi buyurtma sifatida qoldiradi) yoki buyurtmani ushlab turadi. Stok holati turgan joyda qoladi — Reys buyurtmani olib chiqmaguncha hech qanday virtual ayrilish sodir bo'lmaydi.
 
-**Stock-out at van-sel time.** `EditOrderController::actionGetDetail` returns `left = $available` per line; the mobile app blocks the save. The agent has to drop the line or re-up the van at a vs-exchange before continuing.
+**Van-sel vaqtida stok-yo'q.** `EditOrderController::actionGetDetail` har qator uchun `left = $available` ni qaytaradi; mobil ilova saqlashni bloklaydi. Agent qatorni tushirishi yoki davom etishdan oldin vs-almashinuvda furgonni qayta to'ldirishi kerak.
 
-**Expeditor cannot reach the client.** The order stays at `STATUS = 2` (Shipped) for the day, gets re-trip-assigned the next day, or gets cancelled by the operator. Stock that left the warehouse is parked on the truck — the next trip closes it out.
+**Ekspeditor mijozga yeta olmaydi.** Buyurtma kun davomida `STATUS = 2` (Jo'natildi) da qoladi, keyingi kun qayta-reysga tayinlanadi yoki operator tomonidan bekor qilinadi. Omborni tark etgan stok yuk mashinasida to'xtatiladi — keyingi reys uni yopadi.
 
-**Partial refusal.** Expeditor reduces the line quantities before flipping to 3. `OrderHistory` records the original amounts; `Order::afterSave` posts finans against the reduced sum; the refused inventory either rides back to the warehouse (becomes a return / write-up) or stays on the van for the next stop.
+**Qisman rad etish.** Ekspeditor 3 ga o'tkazishdan oldin qator miqdorlarini kamaytiradi. `OrderHistory` asl summalarni yozadi; `Order::afterSave` finans ni kamaytirilgan summaga qarshi joylashtiradi; rad etilgan inventar yoki omborga qaytadi (qaytarish / shimollovga aylanadi) yoki keyingi to'xtash uchun furgonda qoladi.
 
-**Notification dispatch failure.** `notifyInoutReporter` errors are caught and reported via `ErrorReporter::sendMessage` — they never block the order save (it has already been committed before `AfterResponse::run` fires). SMS retries are handled by the sms module's own queue.
+**Xabarni yuborish muvaffaqiyatsizligi.** `notifyInoutReporter` xatolari ushlanadi va `ErrorReporter::sendMessage` orqali xabar qilinadi — ular hech qachon buyurtma saqlashni bloklamaydi (u `AfterResponse::run` ishga tushishidan oldin allaqachon qabul qilingan). SMS qayta urinishlari sms modulining o'z navbati tomonidan boshqariladi.
 
-**Cashier approves the wrong amount.** Approval queue supports edit-before-confirm; if already posted, the operator creates a reversing `ClientTransaction` and reposts the correct amount. The original entry stays in finans for audit.
+**Kassir noto'g'ri summani tasdiqladi.** Tasdiqlash navbati tasdiqlashdan oldin tahrirlashni qo'llab-quvvatlaydi; agar allaqachon joylashtirilgan bo'lsa, operator teskari `ClientTransaction` ni yaratadi va to'g'ri summani qayta joylashtiradi. Asl yozuv audit uchun finans da qoladi.
 
-**Payment gateway timeout (online path).** This trunk doc deals with cash-only; for gateway timeouts see [online order fulfillment](/docs/flows/online-order-fulfillment).
+**To'lov shlyuzi vaqti tugadi (onlayn yo'l).** Bu magistral faqat naqd pul bilan ishlaydi; shlyuz vaqti tugashlari uchun qarang [onlayn buyurtmani bajarish](/docs/flows/online-order-fulfillment).
 
-**Refund.** A delivered order that has to be reversed (client complaint, defective product) becomes either a return-from-shelf (`TYPE = 2`) tied to the original `ORDER_ID` or a *cancellation* (`STATUS = 5`). Either path posts reversal entries to finans and, if money already flowed, queues a refund row on the payment side. See [defect vs reject states](/docs/concepts/defect-vs-reject) for the precise semantics.
+**Qaytarish.** Bekor qilinishi kerak bo'lgan yetkazib berilgan buyurtma (mijoz shikoyati, nuqsonli mahsulot) yoki asl `ORDER_ID` ga bog'langan javondan-qaytarish (`TYPE = 2`) yoki *bekor qilish* (`STATUS = 5`) ga aylanadi. Har qanday yo'l finans ga teskari yozuvlarni joylashtiradi va agar pul allaqachon oqib o'tgan bo'lsa, to'lov tomonidagi qaytarish qatorini navbatga qo'yadi. Aniq semantika uchun qarang [brak vs qaytarish holatlari](/docs/concepts/defect-vs-reject).
 
-## See also
+## Shuningdek qarang
 
-- Modules: [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms), [agents](/docs/modules/agents), [integration](/docs/modules/integration)
-- Concepts: [trip lifecycle](/docs/concepts/trip-lifecycle), [payment lifecycle](/docs/concepts/payment-lifecycle), [visit lifecycle](/docs/concepts/visit-lifecycle), [defect vs reject](/docs/concepts/defect-vs-reject), [bonus vs discount](/docs/concepts/bonus-vs-discount), [period close](/docs/concepts/period-close)
+- Modullar: [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms), [agents](/docs/modules/agents), [integration](/docs/modules/integration)
+- Kontseptlar: [reys hayot tsikli](/docs/concepts/trip-lifecycle), [to'lov hayot tsikli](/docs/concepts/payment-lifecycle), [tashrif hayot tsikli](/docs/concepts/visit-lifecycle), [brak vs qaytarish](/docs/concepts/defect-vs-reject), [bonus vs chegirma](/docs/concepts/bonus-vs-discount), [davrni yopish](/docs/concepts/period-close)
 - API: [api v3 mobile — order](/docs/api/api-v3-mobile/order)
-- Tutorials: [create order on mobile](/docs/tutorials/create-order-mobile), [create order on web](/docs/tutorials/create-order-web), [approve payment as cashier](/docs/tutorials/approve-payment-as-cashier), [register payment](/docs/tutorials/register-payment)
-- Related flow: [online order fulfillment](/docs/flows/online-order-fulfillment)
+- Qo'llanmalar: [mobilda buyurtma yaratish](/docs/tutorials/create-order-mobile), [vebda buyurtma yaratish](/docs/tutorials/create-order-web), [kassir sifatida to'lovni tasdiqlash](/docs/tutorials/approve-payment-as-cashier), [to'lovni ro'yxatga olish](/docs/tutorials/register-payment)
+- Bog'liq oqim: [onlayn buyurtmani bajarish](/docs/flows/online-order-fulfillment)

@@ -5,80 +5,80 @@ title: Обзор sd-cs
 
 # sd-cs — Country Sales 3
 
-**sd-cs** («Country Sales 3») — приложение **головного офиса**, которое
-стоит над множеством установок `sd-main` (дилеров). Оно существует,
-чтобы дать владельцу бренда единое окно для всех его дилеров.
+**sd-cs** ("Country Sales 3") — это приложение **штаб-квартиры**, которое
+стоит над множеством установок `sd-main` (дилерских). Оно даёт
+владельцу бренда единое окно по всем своим дилерам.
 
 ## Что делает sd-cs
 
-- **Консолидированные отчёты** — продажи, дебиторка, KPI, AKB (активная
-  клиентская база), бонусы, дефекты, возвраты — по каждому дилеру.
-- **Pivot-аналитика** — RFM, SKU, экспедитор, транзакции.
-- **Справочник HQ** — мастер-записи (страновой каталог, бренды,
+- **Сводные отчёты** — продажи, долги, KPI, АКБ (активная клиентская
+  база), бонусы, дефекты, возвраты — по всем дилерам.
+- **Сводная аналитика** — RFM, SKU, экспедитор, транзакции.
+- **Справочник штаб-квартиры** — мастер-данные (страновой каталог, бренды,
   сегменты).
-- **Преимущественно read** — большинство операционных записей происходит
-  в `sd-main`. sd-cs читает базы дилеров и пишет только в свою.
+- **Преимущественно чтение** — большинство операционных записей происходит в `sd-main`. sd-cs
+  читает БД дилеров и пишет только в собственную.
 
-## Технологический стек
+## Стек технологий
 
-То же семейство, что и у sd-main:
+То же семейство, что и sd-main:
 
 | Слой | Технология |
 |-------|------|
 | Фреймворк | Yii 1.x |
 | Язык | PHP |
-| БД | MySQL — **два соединения** (своё + дилер) |
-| Кеш / сессии | Redis (один компонент, `redis_cache`) |
+| БД | MySQL — **два соединения** (собственное + дилерское) |
+| Кеш / сессии | Redis (одиночный компонент, `redis_cache`) |
 | Тема | `themes/classic` (система тем Yii) |
-| Asset manager | symlinked (`linkAssets: true`) |
+| Менеджер ассетов | через симлинки (`linkAssets: true`) |
 
 ## Модули
 
 | Модуль | Назначение |
 |--------|---------|
-| `user` | Авторизация + доступ |
-| `directory` | Справочник HQ-уровня (каталоги, бренды, сегменты) |
-| `report` | 30+ консолидированных отчётов |
-| `pivot` | Pivot-таблицы (RFM, SKU, sale detail, transactions, defects, …) |
+| `user` | Аутентификация и доступ |
+| `directory` | Справочник уровня штаб-квартиры (каталоги, бренды, сегменты) |
+| `report` | 30+ сводных отчётов |
+| `pivot` | Сводные таблицы (RFM, SKU, детализация продаж, транзакции, дефекты, …) |
 | `dashboard` | KPI верхнего уровня |
-| `api` | Server-to-server эндпоинты (operator, billing, telegram-report и т.д.) |
-| `api3` | Эндпоинт(ы) мобильного приложения менеджера |
+| `api` | Эндпоинты сервер-сервер (operator, billing, telegram-report и т. д.) |
+| `api3` | Мобильный эндпоинт(ы) для менеджеров |
 
 ## Репозиторий
 
 ```
 sd-cs/
 ├── index.php / cron.php / a.php
-├── default_folders.php          one-time bootstrap
+├── default_folders.php          одноразовая инициализация
 ├── composer.json
-├── themes/                      classic theme files
+├── themes/                      файлы темы classic
 ├── fonts/
 ├── log/
 └── protected/
     ├── config/
     │   ├── main.php
-    │   ├── db.php (gitignored)  TWO connections: cs_* and d0_*
+    │   ├── db.php (gitignored)  ДВА соединения: cs_* и d0_*
     │   └── db_sample.php
     ├── components/
     ├── controllers/             SiteController, CatalogController
-    ├── models/                  DbLog (extra models defined per-module)
+    ├── models/                  DbLog (дополнительные модели определяются в каждом модуле)
     ├── modules/                 (api, api3, dashboard, directory, pivot, report, user)
     └── migrations/
 ```
 
 ## Архитектура (диаграмма)
 
-См. **SalesDoctor — sd-cs Architecture** в
-[FigJam-доске](../architecture/diagrams.md).
+См. **SalesDoctor — sd-cs Architecture** на
+[доске FigJam](../architecture/diagrams.md).
 
 ```mermaid
 flowchart LR
-  HQ[HQ users] --> APP[sd-cs]
+  HQ[Пользователи ШК] --> APP[sd-cs]
   APP --> OWN[(MySQL cs_*)]
-  APP -.-> D1[(Dealer A d0_*)]
-  APP -.-> D2[(Dealer B d0_*)]
-  APP -.-> DN[(Dealer N d0_*)]
-  APP --> RD[(Redis sessions)]
+  APP -.-> D1[(Дилер A d0_*)]
+  APP -.-> D2[(Дилер B d0_*)]
+  APP -.-> DN[(Дилер N d0_*)]
+  APP --> RD[(Redis сессии)]
 
   class HQ,APP,OWN,RD action
   class D1,D2,DN external
@@ -89,7 +89,7 @@ flowchart LR
 
 ## См. также
 
-- [Multi-DB соединение](./multi-db.md)
+- [Подключение к нескольким БД](./multi-db.md)
 - [Модули](./modules.md)
-- [Отчёты и pivot](./reports-pivots.md)
-- [Локальная установка](./local-setup.md)
+- [Отчёты и сводные таблицы](./reports-pivots.md)
+- [Локальная настройка](./local-setup.md)

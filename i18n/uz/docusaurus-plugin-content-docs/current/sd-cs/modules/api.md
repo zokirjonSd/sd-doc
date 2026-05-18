@@ -1,39 +1,40 @@
 ---
 sidebar_position: 1
-title: api module
+title: api moduli
 audience: [engineering, integrators]
-summary: Server-to-server endpoints sd-cs exposes to upstream brand owners, distributor partners, billing, and one Vue-app v2 client.
+summary: sd-cs yuqori darajadagi brend egalariga, distribyutor-hamkorlarga, billingga va bitta Vue-app v2 mijoziga taqdim etadigan server-server endpointlari.
 topics: [sd-cs, api, integration, isellmore, cislink, pradata, lianeks]
 ---
 
-# sd-cs `api` module
+# sd-cs `api` moduli
 
-The `api` module is sd-cs's outbound integration surface. Most controllers
-do not serve a UI — they read from dealer DBs (via the `dealer` connection,
-see [sd-cs - sd-main integration](../sd-main-integration.md)), generate a
-file in a partner-specific format, and either expose it over HTTP or push
-it to the partner. A couple of controllers are operator utilities or
-support endpoints for billing and a Vue mobile client.
+`api` moduli — bu sd-cs ning chiquvchi integratsiyalar yuzasi. Ko'pchilik
+kontrollerlar UI ko'rsatmaydi — ular diler bazalaridan o'qiydi (`dealer`
+ulanishi orqali, [sd-cs - sd-main integratsiyasi](../sd-main-integration.md)
+ga qarang), hamkorga xos formatda fayl yaratadi va uni yo HTTP orqali
+taqdim etadi, yo hamkorga jo'natadi. Bir nechta kontroller — operator
+utilitalari yoki billing va Vue mobil mijoz uchun yordamchi endpointlar.
 
-Twelve controllers, around 80 callable actions total. None of them sit
-behind the normal session/cookie auth — they set `checkIsGuest = false`
-and `checkAccess = false`, and rely on network-level controls (IP allowlist,
-private VPC, partner-side credentials) plus per-controller token logic
-where applicable.
+O'n ikkita kontroller, jami taxminan 80 ta chaqirilishi mumkin bo'lgan
+amal. Ularning hech biri oddiy sessiya/cookie autentifikatsiyasi ortida
+emas — ular `checkIsGuest = false` va `checkAccess = false` qo'yadi va
+tarmoq darajasidagi nazoratlarga (IP-allowlist, xususiy VPC, hamkor
+tomonidagi hisob ma'lumotlari) hamda har kontroller bo'yicha token
+mantig'iga (qo'llanilsa) tayanadi.
 
-## Key features
+## Asosiy xususiyatlar
 
-| Feature | What it does | Caller |
+| Xususiyat | Nima qiladi | Chaqiruvchi |
 |---|---|---|
-| Partner data feeds | Generate TSV/CSV/text files in partner-specific schema | Distributor integrators (Isellmore, Lianeks, Cislink, Pradata) |
-| Multi-version Isellmore | Four parallel versions of the Isellmore export pipeline live side-by-side for migration safety | Isellmore platform |
-| Mobile v2 RPC | JSON-RPC-style endpoint with HMAC tokens for a Vue mobile client | sd-mobile / Vue app |
-| Operator utilities | One-shot maintenance actions (price-type backfill, log cleaner, photo fixes) | HQ engineer, sometimes cron |
-| Billing handshake | Returns the country-sale server descriptor to sd-billing | sd-billing |
-| Cross-dealer access audit | Builds a single dealer-wide auth assignment report | HQ admin via UI |
-| Telegram reports | Sends scheduled summaries into a Telegram group | cron |
+| Hamkor data feedlari | Hamkorga xos sxemada TSV/CSV/text fayllar yaratish | Distribyutor integratorlari (Isellmore, Lianeks, Cislink, Pradata) |
+| Ko'p versiyali Isellmore | Isellmore eksport quvurining to'rtta parallel versiyasi migratsiya xavfsizligi uchun yonma-yon yashaydi | Isellmore platformasi |
+| Mobile v2 RPC | Vue mobil mijoz uchun HMAC tokenli JSON-RPC uslubidagi endpoint | sd-mobile / Vue ilova |
+| Operator utilitalari | Bir martalik xizmat amallari (narx turi backfill, log tozalash, foto tuzatish) | HQ muhandis, ba'zan cron |
+| Billing handshake | sd-billing ga country-sale server deskriptorini qaytaradi | sd-billing |
+| Diler bo'yicha kirish audit | Bitta diler darajasidagi auth tayinlash hisobotini yaratadi | HQ admin UI orqali |
+| Telegram hisobotlari | Rejalashtirilgan xulosalarni Telegram guruhga yuboradi | cron |
 
-## Folder
+## Papka
 
 ```
 protected/modules/api/
@@ -53,53 +54,53 @@ protected/modules/api/
   views/                             # only for Index/Status admin pages
 ```
 
-## Controllers
+## Kontrollerlar
 
-| Controller | Purpose | Actions | Caller / trigger | Auth |
+| Kontroller | Maqsadi | Amallar | Chaqiruvchi / triger | Auth |
 |---|---|---|---|---|
-| `IsellmoreController` | Original Isellmore partner export. Generates customers, products, warehouses, stock balance, sales, returns, receipts as `*.txt` files in `/uploads/isellmore/` | 14 | Cron + Isellmore-side pull | None (filesystem ACL + network) |
-| `Isellmore2Controller` | Variant for a second Isellmore tenant or schema generation. Same action set minus `salesOrigin`, plus `receiptVtorichka` | 13 | Same | None |
-| `Isellmore3Controller` | Third variant adds `generateCheck` (audit/validation pass on generated files) | 14 | Same | None |
-| `Isellmore4Controller` | Fourth variant - currently the newest live one, mirrors v3 | 14 | Same | None |
-| `LianeksstockController` | Same idea for the Lianeks partner. Emits sales/return/receipt/customers/products/warehouses/stockbalance files | 7 | Cron + Lianeks pull | None |
-| `CislinkController` | Distributor integration with cislinkdts.com. Generates files locally, then `actionUpload` posts them to `dapi.cislinkdts.com` | 5 (`index`, `status`, `log`, `generate`, `upload`) | Cron + UI status page | Partner API key (in config) |
-| `PradataController` | Pradata partner integration. `generateReport` writes the report file; `upload` pushes it | 4 | Cron | None |
-| `V2Controller` | Single `actionIndex` that dispatches JSON-RPC-style `method` field: `login`, `getFilials`, `getAgent`, `getClient`, `getVisit`. Pagination via `limit/page/total` | 1 + 5 | Vue mobile client | HMAC-SHA256 token, 30-day TTL, `userId` + `token` per request |
-| `BillingController` | `actionStatus` returns `{status, url, code, type: "countrysale"}` so sd-billing can register the HQ instance | 1 | sd-billing | Implicit (`app=sdmanager` flag) |
-| `OperatorController` | One-shot maintenance: `fixPrices` (backfill `OldPriceType`), `cleaner` (purge `cs_dblog` older than 60/120 days), `fixPhotos`, `fixAppleIcon`, `user`, `getRaw($year)` | 6 | HQ engineer; `cleaner` is cron-eligible | None (admin network only) |
-| `AccessReportController` | Single dealer-wide auth dump: joins `authassignment` + `authitem` across every filial and outputs a table for audit. Reads via the `dealer` connection | 1 | HQ admin via UI | Normal session |
-| `TelegramReportController` | `index` renders config UI; `cron` builds the daily sales summary and posts it to a Telegram chat | 2 | Cron (`cron`), HQ admin (`index`) | None for `cron`; session for `index` |
+| `IsellmoreController` | Isellmore hamkori uchun asl eksport. Mijozlar, mahsulotlar, omborlar, qoldiq, sotuvlar, qaytarishlar, kvitansiyalarni `/uploads/isellmore/` ichida `*.txt` fayl sifatida yaratadi | 14 | Cron + Isellmore tomonidan pull | Yo'q (fayl tizimi ACL + tarmoq) |
+| `Isellmore2Controller` | Ikkinchi Isellmore tenanti yoki sxemani generatsiya qilish uchun variant. Xuddi shu amallar to'plami minus `salesOrigin`, plyus `receiptVtorichka` | 13 | Shu | Yo'q |
+| `Isellmore3Controller` | Uchinchi variant `generateCheck` ni qo'shadi (yaratilgan fayllar bo'yicha audit/validatsiya o'tishi) | 14 | Shu | Yo'q |
+| `Isellmore4Controller` | To'rtinchi variant — hozir eng yangi tirik, v3 ning ko'zgusi | 14 | Shu | Yo'q |
+| `LianeksstockController` | Lianeks hamkori uchun xuddi shu g'oya. Sotuvlar/qaytarishlar/kvitansiyalar/mijozlar/mahsulotlar/omborlar/qoldiq fayllarini chiqaradi | 7 | Cron + Lianeks pull | Yo'q |
+| `CislinkController` | cislinkdts.com bilan distribyutor integratsiyasi. Fayllarni lokal yaratadi, keyin `actionUpload` ularni `dapi.cislinkdts.com` ga POST qiladi | 5 (`index`, `status`, `log`, `generate`, `upload`) | Cron + UI status sahifa | Hamkor API kaliti (configda) |
+| `PradataController` | Pradata hamkor integratsiyasi. `generateReport` hisobot faylini yozadi; `upload` uni jo'natadi | 4 | Cron | Yo'q |
+| `V2Controller` | Bitta `actionIndex` JSON-RPC uslubidagi `method` maydonini dispetcher qiladi: `login`, `getFilials`, `getAgent`, `getClient`, `getVisit`. `limit/page/total` orqali sahifalash | 1 + 5 | Vue mobil mijoz | HMAC-SHA256 token, 30 kunlik TTL, har so'rovga `userId` + `token` |
+| `BillingController` | `actionStatus` `{status, url, code, type: "countrysale"}` ni qaytaradi, sd-billing HQ instansini ro'yxatga olishi uchun | 1 | sd-billing | Yashirin (`app=sdmanager` bayrog'i) |
+| `OperatorController` | Bir martalik xizmat: `fixPrices` (`OldPriceType` backfill), `cleaner` (60/120 kundan eski `cs_dblog` ni tozalash), `fixPhotos`, `fixAppleIcon`, `user`, `getRaw($year)` | 6 | HQ muhandis; `cleaner` cron uchun mos | Yo'q (faqat admin tarmoq) |
+| `AccessReportController` | Bitta diler darajasidagi auth dump: har filial bo'yicha `authassignment` + `authitem` ni join qiladi va audit uchun jadval chiqaradi. `dealer` ulanishi orqali o'qiydi | 1 | HQ admin UI orqali | Oddiy sessiya |
+| `TelegramReportController` | `index` config UI ni render qiladi; `cron` kunlik sotuvlar xulosasini quradi va Telegram chatga post qiladi | 2 | Cron (`cron`), HQ admin (`index`) | `cron` uchun yo'q; `index` uchun sessiya |
 
-### Isellmore action set (canonical)
+### Isellmore amallar to'plami (kanonik)
 
-Every `Isellmore*Controller` exposes the same action surface (paths differ
-by controller name):
+Har bir `Isellmore*Controller` bir xil amallar yuzasini taqdim etadi
+(yo'llar kontroller nomi bilan farq qiladi):
 
-| Action | Output file | Content |
+| Amal | Chiquvchi fayl | Tarkib |
 |---|---|---|
-| `actionCustomers` | `customers.txt` | One TSV-like line per client across all filials |
-| `actionProducts` | `products.txt` | Catalog snapshot |
-| `actionWarehouses` | `warehouses.txt` | Filial-to-warehouse mapping |
-| `actionStockbalance` | `stockbalance.txt` | Per-filial stock |
-| `actionSales` | `sales.txt` | Last 5 days of paid/delivered orders |
-| `actionSalesOrigin` (v1 only) | `salesOrigin.txt` | Pre-rewrite sales feed |
-| `actionReturn` | `return.txt` | Returns |
-| `actionReceipt` | `receipt.txt` | Receipts |
-| `actionReceiptVtorichka` | `receipt_vtorichka.txt` | Secondary-sales receipts |
-| `actionChecksum` | `checksum.txt` | File-level integrity checksums |
-| `actionDocuments` | `documents.txt` | Document index |
-| `actionUploadToISM` | - | POST generated files to the Isellmore endpoint |
-| `actionUpload2` | - | Variant upload path |
-| `actionGenerate` | - | One-shot driver that runs all generators in order |
-| `actionGenerateCheck` (v3, v4) | - | Re-runs generators in dry-run and diffs against last good output |
+| `actionCustomers` | `customers.txt` | Hamma filiallar bo'yicha har mijozga bitta TSV-ga o'xshash qator |
+| `actionProducts` | `products.txt` | Katalog snapshot |
+| `actionWarehouses` | `warehouses.txt` | Filial-ombor xaritasi |
+| `actionStockbalance` | `stockbalance.txt` | Filial bo'yicha qoldiq |
+| `actionSales` | `sales.txt` | So'nggi 5 kun to'langan/yetkazilgan buyurtmalar |
+| `actionSalesOrigin` (faqat v1) | `salesOrigin.txt` | Qayta yozishdan oldingi sotuvlar feed |
+| `actionReturn` | `return.txt` | Qaytarishlar |
+| `actionReceipt` | `receipt.txt` | Kvitansiyalar |
+| `actionReceiptVtorichka` | `receipt_vtorichka.txt` | Ikkilamchi sotuv kvitansiyalari |
+| `actionChecksum` | `checksum.txt` | Fayl darajasidagi yaxlitlik checksum |
+| `actionDocuments` | `documents.txt` | Hujjatlar indeksi |
+| `actionUploadToISM` | - | Yaratilgan fayllarni Isellmore endpointga POST |
+| `actionUpload2` | - | Yuklash yo'lining varianti |
+| `actionGenerate` | - | Hamma generatorlarni tartib bilan ishga tushiruvchi bir martalik drayver |
+| `actionGenerateCheck` (v3, v4) | - | Generatorlarni dry-run da qayta ishga tushiradi va so'nggi yaxshi chiqish bilan diff qiladi |
 
-Most actions follow the same shape: `setFilial($prefix)` on each model to
-route the query through the dealer connection, then `addLineToFile()` to
-append a TSV line.
+Ko'pchilik amallar bir xil shaklda: har modelda `setFilial($prefix)`,
+so'rovni `dealer` ulanishi orqali yo'naltirish uchun, keyin TSV qatorini
+qo'shish uchun `addLineToFile()`.
 
-## Notable workflows
+## Diqqatga sazovor jarayonlar
 
-### Isellmore daily push
+### Isellmore kunlik push
 
 ```mermaid
 flowchart LR
@@ -124,57 +125,59 @@ flowchart LR
 
 ### V2 RPC auth handshake
 
-1. Client POSTs `{method: "login", auth: {login, password}}` to `/api/v2`.
-2. `V2Controller::login` looks up the HQ user, checks `hash` (bcrypt/argon)
-   then `dealer_password` (md5/legacy) as fallback.
-3. On success: returns `{userId: "d0_<id>", token: "<b64u(payload).b64u(sig)>"}`.
-   Token is HMAC-SHA256 over `header.payload` with the secret, 30-day TTL,
-   KID `salesdoc-v2`.
-4. All subsequent requests pass `{auth: {userId, token}, method, params, ...}`.
-   `verifyToken()` recomputes the HMAC and compares with `hash_equals`.
+1. Mijoz `{method: "login", auth: {login, password}}` ni `/api/v2` ga POST qiladi.
+2. `V2Controller::login` HQ foydalanuvchini topadi, `hash` ni (bcrypt/argon)
+   tekshiradi, keyin zaxira sifatida `dealer_password` (md5/legacy) ni.
+3. Muvaffaqiyatda: `{userId: "d0_<id>", token: "<b64u(payload).b64u(sig)>"}`
+   ni qaytaradi. Token — `header.payload` bo'yicha sir bilan HMAC-SHA256,
+   30 kunlik TTL, KID `salesdoc-v2`.
+4. Keyingi barcha so'rovlar `{auth: {userId, token}, method, params, ...}`
+   uzatadi. `verifyToken()` HMAC ni qayta hisoblaydi va `hash_equals` bilan
+   solishtiradi.
 
-`needAuth()` is the gate for every method except `login`.
+`needAuth()` — bu `login` dan tashqari har metod uchun darvoza.
 
-## Cross-module touchpoints
+## Modullararo aloqalar
 
-- **`dealer` connection**: every Isellmore/Lianeks/Cislink/Pradata action
-  loops `Filial::model()->findAll()` and reswitches the dealer connection
-  per filial. See [sd-cs - sd-main integration](../sd-main-integration.md).
-- **`cs_dblog`**: `OperatorController::cleaner` purges this table; the
-  audit log writer for every cross-DB read lives here.
-- **`User` table**: V2Controller authenticates against the cs HQ user
-  table, but issues a `d0_<id>` style identifier so the mobile client can
-  share the same id space with sd-main.
-- **sd-billing**: `BillingController::status` is the handshake endpoint
-  the billing service hits when it provisions the country-sale instance.
+- **`dealer` ulanishi**: har bir Isellmore/Lianeks/Cislink/Pradata amali
+  `Filial::model()->findAll()` ni aylantiradi va har filial uchun dealer
+  ulanishini qayta o'zgartiradi. [sd-cs - sd-main integratsiyasi](../sd-main-integration.md)
+  ga qarang.
+- **`cs_dblog`**: `OperatorController::cleaner` bu jadvalni tozalaydi; har
+  bir baza aro o'qish uchun audit log yozuvchi shu yerda yashaydi.
+- **`User` jadvali**: V2Controller cs HQ user jadvaliga qarshi
+  autentifikatsiya qiladi, lekin mobil mijoz sd-main bilan bir id
+  fazosini bo'lishishi uchun `d0_<id>` uslubidagi identifikator beradi.
+- **sd-billing**: `BillingController::status` — bu billing servisi
+  country-sale instansini provijinlashda uradigan handshake endpoint.
 
-## Gotchas
+## Tuzoqlar
 
-- **Four parallel Isellmore controllers**: kept side-by-side intentionally
-  while partner tenants migrate. When patching schema for one, ask which
-  version each tenant is pinned to before changing the others.
-- **No auth, by design**: most controllers run with
-  `checkIsGuest = false; checkAccess = false;`. The protection is the
-  reverse-proxy IP allowlist plus the fact that the endpoints write to
-  filesystem paths the partner pulls over a separate channel. If you
-  expose any of these on a public host without a firewall, every dealer's
-  data leaks.
-- **`actionGenerate` is heavy**: it runs every sub-action sequentially
-  across every filial. On a 30-filial deployment expect 5-10 minutes
-  wall clock. Don't trigger from a request handler that has a normal
-  timeout - run from CLI or a long-timeout cron worker.
-- **`emulatePrepare = true`** is required on the dealer connection in
-  every loop; missing it causes silent failures when filials are on
-  older MySQL versions.
-- **TelegramReport.cron** schedules itself by reading the `times` and
-  `days` arrays - any change to those constants takes effect on the
-  next cron tick, no deploy needed.
-- **V2 token secret rotation**: rotating `getSecret()` invalidates every
-  outstanding mobile token. Plan for a forced re-login window.
+- **To'rtta parallel Isellmore kontrollerlari**: hamkor tenantlari
+  migratsiya qilayotgan paytda atayin yonma-yon saqlanadi. Birini sxemaga
+  patch qilganda — qaysi versiyaga har tenant bog'langanini boshqalarni
+  o'zgartirishdan oldin so'rang.
+- **Auth yo'q, by design**: ko'pchilik kontroller `checkIsGuest = false;
+  checkAccess = false;` bilan ishlaydi. Himoya — reverse-proxy IP allowlist
+  va endpointlar hamkor alohida kanal orqali oladigan fayl tizimi yo'llariga
+  yozishi. Agar bularning birortasini firewallsiz ochiq xostga ochsangiz,
+  har dilerning ma'lumoti oqib chiqadi.
+- **`actionGenerate` og'ir**: u har subaktni har filial bo'ylab ketma-ket
+  ishga tushiradi. 30 filialli o'rnatishda 5-10 daqiqa wall clock kuting.
+  Oddiy timeoutga ega so'rov handleridan triger qilmang — CLI dan yoki
+  uzun timeoutli cron ishchidan ishga tushiring.
+- **`emulatePrepare = true`** har siklda dealer ulanishida talab qilinadi;
+  yo'qligi eski MySQL versiyalaridagi filiallar uchun sokin nosozliklarni
+  keltirib chiqaradi.
+- **TelegramReport.cron** o'zini `times` va `days` massivlarini o'qib
+  rejalashtiradi — bu konstantalardagi har qanday o'zgarish keyingi cron
+  tickda kuchga kiradi, deploy kerak emas.
+- **V2 token sir aylantirish**: `getSecret()` ni aylantirish hamma kutilayotgan
+  mobil tokenni bekor qiladi. Majburiy qayta login oynasini rejalashtiring.
 
-## See also
+## Shuningdek qarang
 
-- [sd-cs - sd-main integration](../sd-main-integration.md)
-- [sd-cs multi-DB connection](../multi-db.md)
-- [Security - auth and roles](../../security/auth-and-roles.md)
-- [api3 module](./api3.md)
+- [sd-cs - sd-main integratsiyasi](../sd-main-integration.md)
+- [sd-cs ko'p bazali ulanish](../multi-db.md)
+- [Xavfsizlik - auth va rollar](../../security/auth-and-roles.md)
+- [api3 moduli](./api3.md)

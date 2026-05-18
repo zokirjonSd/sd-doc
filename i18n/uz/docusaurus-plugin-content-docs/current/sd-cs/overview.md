@@ -5,81 +5,80 @@ title: sd-cs umumiy ko'rinishi
 
 # sd-cs — Country Sales 3
 
-**sd-cs** ("Country Sales 3") — bu ko'plab `sd-main` (diler) o'rnatilishlari
-ustida turadigan **bosh ofis** ilovasi. U brend egasiga barcha dilerlari
-bo'ylab yagona ko'rinish berish uchun mavjud.
+**sd-cs** ("Country Sales 3") — bu ko'plab `sd-main` (diler)
+o'rnatmalari ustida turadigan **bosh ofis** ilovasi. U brend
+egasiga barcha dilerlari bo'yicha yagona oyna taqdim etish uchun mavjud.
 
 ## sd-cs nima qiladi
 
-- **Konsolidatsiyalangan hisobotlar** — sotuvlar, qarz, KPI, AKB (faol
-  mijozlar bazasi), bonuslar, defektlar, qaytarishlar — har bir diler
-  bo'yicha.
+- **Konsolidatsiyalangan hisobotlar** — sotuvlar, qarzlar, KPI, AKB (faol mijozlar
+  bazasi), bonuslar, defektlar, qaytarishlar — har bir diler bo'yicha.
 - **Pivot analitika** — RFM, SKU, ekspeditor, tranzaksiyalar.
-- **HQ ma'lumotnomasi** — master yozuvlar (mamlakat darajasidagi katalog,
-  brendlar, segmentlar).
-- **Asosan o'qish uchun** — operatsion yozuvlarning aksariyati `sd-main` da
-  amalga oshiriladi. sd-cs diler DB laridan o'qiydi va faqat o'zinikiga yozadi.
+- **Bosh ofis ma'lumotnomasi** — master yozuvlar (mamlakat darajasidagi katalog, brendlar,
+  segmentlar).
+- **Asosan o'qish uchun** — operatsion yozuvlarning ko'pchiligi `sd-main`da sodir bo'ladi. sd-cs
+  diler DBlarini o'qiydi va faqat o'ziniki ga yozadi.
 
-## Tech stack
+## Texnologiya steki
 
-sd-main bilan bir xil oilada:
+sd-main bilan bir oilada:
 
-| Qatlam | Tech |
+| Qatlam | Texnologiya |
 |-------|------|
 | Framework | Yii 1.x |
 | Til | PHP |
-| DB | MySQL — **ikkita ulanish** (o'zi + diler) |
+| DB | MySQL — **ikkita ulanish** (o'zining + dilerniki) |
 | Kesh / sessiyalar | Redis (yagona komponent, `redis_cache`) |
-| Tema | `themes/classic` (Yii tema tizimi) |
-| Asset menejer | symlink qilingan (`linkAssets: true`) |
+| Mavzu | `themes/classic` (Yii mavzu tizimi) |
+| Asset menejeri | symlink orqali (`linkAssets: true`) |
 
 ## Modullar
 
-| Modul | Maqsadi |
+| Modul | Vazifasi |
 |--------|---------|
-| `user` | Autentifikatsiya + kirish |
-| `directory` | HQ darajasidagi ma'lumotnoma (kataloglar, brendlar, segmentlar) |
+| `user` | Autentifikatsiya + ruxsat |
+| `directory` | Bosh ofis darajasidagi ma'lumotnoma (kataloglar, brendlar, segmentlar) |
 | `report` | 30+ konsolidatsiyalangan hisobotlar |
-| `pivot` | Pivot jadvallar (RFM, SKU, sotuv tafsilotlari, tranzaksiyalar, defektlar, …) |
-| `dashboard` | Yuqori darajadagi KPI lar |
-| `api` | Server-to-server endpointlar (operator, billing, telegram-report va h.k.) |
-| `api3` | Menejer uchun mobil endpoint(lar) |
+| `pivot` | Pivot jadvallar (RFM, SKU, sotuv tafsiloti, tranzaksiyalar, defektlar, …) |
+| `dashboard` | Yuqori darajadagi KPI |
+| `api` | Server-server endpointlari (operator, billing, telegram-report va h.k.) |
+| `api3` | Menejerlar mobil endpoint(lar)i |
 
 ## Repozitoriy
 
 ```
 sd-cs/
 ├── index.php / cron.php / a.php
-├── default_folders.php          one-time bootstrap
+├── default_folders.php          bir martalik bootstrap
 ├── composer.json
-├── themes/                      classic theme files
+├── themes/                      classic mavzu fayllari
 ├── fonts/
 ├── log/
 └── protected/
     ├── config/
     │   ├── main.php
-    │   ├── db.php (gitignored)  TWO connections: cs_* and d0_*
+    │   ├── db.php (gitignored)  IKKI ulanish: cs_* va d0_*
     │   └── db_sample.php
     ├── components/
     ├── controllers/             SiteController, CatalogController
-    ├── models/                  DbLog (extra models defined per-module)
+    ├── models/                  DbLog (qo'shimcha modellar har modulda aniqlanadi)
     ├── modules/                 (api, api3, dashboard, directory, pivot, report, user)
     └── migrations/
 ```
 
 ## Arxitektura (diagramma)
 
-[FigJam doskasidagi](../architecture/diagrams.md) **SalesDoctor — sd-cs
-Architecture** ga qarang.
+[FigJam doskasi](../architecture/diagrams.md)dagi
+**SalesDoctor — sd-cs Architecture** ga qarang.
 
 ```mermaid
 flowchart LR
-  HQ[HQ users] --> APP[sd-cs]
+  HQ[Bosh ofis foydalanuvchilari] --> APP[sd-cs]
   APP --> OWN[(MySQL cs_*)]
-  APP -.-> D1[(Dealer A d0_*)]
-  APP -.-> D2[(Dealer B d0_*)]
-  APP -.-> DN[(Dealer N d0_*)]
-  APP --> RD[(Redis sessions)]
+  APP -.-> D1[(Diler A d0_*)]
+  APP -.-> D2[(Diler B d0_*)]
+  APP -.-> DN[(Diler N d0_*)]
+  APP --> RD[(Redis sessiyalar)]
 
   class HQ,APP,OWN,RD action
   class D1,D2,DN external
@@ -88,9 +87,9 @@ flowchart LR
   classDef cron     fill:#ede9fe,stroke:#6d28d9,color:#000
 ```
 
-## Yana qarang
+## Shuningdek qarang
 
-- [Multi-DB ulanish](./multi-db.md)
+- [Bir nechta DB ulanishi](./multi-db.md)
 - [Modullar](./modules.md)
 - [Hisobotlar va pivotlar](./reports-pivots.md)
-- [Lokal o'rnatish](./local-setup.md)
+- [Lokal sozlash](./local-setup.md)

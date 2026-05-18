@@ -1,99 +1,99 @@
 ---
 sidebar_position: 2
-title: dbservice module
+title: модуль dbservice
 audience: [engineering, ops, sre]
-summary: DB maintenance and tenant-server health utilities. Lists every dealer's database/web-server registration alongside their last active subscription so ops can spot stuck records and stale tenants.
+summary: Утилиты обслуживания БД и здоровья тенант-серверов. Перечисляет регистрацию БД/веб-сервера каждого дилера вместе с их последней активной подпиской, чтобы ops могли заметить застрявшие записи и устаревшие тенанты.
 topics: [sd-billing, dbservice, ops, maintenance, server-health]
 ---
 
-# sd-billing `dbservice` module
+# Модуль `dbservice` в sd-billing
 
-The `dbservice` module is the operations console for sd-billing's view of the SD-app server fleet. Every dealer (`d0_diler`) has a paired row in `d0_server` describing where their MySQL database and web frontend live, which branch is deployed, and the last health check result. This module surfaces that data joined to the dealer's most recent active subscription so the ops team can see at a glance which tenants are deployed but unsubscribed, subscribed but unreachable, or in any other broken combination.
+Модуль `dbservice` — операционная консоль для представления sd-billing'ом парка серверов SD-app. У каждого дилера (`d0_diler`) есть парная строка в `d0_server`, описывающая, где живут их MySQL и веб-фронтенд, какая ветка задеплоена и результат последней проверки здоровья. Этот модуль показывает эти данные, объединённые с последней активной подпиской дилера, чтобы команда ops могла одним взглядом увидеть, какие тенанты задеплоены, но без подписки, подписаны, но недоступны, или в любой другой сломанной комбинации.
 
-Despite the name, this module does not run destructive jobs in-page. The single non-trivial action is a read query. Bulk DB fixes and ad-hoc migrations live in the `protected/commands/` cron commands and the `api/MaintenanceController`, not here. Use this module to **see** what needs fixing; use the cron or the maintenance endpoints to **do** the fixing.
+Несмотря на название, этот модуль не выполняет деструктивных задач на странице. Единственное нетривиальное действие — read-запрос. Массовые fix БД и ad-hoc миграции живут в cron-командах `protected/commands/` и `api/MaintenanceController`, не здесь. Используйте этот модуль, чтобы **увидеть**, что требует исправления; используйте крон или maintenance-эндпоинты, чтобы **исправить**.
 
-## Key features
+## Ключевые возможности
 
-| Feature | What it does | Owner role(s) |
+| Возможность | Что делает | Роль(и) владельца |
 |---|---|---|
-| Server registry view | Renders a server-list page joining `d0_server` with `d0_diler` and the dealer's last `d0_subscription.ACTIVE_TO` | admin, ops |
-| Last-active filter | Filters out tenants whose last subscription expired before the date cutoff (helps surface stale servers) | admin, ops |
-| Read-only by design | No CREATE/UPDATE/DELETE endpoints — edits happen through the dashboard or direct DB intervention | n/a |
+| Представление реестра серверов | Рендерит страницу списка серверов, объединяющую `d0_server` с `d0_diler` и последним `d0_subscription.ACTIVE_TO` дилера | admin, ops |
+| Фильтр по последней активности | Отфильтровывает тенанты, чья последняя подписка истекла до даты отсечения (помогает всплыть устаревшие серверы) | admin, ops |
+| Read-only по дизайну | Нет эндпоинтов CREATE/UPDATE/DELETE — редактирование происходит через дашборд или прямое вмешательство в БД | n/a |
 
-## Folder
+## Каталог
 
 ```
 protected/modules/dbservice/
   DbserviceModule.php
   controllers/
-    ServiceController.php       (2 actions: index, list)
+    ServiceController.php       (2 действия: index, list)
   actions/
     service/
-      ListAction.php            # JSON data for the list view
+      ListAction.php            # JSON-данные для представления списка
   views/
     service/
       index.php
 ```
 
-## Controllers
+## Контроллеры
 
-| Controller | Purpose | Actions | Auth |
+| Контроллер | Назначение | Действия | Авторизация |
 |---|---|---|---|
-| `ServiceController` | Server fleet visibility | `index` (render view), `list` (delegated to `ListAction`) | `Access::check('operation.server.index', Access::SHOW)` on `index`; `ListAction` calls `authorize([], ['operation.server.index', Access::SHOW])` |
+| `ServiceController` | Видимость парка серверов | `index` (рендер представления), `list` (делегировано `ListAction`) | `Access::check('operation.server.index', Access::SHOW)` на `index`; `ListAction` вызывает `authorize([], ['operation.server.index', Access::SHOW])` |
 
 ### `ServiceController::actionIndex`
 
-| Method | Permission gate | What it does |
+| Метод | Гейт прав | Что делает |
 |---|---|---|
-| GET | `operation.server.index` SHOW | Renders `views/service/index.php` — a server-list page that fetches its data from the `list` action |
+| GET | `operation.server.index` SHOW | Рендерит `views/service/index.php` — страницу списка серверов, которая получает свои данные из действия `list` |
 
-### `ServiceController::list` (delegates to `ListAction`)
+### `ServiceController::list` (делегирует в `ListAction`)
 
-| Method | Permission gate | What it does |
+| Метод | Гейт прав | Что делает |
 |---|---|---|
-| GET | `operation.server.index` SHOW | Returns JSON rows joining `d0_server` with `d0_diler` and the dealer's last active subscription |
+| GET | `operation.server.index` SHOW | Возвращает JSON-строки, объединяющие `d0_server` с `d0_diler` и последней активной подпиской дилера |
 
-Returned columns:
+Возвращаемые колонки:
 
-| Column | Source | Meaning |
+| Колонка | Источник | Значение |
 |---|---|---|
-| `id` | `d0_server.id` | Server registration id |
-| `name` | `d0_diler.NAME` | Dealer display name |
-| `host` | `d0_diler.HOST` | Internal host alias (used for SMS callbacks and notify cron) |
-| `diler_id` | `d0_server.diler_id` | FK to `d0_diler.ID` |
-| `db_name`, `db_user`, `db_server` | `d0_server` | MySQL connection target |
-| `status`, `status_code` | `d0_server` | Last health check result |
-| `domain` | `d0_diler.DOMAIN` | Public SD-app URL |
-| `web_server`, `web_branch` | `d0_server` | Frontend host and deployed git branch |
-| `created` | `d0_diler.CREATED_AT` | Dealer onboarding date |
-| `dstatus` | `d0_diler.STATUS` | 10 = active, 20 = deleted, 30 = archive |
-| `last_sub` | `MAX(d0_subscription.ACTIVE_TO)` where `IS_DELETED = 0` | Latest subscription expiry |
+| `id` | `d0_server.id` | ID регистрации сервера |
+| `name` | `d0_diler.NAME` | Отображаемое имя дилера |
+| `host` | `d0_diler.HOST` | Внутренний host-алиас (используется для SMS-колбэков и notify cron) |
+| `diler_id` | `d0_server.diler_id` | FK на `d0_diler.ID` |
+| `db_name`, `db_user`, `db_server` | `d0_server` | Цель MySQL-подключения |
+| `status`, `status_code` | `d0_server` | Результат последней проверки здоровья |
+| `domain` | `d0_diler.DOMAIN` | Публичный URL SD-app |
+| `web_server`, `web_branch` | `d0_server` | Хост фронтенда и задеплоенная git-ветка |
+| `created` | `d0_diler.CREATED_AT` | Дата онбординга дилера |
+| `dstatus` | `d0_diler.STATUS` | 10 = активен, 20 = удалён, 30 = архив |
+| `last_sub` | `MAX(d0_subscription.ACTIVE_TO)` где `IS_DELETED = 0` | Истечение последней подписки |
 
-### Optional `date` filter
+### Опциональный фильтр `date`
 
-`ListAction::run` accepts `?date=MM/DD/YYYY` via `getSearchParams()`. When present and valid (`DateHelper::validateDate`), it normalizes to the **last day** of that month (`date('Y-m-t', strtotime($date))`) and adds `HAVING last_sub <= :last_sub` to the query. The intent: "show me tenants whose subscription expired on or before end-of-month X" — that is, tenants you can probably decommission.
+`ListAction::run` принимает `?date=MM/DD/YYYY` через `getSearchParams()`. Когда присутствует и валиден (`DateHelper::validateDate`), нормализует в **последний день** этого месяца (`date('Y-m-t', strtotime($date))`) и добавляет `HAVING last_sub <= :last_sub` к запросу. Намерение: "покажи мне тенантов, чья подписка истекла до конца месяца X" — то есть тенанты, которых, вероятно, можно вывести из эксплуатации.
 
-Note that the action emits `AND HAVING ...` with the `AND` prefix, which is fine because the outer `WHERE s.ID` is always present, but `HAVING` belongs after `GROUP BY` in standard SQL — the current query has neither a `GROUP BY` nor a true aggregate. The condition works because MySQL accepts `HAVING` after `WHERE` even without grouping, but the construction is fragile.
+Заметьте, что действие испускает `AND HAVING ...` с префиксом `AND`, что нормально, потому что внешний `WHERE s.ID` всегда присутствует, но `HAVING` принадлежит после `GROUP BY` в стандартном SQL — у текущего запроса нет ни `GROUP BY`, ни истинного агрегата. Условие работает, потому что MySQL принимает `HAVING` после `WHERE` даже без группировки, но конструкция хрупкая.
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-- **`d0_server`** is written by the SD-app onboarding pipeline (out-of-band of sd-billing) and by the `api/HostController` server-status callback from each tenant. See [sd-billing api module](./api.md).
-- **`d0_subscription`** is owned by the `operation` module and the cron-based settlement command. The "last active subscription" join here is the authoritative answer to "is this tenant currently paying?".
-- **`api/MaintenanceController`** is where destructive cleanup lives (orphaned records, stale tokens, log truncation). It is gated by a hard-coded TOKEN and runs via cron. This module is the read-side counterpart.
-- **`dashboard` module** has its own server-status widgets — they share the underlying `d0_server` table but render differently. Use `dbservice` for the engineering view; use `dashboard` for the operations dashboard.
+- **`d0_server`** записывается конвейером онбординга SD-app (вне sd-billing) и колбэком статуса сервера `api/HostController` от каждого тенанта. См. [модуль api sd-billing](./api.md).
+- **`d0_subscription`** владеется модулем `operation` и cron-командой расчётов. Объединение "последняя активная подписка" здесь — авторитетный ответ на "платит ли этот тенант сейчас?".
+- **`api/MaintenanceController`** — где живёт деструктивная очистка (сиротские записи, устаревшие токены, обрезка логов). Защищён захардкоженным TOKEN и работает по крону. Этот модуль — read-сторона.
+- **Модуль `dashboard`** имеет собственные виджеты статуса серверов — они разделяют ту же таблицу `d0_server`, но рендерятся по-разному. Используйте `dbservice` для инженерного представления; используйте `dashboard` для операционного дашборда.
 
-## Gotchas
+## Подводные камни
 
-- **Read-only is not a guarantee — it is a convention.** The module name suggests "DB service" which historically included destructive helpers. If a future action is added, ensure it goes through `Access::check` with the appropriate bit (CREATE/UPDATE/DELETE), not just SHOW.
-- **The `HAVING` clause without `GROUP BY` is brittle.** MySQL allows it but a stricter `ANSI` mode or a switch to PostgreSQL would break the date filter. If you touch this query, convert to `WHERE` or add an explicit `GROUP BY s.id`.
-- **No pagination.** The page renders every row in `d0_server`. For installations with thousands of tenants the page will be slow; the existing date filter is the only way to narrow the result set.
-- **The view does not include unsubscribed tenants by default.** If a dealer has zero subscription rows, `MAX(ACTIVE_TO)` returns `NULL` and the `HAVING last_sub <= :date` filter excludes them. Drop the filter to see tenants who never subscribed.
-- **`status_code` semantics live in the SD-app, not here.** The integer code is set by the tenant's own status push to `api/host`. Decoding it requires cross-referencing the SD-app source.
-- **No destructive operation lives in this module today, but the access key `operation.server.index` exists in `d0_access_operations`.** Granting it to non-admins reveals every tenant's DB credentials in the JSON response. Treat the SHOW bit on this key as effectively admin-level.
+- **Read-only — это не гарантия, а соглашение.** Имя модуля предполагает "DB service", который исторически включал деструктивные помощники. Если в будущем добавится действие, убедитесь, что оно проходит через `Access::check` с соответствующим битом (CREATE/UPDATE/DELETE), не только SHOW.
+- **`HAVING` без `GROUP BY` хрупкий.** MySQL это позволяет, но более строгий режим `ANSI` или переход на PostgreSQL сломает фильтр по дате. Если вы трогаете этот запрос, переведите в `WHERE` или добавьте явный `GROUP BY s.id`.
+- **Нет пагинации.** Страница рендерит каждую строку в `d0_server`. Для установок с тысячами тенантов страница будет медленной; существующий фильтр по дате — единственный способ сузить результат.
+- **Представление по умолчанию не включает неподписанных тенантов.** Если у дилера ноль строк подписки, `MAX(ACTIVE_TO)` возвращает `NULL`, и фильтр `HAVING last_sub <= :date` исключает их. Снимите фильтр, чтобы увидеть тенантов, которые никогда не подписывались.
+- **Семантика `status_code` живёт в SD-app, не здесь.** Целочисленный код устанавливается собственным пушем статуса тенанта в `api/host`. Декодирование требует кросс-ссылки исходника SD-app.
+- **В этом модуле сегодня не живёт деструктивная операция, но ключ доступа `operation.server.index` существует в `d0_access_operations`.** Выдача его не-админам раскрывает учётные данные БД каждого тенанта в JSON-ответе. Считайте бит SHOW на этом ключе эффективно админ-уровневым.
 
-## See also
+## См. также
 
-- [api module](./api.md) — `HostController` server-status callback that writes `d0_server.status`
-- [Cron and settlement](../cron-and-settlement.md) — when subscription rows become inactive
-- [Domain model](../domain-model.md) — `d0_server` and `d0_diler` schema
-- Source: `protected/modules/dbservice/controllers/ServiceController.php` and `protected/modules/dbservice/actions/service/ListAction.php`
+- [модуль api](./api.md) — колбэк статуса сервера `HostController`, который пишет `d0_server.status`
+- [Cron and settlement](../cron-and-settlement.md) — когда строки подписки становятся неактивными
+- [Domain model](../domain-model.md) — схема `d0_server` и `d0_diler`
+- Источник: `protected/modules/dbservice/controllers/ServiceController.php` и `protected/modules/dbservice/actions/service/ListAction.php`

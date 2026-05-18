@@ -1,36 +1,36 @@
 ---
 sidebar_position: 3
-title: directory module
+title: модуль directory
 audience: [engineering, integrations, partner-api]
-summary: Read-only JSON lookup endpoints for sd-billing reference data. Exposes dealers, distributors, currencies, countries, cities, packages, users, and country-sales tables through one ApiController with action-based routing.
+summary: Read-only JSON lookup эндпоинты для справочных данных sd-billing. Открывает таблицы дилеров, дистрибьюторов, валют, стран, городов, пакетов, пользователей и страновых продаж через один ApiController с маршрутизацией на основе действий.
 topics: [sd-billing, directory, api, lookups, reference-data]
 ---
 
-# sd-billing `directory` module
+# Модуль `directory` в sd-billing
 
-The `directory` module is sd-billing's public read-side for reference data. Eight lookup endpoints sit behind a single `ApiController` that uses Yii's `actions()` map to delegate every route to a dedicated action class. Each action authenticates the caller, validates the requested fields against an allow-list, builds a `SELECT` over the underlying table, and returns JSON.
+Модуль `directory` — публичная read-сторона sd-billing для справочных данных. Восемь lookup-эндпоинтов сидят за одним `ApiController`, использующим карту `actions()` Yii для делегирования каждого маршрута выделенному классу действия. Каждое действие аутентифицирует вызывающего, валидирует запрошенные поля против allow-list, строит `SELECT` по underlying-таблице и возвращает JSON.
 
-This module is the contract surface partner systems use to mirror sd-billing's master data into their own stores — currency lists, country lists, package tariffs, dealer rosters. The shape is consistent across every endpoint: the caller passes a `fields` array, the action filters that list against its `getFields()` allow-list, and only allow-listed columns make it into the response.
+Этот модуль — контрактная поверхность, которую партнёрские системы используют для зеркалирования мастер-данных sd-billing в свои собственные хранилища — списки валют, списки стран, тарифные пакеты, реестры дилеров. Форма единообразна на всех эндпоинтах: вызывающий передаёт массив `fields`, действие фильтрует этот список против allow-list `getFields()`, и только разрешённые колонки попадают в ответ.
 
-## Key features
+## Ключевые возможности
 
-| Feature | What it does | Owner role(s) |
+| Возможность | Что делает | Роль(и) владельца |
 |---|---|---|
-| Dealer lookup | Returns the `d0_diler` roster — id, name, domain, balance, country, city, currency, status, responsible user | api (ROLE 6), admin |
-| Distributor lookup | Returns `d0_distributor` rows for partner reporting | api, admin |
-| Currency / country / city lookups | Master geographical and monetary reference data | api, admin |
-| Package lookup | Tariff package catalog (`d0_package`) used by the SD-app to render the buy-licence screen | api, admin |
-| User lookup | sd-billing operator/manager directory (excluding API and partner accounts) | api, admin |
-| Country-sales lookup | Sales-by-country aggregation for partner dashboards | api, admin |
-| Field allow-listing | Each endpoint declares its own `getFields()` allow-list; unknown fields are stripped before SQL builds | n/a |
+| Lookup дилеров | Возвращает реестр `d0_diler` — id, name, domain, balance, country, city, currency, status, ответственный пользователь | api (ROLE 6), admin |
+| Lookup дистрибьюторов | Возвращает строки `d0_distributor` для партнёрской отчётности | api, admin |
+| Lookups валют / стран / городов | Мастер-географические и денежные справочные данные | api, admin |
+| Lookup пакетов | Каталог тарифных пакетов (`d0_package`), используемый SD-app для рендеринга экрана покупки лицензии | api, admin |
+| Lookup пользователей | Справочник операторов/менеджеров sd-billing (без учётных записей API и партнёров) | api, admin |
+| Lookup страновых продаж | Агрегация продаж по стране для партнёрских дашбордов | api, admin |
+| Field allow-list | Каждый эндпоинт объявляет свой `getFields()` allow-list; неизвестные поля удаляются до построения SQL | n/a |
 
-## Folder
+## Каталог
 
 ```
 protected/modules/directory/
   DirectoryModule.php
   controllers/
-    ApiController.php           (1 thin controller; actions() maps to 8 action classes)
+    ApiController.php           (1 тонкий контроллер; actions() мапит на 8 классов действий)
   actions/
     CityAction.php
     CountryAction.php
@@ -42,17 +42,17 @@ protected/modules/directory/
     UserAction.php
 ```
 
-## Controllers
+## Контроллеры
 
-| Controller | Purpose | Actions | Auth |
+| Контроллер | Назначение | Действия | Авторизация |
 |---|---|---|---|
-| `ApiController` | Single dispatcher for the eight lookup endpoints | `get-dealers`, `get-distributors`, `get-currencies`, `get-countries`, `get-cities`, `get-packages`, `get-users`, `get-countrysales` | Each action calls `$this->authenticate()` in its own `run()` — the base `ApiAction` class implements the auth check (token-based, partner-key or operator session) |
+| `ApiController` | Единый диспетчер для восьми lookup-эндпоинтов | `get-dealers`, `get-distributors`, `get-currencies`, `get-countries`, `get-cities`, `get-packages`, `get-users`, `get-countrysales` | Каждое действие вызывает `$this->authenticate()` в собственном `run()` — базовый класс `ApiAction` реализует проверку авторизации (token-based, partner-key или сессия оператора) |
 
-### `actions()` map
+### Карта `actions()`
 
-`ApiController` has no inline action methods. Yii's `actions()` returns the map:
+У `ApiController` нет inline action-методов. `actions()` Yii возвращает карту:
 
-| Route | Action class | Path |
+| Маршрут | Класс действия | Путь |
 |---|---|---|
 | `directory/api/get-dealers` | `DealerAction` | `actions/DealerAction.php` |
 | `directory/api/get-distributors` | `DistributorAction` | `actions/DistributorAction.php` |
@@ -63,9 +63,9 @@ protected/modules/directory/
 | `directory/api/get-users` | `UserAction` | `actions/UserAction.php` |
 | `directory/api/get-countrysales` | `CountrysaleAction` | `actions/CountrysaleAction.php` |
 
-## Action contract
+## Контракт действия
 
-Every action extends `ApiAction` and follows the same five-step recipe (see `DealerAction.php` as the canonical example):
+Каждое действие наследуется от `ApiAction` и следует одному пятишаговому рецепту (см. `DealerAction.php` как канонический пример):
 
 ```mermaid
 flowchart LR
@@ -73,11 +73,11 @@ flowchart LR
   Auth --> Method{POST?}
   Method -- no --> M405[405 Method Not Allowed]
   Method -- yes --> Parse[getPostData]
-  Parse --> Val[Validator.validateFields<br/>against getFields allow-list]
+  Parse --> Val[Validator.validateFields<br/>против allow-list getFields]
   Val --> ValOk{ok?}
   ValOk -- no --> Err[sendError]
-  ValOk -- yes --> SQL[SELECT fields FROM table]
-  SQL --> Resp[sendResult rows]
+  ValOk -- yes --> SQL[SELECT поля FROM таблица]
+  SQL --> Resp[sendResult строки]
 
   classDef action  fill:#dbeafe,stroke:#1e40af,color:#000
   classDef success fill:#dcfce7,stroke:#166534,color:#000
@@ -87,7 +87,7 @@ flowchart LR
   class M405,Err reject
 ```
 
-### Request
+### Запрос
 
 ```
 POST /directory/api/get-dealers
@@ -96,7 +96,7 @@ Content-Type: application/json
 Body: { "fields": ["id", "name", "domain"] }
 ```
 
-### Response
+### Ответ
 
 ```json
 {
@@ -107,9 +107,9 @@ Body: { "fields": ["id", "name", "domain"] }
 }
 ```
 
-### Field allow-list (DealerAction example)
+### Field allow-list (пример DealerAction)
 
-| Field key | SQL expression |
+| Ключ поля | SQL-выражение |
 |---|---|
 | `id` | `dil.ID AS id` |
 | `name` | `dil.NAME AS name` |
@@ -125,28 +125,28 @@ Body: { "fields": ["id", "name", "domain"] }
 | `created_at` | `dil.CREATED_AT AS created_at` |
 | `updated_at` | `dil.UPDATED_AT AS updated_at` |
 
-Each other action declares its own `getFields()` matching its source table. A request asking for a key not in the allow-list either falls through silently or returns an error with `details` listing the unknown keys — depending on `Validator::validateFields` policy.
+Каждое другое действие объявляет свой `getFields()`, соответствующий его исходной таблице. Запрос с ключом не из allow-list либо тихо проваливается, либо возвращает ошибку с `details`, перечисляющими неизвестные ключи — в зависимости от политики `Validator::validateFields`.
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-- **`api` module** has its own License/Click/Payme endpoints with different auth (TOKEN constant, gateway sign verification). `directory` is the only module designed for partner-system polling with the standard `ApiAction` auth chain.
-- **`partner` module** consumes these endpoints internally — the partner self-service portal renders dealer/distributor lists by calling `directory` actions, not by hitting the underlying models directly.
-- **`d0_diler.STATUS`** values in the dealer response are CASE-mapped to strings (`active`/`deleted`/`archive`). Consumers should treat status as an enum string, not the integer.
-- **`d0_package`** package definitions returned here are the canonical source for tariff names and prices shown in the SD-app's buy-licence flow.
+- **Модуль `api`** имеет собственные License/Click/Payme эндпоинты с другой авторизацией (константа TOKEN, проверка подписи шлюза). `directory` — единственный модуль, спроектированный для партнёрского опроса со стандартной цепочкой авторизации `ApiAction`.
+- **Модуль `partner`** потребляет эти эндпоинты внутренне — портал самообслуживания партнёра рендерит списки дилеров/дистрибьюторов, вызывая действия `directory`, а не обращаясь к underlying-моделям напрямую.
+- **Значения `d0_diler.STATUS`** в ответе дилера CASE-мапятся на строки (`active`/`deleted`/`archive`). Потребители должны рассматривать статус как строковое перечисление, не целое.
+- **Определения пакетов `d0_package`**, возвращаемые здесь, — канонический источник имён тарифов и цен, показываемых в потоке покупки лицензии SD-app.
 
-## Gotchas
+## Подводные камни
 
-- **`POST` only.** Each action checks `$this->method !== 'POST'` and returns `405 Method Not Allowed` for GET. Callers used to REST conventions may be surprised — these are JSON-RPC-style "get-X" endpoints.
-- **No pagination.** The actions issue `SELECT * FROM ...` without a `LIMIT` clause. A `d0_diler` with 10,000 rows returns 10,000 rows. Add a `LIMIT` filter on the caller side or accept a full table scan.
-- **No deleted-row filter on most actions.** `DealerAction` does not exclude `STATUS = 20` (deleted) dealers — it returns them with `status: "deleted"`. Consumers must filter explicitly.
-- **Field allow-list is the only column-level security.** A new column added to `d0_diler` will not leak into responses until someone adds it to `getFields()`. This is a feature, not a bug — but it means new columns require code changes to expose.
-- **`authenticate()` semantics live in the base `ApiAction`.** Adding a new directory action means inheriting that auth automatically, but renaming or relocating the base class will break every endpoint silently if the inheritance breaks.
-- **Status string mapping is duplicated in CASE expressions.** Editing the `d0_diler.STATUS` integer values requires updating the `CASE` in `DealerAction::getFields()` too.
-- **`getPostData()` returns whatever the client sent.** No schema validation beyond the field allow-list — a malformed `fields` array can cause `validateFields` to return `{message: ..., details: ...}` which the action does forward, but other malformed bodies pass through.
+- **Только `POST`.** Каждое действие проверяет `$this->method !== 'POST'` и возвращает `405 Method Not Allowed` для GET. Вызывающие, привыкшие к REST-соглашениям, могут удивиться — это JSON-RPC-стиль "get-X" эндпоинты.
+- **Нет пагинации.** Действия выпускают `SELECT * FROM ...` без `LIMIT`. `d0_diler` с 10 000 строк возвращает 10 000 строк. Добавьте фильтр `LIMIT` на стороне вызывающего или примите полное сканирование таблицы.
+- **Нет фильтра удалённых строк в большинстве действий.** `DealerAction` не исключает дилеров со `STATUS = 20` (удалённых) — возвращает их со `status: "deleted"`. Потребители должны фильтровать явно.
+- **Field allow-list — единственная безопасность на уровне колонки.** Новая колонка, добавленная в `d0_diler`, не утечёт в ответы, пока кто-то не добавит её в `getFields()`. Это особенность, не баг — но это значит, что новые колонки требуют изменений в коде, чтобы их экспонировать.
+- **Семантика `authenticate()` живёт в базовом `ApiAction`.** Добавление нового действия directory означает наследование этой авторизации автоматически, но переименование или перенос базового класса тихо сломает каждый эндпоинт, если наследование сломается.
+- **Маппинг строки статуса дублируется в CASE-выражениях.** Редактирование целых значений `d0_diler.STATUS` требует обновления `CASE` в `DealerAction::getFields()` тоже.
+- **`getPostData()` возвращает то, что прислал клиент.** Нет валидации схемы помимо field allow-list — некорректный массив `fields` может вызвать `validateFields` возвращать `{message: ..., details: ...}`, что действие пересылает, но другие некорректные тела проходят.
 
-## See also
+## См. также
 
-- [api module](./api.md) — Click/Payme/Paynet endpoints with gateway-specific auth
-- [partner module](./partner.md) — internal consumer of the directory endpoints
-- [Domain model](../domain-model.md) — `d0_diler`, `d0_package`, `d0_currency`, `d0_country` schemas
-- Source: `protected/modules/directory/controllers/ApiController.php` and `protected/modules/directory/actions/`
+- [модуль api](./api.md) — эндпоинты Click/Payme/Paynet с шлюз-специфичной авторизацией
+- [модуль partner](./partner.md) — внутренний потребитель directory-эндпоинтов
+- [Domain model](../domain-model.md) — схемы `d0_diler`, `d0_package`, `d0_currency`, `d0_country`
+- Источник: `protected/modules/directory/controllers/ApiController.php` и `protected/modules/directory/actions/`

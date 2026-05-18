@@ -1,98 +1,99 @@
 ---
 sidebar_position: 7
-title: "report · HQ reports"
+title: "report · HQ отчёты"
 audience: Backend engineers, QA, HQ analysts, country managers
-summary: 30 controllers, ~146 actions. The cross-dealer reporting layer at HQ — opens read-only connections to each dealer's d0_* schema via the dealer connection and aggregates server-side. Produces HTML, paginated JSON and Excel.
+summary: 30 контроллеров, ~146 действий. Слой междилерской отчётности на HQ — открывает соединения только-для-чтения к схеме d0_* каждого дилера через соединение dealer и агрегирует на сервере. Производит HTML, постраничный JSON и Excel.
 topics: [sd-cs, report, hq, aggregate, excel, pivot, dealer-loop]
 ---
 
-# `report` module
+# Модуль `report`
 
-`sd-cs/protected/modules/report/` is the **cross-dealer reporting
-surface** of the HQ control plane. 30 controllers and ~146 actions
-all follow the same shape: take a filter form, fan out across the
-visible dealer filials, read from each dealer's `d0_*` tables, merge
-the rows in PHP, and return HTML / paginated JSON / Excel.
+`sd-cs/protected/modules/report/` — это **междилерская поверхность
+отчётности** HQ-контрольной плоскости. 30 контроллеров и ~146
+действий следуют одной форме: берут форму фильтра, веерно расходятся
+по видимым филиалам дилеров, читают из таблиц `d0_*` каждого дилера,
+мерджат строки в PHP и возвращают HTML / постраничный JSON / Excel.
 
-There is **no caching layer** between the dealers and the HQ report
-output — every page-load re-runs the underlying SQL on every dealer
-the user can see. Tuning the WHERE clauses per controller is the
-primary performance lever.
+Между дилерами и выводом HQ-отчёта **нет слоя кеширования** —
+каждая загрузка страницы заново запускает базовый SQL у каждого дилера,
+которого может видеть пользователь. Тюнинг WHERE-clauses по контроллеру —
+основной рычаг производительности.
 
-## How this module differs from sd-main's `report`
+## Чем этот модуль отличается от `report` в sd-main
 
-| | sd-main `report` | sd-cs `report` (this page) |
+| | `report` sd-main | `report` sd-cs (эта страница) |
 |---|---|---|
-| Scope | Single tenant — one filial's own DB | Many tenants — one HQ user sees N dealers at once |
-| Connection | `Yii::app()->db` (tenant DB) | `Yii::app()->dealer` swapped per filial inside a loop |
-| Filters | `filial_id` not present | `filial_id` array is *always* a top-level filter |
-| Persistence | None | Saved-filter / saved-pivot rows in `cs_*` config tables (PivotInventory, Movement, Planning) |
-| Excel pipeline | `xlsxwriter` (streaming) + PHPExcel | `PhpSpreadsheet` (PhpOffice) — in-memory, smaller default ceilings |
+| Скоуп | Один тенант — БД одного филиала | Много тенантов — один HQ-пользователь видит N дилеров сразу |
+| Соединение | `Yii::app()->db` (БД тенанта) | `Yii::app()->dealer`, переключаемая на каждом филиале внутри цикла |
+| Фильтры | `filial_id` отсутствует | `filial_id`-массив *всегда* верхнеуровневый фильтр |
+| Персистентность | Нет | Строки saved-filter / saved-pivot в config-таблицах `cs_*` (PivotInventory, Movement, Planning) |
+| Excel-конвейер | `xlsxwriter` (стриминг) + PHPExcel | `PhpSpreadsheet` (PhpOffice) — в памяти, меньшие default-потолки |
 
-If you're after the per-tenant report families (sale-detail, RFM,
-defect, expeditor, visit, etc.) you want the
-[sd-main `report` module](/docs/modules/report) instead.
+Если вам нужны семейства отчётов per-tenant (sale-detail, RFM,
+defect, expeditor, visit и т. д.), вам нужен
+[модуль `report` sd-main](/docs/modules/report).
 
-## Report catalog
+## Каталог отчётов
 
-30 controllers, sorted by action count:
+30 контроллеров, отсортированы по количеству действий:
 
-| Controller | Purpose | # actions | Workflow page |
+| Контроллер | Назначение | # действий | Workflow-страница |
 |---|---|---:|---|
-| `PivotInventory` | Cross-dealer stock pivot — the biggest controller. Saved reports + dashboards. | 22 | [pivot-inventory](/docs/sd-cs/workflows/pivot-inventory) |
-| `Store` | Stock per warehouse — value, volume, count; daily & monthly. | 13 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
-| `Inventory` | Inventory snapshot — by product / by store / by category. | 9 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
-| `Sell` | Consolidated sales pulse across all visible filials. | 8 | [report-sell](/docs/sd-cs/workflows/report-sell), [report-sale](/docs/sd-cs/workflows/report-sale) |
-| `Classification` | Client classification rollups (A/B/C, channels, segments). | 6 | — |
-| `SummaryBonus` | Aggregated bonus accrual / payout across dealers. | 6 | — |
-| `Movement` | Stock-movement pivot — receipts, transfers, write-offs. | 5 | — |
-| `Nmedov` | Tenant-specific "Nmedov" sales pivot. | 5 | — |
-| `Photo` | Photo-merchandising audit results per dealer. | 5 | [report-photo](/docs/sd-cs/workflows/report-photo) |
-| `PlanProduct` | Plan-vs-fact per product across dealers. | 5 | [report-plan](/docs/sd-cs/workflows/report-plan) |
-| `Planning` | Plan setup + plan-vs-fact summary. | 5 | [report-plan](/docs/sd-cs/workflows/report-plan) |
-| `Purchase` | Purchase-order rollups (supplier-side). | 5 | — |
-| `Stock` | Stock by SKU with reorder-point flags. | 5 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
-| `Agent` | Agent-level sales rollup. | 4 | [report-agent](/docs/sd-cs/workflows/report-agent) |
-| `BonusSale` | Bonus-driven sales attribution. | 4 | — |
-| `Material` | Marketing-material distribution audit. | 4 | — |
-| `Neon` | Tenant-specific "Neon" pivot. | 4 | — |
-| `Okb` | OKB (overall client base) coverage rate. | 4 | — |
-| `Akb` | AKB (active client base) coverage rate. | 3 | — |
-| `AnalyzeAkb` | AKB trend / dynamics analysis. | 3 | — |
-| `Plan` | Plan summary (day / month). | 3 | [report-plan](/docs/sd-cs/workflows/report-plan) |
-| `AgentVisit` | Agent visit-coverage report. | 2 | [report-agent](/docs/sd-cs/workflows/report-agent) |
-| `AkbCategory` | AKB sliced by product category. | 2 | — |
-| `Bonus` | Promo-bonus distribution view. | 2 | — |
-| `ClientData` | Client-master rollup across dealers. | 2 | — |
-| `Debt` | Outstanding-debt rollup. | 2 | [report-debt](/docs/sd-cs/workflows/report-debt) |
-| `Kpi` | KPI calculation — streamed JSON response. | 2 | [report-kpi](/docs/sd-cs/workflows/report-kpi) |
-| `Licence` | Licence-usage per dealer. | 2 | — |
-| `Log` | Operator action log viewer. | 2 | — |
-| `Shipper` | Shipper / expeditor performance. | 2 | — |
+| `PivotInventory` | Междилерский пивот стока — самый большой контроллер. Сохранённые отчёты + дашборды. | 22 | [pivot-inventory](/docs/sd-cs/workflows/pivot-inventory) |
+| `Store` | Сток по складу — стоимость, объём, количество; ежедневный и месячный. | 13 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
+| `Inventory` | Снимок инвентаря — по продукту / по складу / по категории. | 9 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
+| `Sell` | Консолидированный пульс продаж по каждому видимому филиалу. | 8 | [report-sell](/docs/sd-cs/workflows/report-sell), [report-sale](/docs/sd-cs/workflows/report-sale) |
+| `Classification` | Свёртки классификации клиентов (A/B/C, каналы, сегменты). | 6 | — |
+| `SummaryBonus` | Агрегированное начисление / выплата бонусов по дилерам. | 6 | — |
+| `Movement` | Пивот движения стока — приходы, переводы, списания. | 5 | — |
+| `Nmedov` | Tenant-специфичный пивот продаж «Nmedov». | 5 | — |
+| `Photo` | Результаты фото-мерчандайз-аудита по дилеру. | 5 | [report-photo](/docs/sd-cs/workflows/report-photo) |
+| `PlanProduct` | План-vs-факт на продукт по дилерам. | 5 | [report-plan](/docs/sd-cs/workflows/report-plan) |
+| `Planning` | Настройка плана + сводка plan-vs-fact. | 5 | [report-plan](/docs/sd-cs/workflows/report-plan) |
+| `Purchase` | Свёртки заказов на закупку (поставщикам). | 5 | — |
+| `Stock` | Сток по SKU с флагами точки повторного заказа. | 5 | [report-inventory](/docs/sd-cs/workflows/report-inventory) |
+| `Agent` | Свёртка продаж на уровне агента. | 4 | [report-agent](/docs/sd-cs/workflows/report-agent) |
+| `BonusSale` | Атрибуция продаж, управляемая бонусом. | 4 | — |
+| `Material` | Аудит распределения маркетинговых материалов. | 4 | — |
+| `Neon` | Tenant-специфичный пивот «Neon». | 4 | — |
+| `Okb` | Уровень охвата OKB (общая клиентская база). | 4 | — |
+| `Akb` | Уровень охвата AKB (активная клиентская база). | 3 | — |
+| `AnalyzeAkb` | Анализ тренда / динамики AKB. | 3 | — |
+| `Plan` | Сводка плана (день / месяц). | 3 | [report-plan](/docs/sd-cs/workflows/report-plan) |
+| `AgentVisit` | Отчёт о покрытии визитов агента. | 2 | [report-agent](/docs/sd-cs/workflows/report-agent) |
+| `AkbCategory` | AKB, разрезанная по категории продукта. | 2 | — |
+| `Bonus` | Вид распределения промо-бонусов. | 2 | — |
+| `ClientData` | Свёртка мастера клиентов по дилерам. | 2 | — |
+| `Debt` | Свёртка непогашенной задолженности. | 2 | [report-debt](/docs/sd-cs/workflows/report-debt) |
+| `Kpi` | Расчёт KPI — потоковый JSON-ответ. | 2 | [report-kpi](/docs/sd-cs/workflows/report-kpi) |
+| `Licence` | Использование лицензии по дилеру. | 2 | — |
+| `Log` | Просмотрщик лога действий оператора. | 2 | — |
+| `Shipper` | Производительность шиппера / экспедитора. | 2 | — |
 
-Source: `protected/modules/report/controllers/*Controller.php`. Action
-totals taken from `grep -c "public function action"` on each file.
+Источник: `protected/modules/report/controllers/*Controller.php`. Итоги
+действий — из `grep -c "public function action"` по каждому файлу.
 
-## Common report mechanics
+## Общая механика отчёта
 
-Every controller in this module is a thin variation on the same
-recipe. Knowing it once means you can read any of the 30.
+Каждый контроллер в этом модуле — это тонкая вариация на одном рецепте.
+Знать его один раз — значит уметь читать любой из 30.
 
-1. `actionIndex` renders the filter form. It assembles dropdowns
-   (regions, territories, product groups, price types) from
-   `Yii::app()->db` (the `cs_*` config DB).
-2. An AJAX call posts the filter values to `actionGetData` (or
-   `actionPivotData`, `actionGetClients`, etc.).
-3. `BaseModel::getOwnModels()` returns the filial rows the current HQ
-   user is allowed to see (filtered by `cs_user_filial`).
-4. The controller loops over each filial, calling
-   `Model::setFilial($prefix)->tableName()` to rewrite the
-   model's table name to the dealer-side `d0_fN_<table>` form.
-5. Raw SQL is issued through `Yii::app()->dealer->createCommand(...)`.
-   Result rows are merged into an in-memory PHP array keyed by the
-   pivot dimensions.
-6. The merged array is serialised as JSON (HTML view) or written into
-   a `PhpSpreadsheet` workbook (`actionExport*`).
+1. `actionIndex` рендерит форму фильтра. Он собирает выпадашки
+   (регионы, территории, группы продуктов, типы цен) из
+   `Yii::app()->db` (config-БД `cs_*`).
+2. AJAX-вызов постит значения фильтра на `actionGetData` (или
+   `actionPivotData`, `actionGetClients` и т. д.).
+3. `BaseModel::getOwnModels()` возвращает строки филиалов, которые
+   текущему HQ-пользователю разрешено видеть (фильтруется через
+   `cs_user_filial`).
+4. Контроллер итерируется по каждому филиалу, вызывая
+   `Model::setFilial($prefix)->tableName()`, чтобы переписать имя
+   таблицы модели на форму дилерской `d0_fN_<table>`.
+5. Сырой SQL отдаётся через `Yii::app()->dealer->createCommand(...)`.
+   Результирующие строки мерджатся в in-memory PHP-массив, ключёванный
+   измерениями пивота.
+6. Смерженный массив сериализуется как JSON (HTML-view) или пишется
+   в workbook `PhpSpreadsheet` (`actionExport*`).
 
 ```mermaid
 sequenceDiagram
@@ -117,220 +118,218 @@ sequenceDiagram
   Note over U,W: Excel export re-runs the same loop into PhpSpreadsheet
 ```
 
-`Yii::app()->dealer` is the single connection used inside the loop —
-`setFilial($prefix)` only rewrites the table name on the model, it
-does not switch DB. See [Multi-DB](/docs/sd-cs/multi-db) for the
-schema map.
+`Yii::app()->dealer` — это единственное соединение, используемое внутри
+цикла — `setFilial($prefix)` лишь переписывает имя таблицы на модели,
+он не переключает БД. См. [Multi-DB](/docs/sd-cs/multi-db) для карты схемы.
 
-### Streamed JSON (Kpi only)
+### Потоковый JSON (только Kpi)
 
-`KpiController::actionGetData` writes its response chunk by chunk:
+`KpiController::actionGetData` пишет свой ответ кусок за куском:
 
-- it sends `Content-Type: application/json; charset=utf-8` then
+- отправляет `Content-Type: application/json; charset=utf-8`, затем
   `echo "["`,
-- it `echo`s a JSON fragment after each filial,
-- it closes the array with `]`.
+- `echo`-ит JSON-фрагмент после каждого филиала,
+- закрывает массив через `]`.
 
-This avoids holding the whole KPI matrix in memory for a multi-dealer
-month. No other controller currently uses this pattern — the rest
-build the full result then `json_encode` it once.
+Это позволяет не держать всю KPI-матрицу в памяти для много-дилерского
+месяца. Ни один другой контроллер сейчас не использует этот паттерн —
+остальные собирают полный результат, потом `json_encode` один раз.
 
-## Top 5 controllers in detail
+## Топ 5 контроллеров в деталях
 
-### `PivotInventoryController` (22 actions)
+### `PivotInventoryController` (22 действия)
 
-The single largest controller in the module. Backs the
-*Stock Pivot* page: the HQ user picks dimensions (filial, region,
-territory, product category, group, subcategory, client category /
-channel) and the controller renders a saveable pivot.
+Один из самых крупных контроллеров в модуле. Бэкэнд страницы
+*Stock Pivot*: HQ-пользователь выбирает измерения (филиал, регион,
+территория, категория продукта, группа, подкатегория, категория /
+канал клиента), и контроллер рендерит сохраняемый пивот.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render the pivot UI shell. |
-| `actionCommonCatalog` | Common product/dealer catalog feed for the dimension picker. |
-| `actionDilerCatalog` | Per-dealer catalog feed for cross-dealer SKUs. |
-| `actionPivotData` | The main pivot — fans out across dealers and aggregates. |
-| `actionReports` | List saved pivot configurations for the current user. |
-| `actionSaveReport` | Persist a filter+layout combo as a named pivot in `cs_*`. |
-| `actionDeleteReport` | Remove a saved pivot. |
-| `actionFilials` | Filial dimension picker. |
-| `actionInventoryTypes` | Inventory-type filter source. |
-| `actionProductCats` | Product-category dimension. |
-| `actionProductGroups` | Product-group dimension. |
-| `actionProductSubcats` | Product-subcategory dimension. |
-| `actionClientCats` | Client-category dimension. |
-| `actionClientChannels` | Client-channel dimension. |
-| `actionUnits` | Unit-of-measure dimension. |
-| `actionProducts` | Product dimension (large list — paginated). |
-| `actionTerritories` | Territory dimension. |
-| `actionRegions` | Region dimension. |
-| `actionDashboard` | Renders the inventory-dashboard tile shell. |
-| `actionDashboardData` | Tile data feed for the dashboard. |
-| `actionOkb_inv` | OKB-inventory cross-pivot (clients × stock-on-hand). |
-| `actionCategoryData` | Category-level rollup for the dashboard. |
+| `actionIndex` | Рендер пивот UI-оболочки. |
+| `actionCommonCatalog` | Общий каталог продуктов/дилеров для выбиратора измерений. |
+| `actionDilerCatalog` | Каталог на дилера для междилерских SKU. |
+| `actionPivotData` | Главный пивот — веер по дилерам и агрегация. |
+| `actionReports` | Список сохранённых конфигураций пивота для текущего пользователя. |
+| `actionSaveReport` | Сохранить комбо фильтра+раскладки как именованный пивот в `cs_*`. |
+| `actionDeleteReport` | Удалить сохранённый пивот. |
+| `actionFilials` | Выбиратор измерения филиал. |
+| `actionInventoryTypes` | Источник фильтра inventory-type. |
+| `actionProductCats` | Измерение product-category. |
+| `actionProductGroups` | Измерение product-group. |
+| `actionProductSubcats` | Измерение product-subcategory. |
+| `actionClientCats` | Измерение client-category. |
+| `actionClientChannels` | Измерение client-channel. |
+| `actionUnits` | Измерение unit-of-measure. |
+| `actionProducts` | Измерение product (большой список — постраничный). |
+| `actionTerritories` | Измерение territory. |
+| `actionRegions` | Измерение region. |
+| `actionDashboard` | Рендерит оболочку плитки inventory-dashboard. |
+| `actionDashboardData` | Фид данных плитки для дашборда. |
+| `actionOkb_inv` | Кросс-пивот OKB-инвентаря (клиенты × сток-на-руках). |
+| `actionCategoryData` | Свёртка уровня категории для дашборда. |
 
-### `StoreController` (13 actions)
+### `StoreController` (13 действий)
 
-Stock-per-warehouse report. Three time slices (one-shot,
-daily-rolling, monthly) each with their own data-feed and Excel
-endpoints.
+Отчёт «сток по складу». Три временных среза (one-shot, daily-rolling,
+monthly), каждый со своим эндпойнтом данных и Excel.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Stock-per-warehouse form. |
-| `actionGetData` | Aggregate stock by warehouse for the current filter. |
-| `actionGetProducts` | Drill-down: stock per SKU for the chosen warehouse(s). |
-| `actionExport` | Excel of the warehouse rollup. |
-| `actionExportProducts` | Excel of the SKU drill-down. |
-| `actionDaily` | Daily-rolling stock view (last N days). |
-| `actionGetDailyData` | Data feed for the daily view. |
-| `actionGetDailyProducts` | Per-SKU rows for the daily view. |
-| `actionExportDaily` | Excel of the daily view (style 1). |
-| `actionExportDaily2` | Excel of the daily view (style 2 — alternate layout). |
-| `actionExportDaily1Products` | Per-SKU Excel for the daily view (style 1). |
-| `actionExportDaily2Products` | Per-SKU Excel for the daily view (style 2). |
-| `actionGetMonthlyData` | Monthly rollup feed. |
+| `actionIndex` | Форма stock-per-warehouse. |
+| `actionGetData` | Агрегатный сток по складу для текущего фильтра. |
+| `actionGetProducts` | Drilldown: сток на SKU для выбранных складов. |
+| `actionExport` | Excel свёртки по складу. |
+| `actionExportProducts` | Excel SKU-drilldown. |
+| `actionDaily` | Ежедневно-катящийся вид стока (последние N дней). |
+| `actionGetDailyData` | Фид данных дневного вида. |
+| `actionGetDailyProducts` | Per-SKU строки для дневного вида. |
+| `actionExportDaily` | Excel дневного вида (стиль 1). |
+| `actionExportDaily2` | Excel дневного вида (стиль 2 — альтернативная раскладка). |
+| `actionExportDaily1Products` | Per-SKU Excel дневного вида (стиль 1). |
+| `actionExportDaily2Products` | Per-SKU Excel дневного вида (стиль 2). |
+| `actionGetMonthlyData` | Фид месячной свёртки. |
 
-### `SellController` (8 actions)
+### `SellController` (8 действий)
 
-The "consolidated sales pulse." Sees every filial the user can
-access; merges Order + OrderDetail rows from each. See the
-[report-sell workflow](/docs/sd-cs/workflows/report-sell) for the
-end-user view.
+«Консолидированный пульс продаж». Видит каждый филиал, к которому у
+пользователя есть доступ; мерджит строки Order + OrderDetail из каждого.
+См. [workflow report-sell](/docs/sd-cs/workflows/report-sell) для вида
+конечного пользователя.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Sales filter form (filial, region, group, brand, period). |
-| `actionGetFilials` | Filial dropdown source — visible filials only. |
-| `actionGetData` | Aggregate sales by the chosen dimension. |
-| `actionGetClients` | Drill-down by client. |
-| `actionGetStore` | Drill-down by warehouse. |
-| `actionGetProducts` | Drill-down by SKU. |
-| `actionExport` | Excel of the rollup. |
-| `actionExportProducts` | Excel of the SKU drill-down. |
+| `actionIndex` | Форма фильтра продаж (филиал, регион, группа, бренд, период). |
+| `actionGetFilials` | Источник dropdown филиалов — только видимые филиалы. |
+| `actionGetData` | Агрегатные продажи по выбранному измерению. |
+| `actionGetClients` | Drilldown по клиенту. |
+| `actionGetStore` | Drilldown по складу. |
+| `actionGetProducts` | Drilldown по SKU. |
+| `actionExport` | Excel свёртки. |
+| `actionExportProducts` | Excel SKU-drilldown. |
 
-### `MovementController` (5 actions)
+### `MovementController` (5 действий)
 
-Stock-movement pivot — receipts (purchase), transfers, write-offs,
-sales-outflow. Persists saved layouts the same way PivotInventory
-does.
+Пивот движения стока — приходы (закупка), переводы, списания, отток
+от продаж. Сохраняет раскладки тем же способом, что и PivotInventory.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Movement-pivot UI shell. |
-| `actionPivotData` | Movement rows aggregated across dealers. |
-| `actionReports` | List saved movement layouts. |
-| `actionSaveReport` | Save a movement-pivot layout. |
-| `actionDeleteReport` | Remove a saved layout. |
+| `actionIndex` | UI-оболочка movement-пивота. |
+| `actionPivotData` | Строки движения, агрегированные по дилерам. |
+| `actionReports` | Список сохранённых раскладок movement. |
+| `actionSaveReport` | Сохранить раскладку movement-пивота. |
+| `actionDeleteReport` | Удалить сохранённую раскладку. |
 
-### `PhotoController` (5 actions)
+### `PhotoController` (5 действий)
 
-Photo-merchandising audit. Each photo lives in the dealer's object
-store; this controller catalogs the audit decisions but does not
-host the binaries. See [report-photo](/docs/sd-cs/workflows/report-photo).
+Фото-мерчандайз-аудит. Каждое фото живёт в объектном хранилище дилера;
+этот контроллер каталогизирует решения аудита, но не хостит бинарники.
+См. [report-photo](/docs/sd-cs/workflows/report-photo).
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Photo-audit filter form. |
-| `actionGetData` | Audit-result counts grouped by filter dimension. |
-| `actionGetClients` | Drill-down by client. |
-| `actionGetFilials` | Filial dropdown source. |
-| `actionGetPhotos` | Paginated photo list with audit verdicts. |
+| `actionIndex` | Форма фильтра фото-аудита. |
+| `actionGetData` | Счётчики результатов аудита, сгруппированные по измерению фильтра. |
+| `actionGetClients` | Drilldown по клиенту. |
+| `actionGetFilials` | Источник dropdown филиалов. |
+| `actionGetPhotos` | Постраничный список фото с вердиктами аудита. |
 
-## Cross-module touchpoints
+## Точки соприкосновения с другими модулями
 
-### Reads (per-dealer `d0_*`)
+### Чтения (per-dealer `d0_*`)
 
-| Controller family | Dealer tables read |
+| Семейство контроллеров | Читаемые таблицы дилера |
 |---|---|
 | PivotInventory, Stock, Store, Inventory, Movement | `d0_fN_store`, `d0_fN_store_remains`, `d0_fN_order_detail`, `d0_fN_order`, `d0_product` |
 | Sell, Agent, AgentVisit, Plan, PlanProduct, Planning | `d0_fN_order`, `d0_fN_order_detail`, `d0_fN_client`, `d0_fN_visiting`, `d0_fN_plan`, `d0_fN_agent` |
 | Akb, AkbCategory, AnalyzeAkb, Okb, ClientData, Classification | `d0_fN_client`, `d0_fN_client_transaction`, `d0_fN_visiting` |
 | Debt, BonusSale, SummaryBonus, Bonus | `d0_fN_order`, `d0_fN_client_transaction`, `d0_fN_bonus`, `d0_fN_kpi` |
 | Kpi | `d0_fN_kpi`, `d0_fN_kpi_task`, `d0_fN_kpi_task_template`, `d0_fN_supervayzer`, `d0_fN_user` |
-| Photo, Material, Log, Shipper, Neon, Nmedov, Purchase, Licence | tenant-specific tables — see the controller source |
+| Photo, Material, Log, Shipper, Neon, Nmedov, Purchase, Licence | tenant-специфичные таблицы — см. источник контроллера |
 
-### Writes (HQ `cs_*` only)
+### Записи (только HQ `cs_*`)
 
-The report module never writes to dealer DBs. The only writes are to
-HQ config tables that persist saved filter / pivot layouts:
+Модуль report никогда не пишет в БД дилеров. Единственные записи — в
+HQ-config таблицы, персистирующие сохранённые раскладки фильтра / пивота:
 
-| Controller | Save table |
+| Контроллер | Таблица сохранения |
 |---|---|
-| `PivotInventoryController` | saved-report rows scoped to `user_id` |
-| `MovementController` | same shape, separate table |
-| `PlanningController` | plan-template saves |
+| `PivotInventoryController` | строки сохранённых отчётов, скоупом на `user_id` |
+| `MovementController` | та же форма, отдельная таблица |
+| `PlanningController` | сохранения шаблонов плана |
 
-See [Reports & pivots overview](/docs/sd-cs/reports-pivots) for the
-saved-pivot schema and [Data schemes](/docs/sd-cs/data-schemes) for
-the underlying `cs_*` config tables.
+См. [Обзор отчётов и пивотов](/docs/sd-cs/reports-pivots) для схемы
+сохранённого пивота и [Схемы данных](/docs/sd-cs/data-schemes) для
+нижележащих config-таблиц `cs_*`.
 
-## Gotchas
+## Подводные камни
 
-- **N-dealer queries.** Every report iterates over the user's visible
-  filials. A country-manager view with 30 dealers issues 30 round
-  trips per report-load — each with its own query plan. Add WHERE
-  clauses early in the per-filial SQL, not in the merge step.
-- **No caching.** Nothing in this module memoises results. Pressing
-  *Apply* re-runs the full fan-out. If the same filter ran 30s ago
-  the controller still issues the SQL.
-- **Excel size ceilings.** Exports go through `PhpSpreadsheet`
-  in-memory. The PHP request runs out of memory long before Excel
-  runs out of rows; ~50k rows is the practical ceiling per export.
-  Heavy exports should be split by month / region.
-- **Streamed JSON is one-off.** Only `KpiController::actionGetData`
-  streams. Every other large-result controller builds the full PHP
-  array first, then `json_encode`s once. Don't assume the rest stream
-  just because Kpi does.
-- **Saved pivots are user-scoped.** Saved-report rows live in `cs_*`
-  with `user_id`. A user does not see another user's saved pivots
-  unless they share a config row — there is no team / role-level
-  share. RBAC gates the controller, not individual saves.
-- **`allowedActions` bypasses page RBAC.** Most controllers list
-  data-feed actions (`getData`, `getClients`, ...) in
-  `$allowedActions`. Those actions are *not* re-checked against
-  `cs_access_role`. RBAC only gates `actionIndex`. If a feed action
-  leaks data the user shouldn't see, RBAC will not stop it — the
-  filial loop must.
-- **`setFilial` is per-call.** `Model::setFilial($prefix)` rewrites
-  the model's table name *for that model instance only*. Re-using
-  the same model across filials without re-calling `setFilial` will
-  silently target the previous filial's table.
-- **Tenant-specific controllers (`Neon`, `Nmedov`).** These are
-  hard-wired to specific customers' schemas. Do not generalise — if a
-  third tenant needs a similar report, write a new controller.
+- **N-дилерские запросы.** Каждый отчёт итерируется по видимым
+  филиалам пользователя. Вид country-manager с 30 дилерами выпускает
+  30 round-trip за загрузку отчёта — каждая со своим query plan.
+  Добавляйте WHERE-clauses рано в SQL на филиал, не на этапе merge.
+- **Нет кеширования.** Ничто в этом модуле не мемоизирует результаты.
+  Нажатие *Apply* заново запускает полный веер. Если тот же фильтр
+  работал 30 секунд назад — контроллер всё равно выпустит SQL.
+- **Потолки размера Excel.** Экспорты идут через `PhpSpreadsheet`
+  в памяти. PHP-запрос упирается в память задолго до того, как Excel
+  упрётся в строки; ~50k строк — практический потолок на экспорт.
+  Тяжёлые экспорты должны делиться по месяцу / региону.
+- **Потоковый JSON — единичный случай.** Только `KpiController::actionGetData`
+  стримит. Каждый другой large-result контроллер сначала собирает
+  полный PHP-массив, потом `json_encode`-ит один раз. Не предполагайте,
+  что остальные стримят, только потому что Kpi стримит.
+- **Сохранённые пивоты — user-scoped.** Строки сохранённого отчёта
+  живут в `cs_*` с `user_id`. Пользователь не видит сохранённые пивоты
+  другого пользователя, если у них нет общей config-строки — нет
+  командного / role-level шеринга. RBAC закрывает контроллер, не
+  индивидуальные сохранения.
+- **`allowedActions` обходит page RBAC.** Большинство контроллеров
+  перечисляют data-feed действия (`getData`, `getClients`, ...) в
+  `$allowedActions`. Эти действия *не* перепроверяются против
+  `cs_access_role`. RBAC закрывает только `actionIndex`. Если feed-действие
+  утекает данные, которые пользователь не должен видеть, RBAC это не
+  остановит — должен остановить цикл по филиалу.
+- **`setFilial` — на вызов.** `Model::setFilial($prefix)` переписывает
+  имя таблицы модели *только для этого экземпляра модели*. Переиспользование
+  той же модели между филиалами без повторного вызова `setFilial`
+  молча целит в таблицу предыдущего филиала.
+- **Tenant-специфичные контроллеры (`Neon`, `Nmedov`).** Они жёстко
+  привязаны к схемам конкретных клиентов. Не обобщайте — если третьему
+  тенанту нужен похожий отчёт, напишите новый контроллер.
 
-## See also
+## Смотрите также
 
-Existing workflow deep-dives:
+Существующие deep-dive workflow:
 
-- [report-sale](/docs/sd-cs/workflows/report-sale) — Sale rollup
-- [report-sell](/docs/sd-cs/workflows/report-sell) — Sell pulse
-- [report-agent](/docs/sd-cs/workflows/report-agent) — Agent rollup
-- [report-debt](/docs/sd-cs/workflows/report-debt) — Debt rollup
-- [report-plan](/docs/sd-cs/workflows/report-plan) — Plan vs fact
-- [report-inventory](/docs/sd-cs/workflows/report-inventory) — Stock
-- [report-kpi](/docs/sd-cs/workflows/report-kpi) — KPI calc
-- [report-photo](/docs/sd-cs/workflows/report-photo) — Photo audit
-- [pivot-inventory](/docs/sd-cs/workflows/pivot-inventory) — Stock pivot
+- [report-sale](/docs/sd-cs/workflows/report-sale) — Свёртка sale
+- [report-sell](/docs/sd-cs/workflows/report-sell) — Пульс sell
+- [report-agent](/docs/sd-cs/workflows/report-agent) — Свёртка агента
+- [report-debt](/docs/sd-cs/workflows/report-debt) — Свёртка задолженности
+- [report-plan](/docs/sd-cs/workflows/report-plan) — План vs факт
+- [report-inventory](/docs/sd-cs/workflows/report-inventory) — Сток
+- [report-kpi](/docs/sd-cs/workflows/report-kpi) — Расчёт KPI
+- [report-photo](/docs/sd-cs/workflows/report-photo) — Фото-аудит
+- [pivot-inventory](/docs/sd-cs/workflows/pivot-inventory) — Пивот стока
 
-Controllers without a workflow page yet (TODO: per-report deep dive):
+Контроллеры, у которых пока нет workflow-страницы (TODO: per-report deep dive):
 
 - `AkbController`, `AkbCategoryController`, `AnalyzeAkbController`,
   `OkbController`, `ClientDataController`, `ClassificationController`
 - `BonusController`, `BonusSaleController`, `SummaryBonusController`
-- `MovementController`, `StockController`, `StoreController` (own
-  page level — currently merged into `report-inventory`)
+- `MovementController`, `StockController`, `StoreController` (собственный
+  уровень страницы — сейчас сведено в `report-inventory`)
 - `PlanProductController`, `PlanningController`, `PlanController`
 - `MaterialController`, `LicenceController`, `LogController`,
   `ShipperController`, `PurchaseController`
-- `NeonController`, `NmedovController` (tenant-specific — may stay
-  undocumented)
+- `NeonController`, `NmedovController` (tenant-специфичные — могут
+  остаться без документации)
 
-Related platform docs:
+Связанные платформенные доки:
 
-- [Architecture](/docs/sd-cs/architecture) — the two-DB connection map
-- [Multi-DB](/docs/sd-cs/multi-db) — how `setFilial` works
-- [Reports & pivots](/docs/sd-cs/reports-pivots) — saved-pivot schema
-- [sd-main `report` module](/docs/modules/report) — the per-tenant
-  sibling of this module
+- [Архитектура](/docs/sd-cs/architecture) — карта соединений двух БД
+- [Multi-DB](/docs/sd-cs/multi-db) — как работает `setFilial`
+- [Отчёты и пивоты](/docs/sd-cs/reports-pivots) — схема сохранённого пивота
+- [модуль `report` sd-main](/docs/modules/report) — per-tenant
+  родственник этого модуля

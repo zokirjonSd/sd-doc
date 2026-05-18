@@ -1,285 +1,285 @@
 ---
 sidebar_position: 3
-title: Visit to KPI (agent visit → audit → bonus)
+title: От визита к KPI (визит агента → аудит → бонус)
 audience: All
-summary: End-to-end trace of a single agent visit — from the mobile app pin tap through audit photos, polls, supervisor review, KPI roll-up and bonus payout.
+summary: Сквозная трассировка одного визита агента — от нажатия пина в мобильном приложении через фото аудита, опросы, проверку супервайзером, сворачивание KPI и выплату бонуса.
 topics: [flow, cross-module, gps, audit, rating, payment, dashboard]
 ---
 
-# Visit to KPI
+# От визита к KPI
 
-This page traces one agent visit through every module that touches it, from the moment the agent taps "Start visit" on their phone to the moment the supervisor's KPI dashboard shows a green dot and the month's bonus calculation picks that visit up.
+Эта страница прослеживает один визит агента через каждый модуль, который его касается, с момента, когда агент нажимает "Начать визит" на своём телефоне, до момента, когда KPI-дашборд супервайзера показывает зелёную точку, и расчёт бонуса месяца подбирает этот визит.
 
-## Purpose
+## Назначение
 
-A field sales agent walks into an outlet. They tap **Start visit** in the mobile app, which captures GPS coordinates. They take audit photos (shelf, fridge, price tags), answer a poll about competitor SKUs, then tap **End visit** — or **Skip** with a reason if the outlet is closed. The visit row lands on the supervisor's dashboard. The supervisor reviews the photos, approves or rejects them. At month-end, the rating engine aggregates the visit counts, the AKB and OKB, the MML hit-rate and the photo-approval rate into each agent's KPI score. The score crosses one of seven bonus tiers and the payment module disburses the variable pay.
+Полевой агент по продажам входит в торговую точку. Они нажимают **Начать визит** в мобильном приложении, которое захватывает GPS-координаты. Они делают аудит-фото (полка, холодильник, ценники), отвечают на опрос о конкурентских SKU, затем нажимают **Завершить визит** — или **Пропустить** с причиной, если торговая точка закрыта. Строка визита попадает на дашборд супервайзера. Супервайзер просматривает фото, утверждает или отклоняет их. В конце месяца движок рейтинга агрегирует количества визитов, АКБ и ОКБ, hit-rate MML и долю одобренных фото в KPI-оценку каждого агента. Оценка пересекает один из семи уровней бонуса, и модуль payment выплачивает переменную оплату.
 
-That is one user story; it touches six modules. This page maps every state change end-to-end.
+Это одна пользовательская история; она касается шести модулей. Эта страница картографирует каждое изменение состояния от начала до конца.
 
-## Modules involved
+## Задействованные модули
 
-| Module | What it does in this flow | Key file path |
+| Модуль | Что он делает в этом потоке | Ключевой путь к файлу |
 |---|---|---|
-| api3 (Auditor) | Mobile endpoints for agent visit, audit, poll, photo upload | `protected/modules/api3/controllers/AuditorController.php` |
-| Visit (model) | Per-day Visit row state machine, GPS_STATUS, outcome flags | `protected/models/Visit.php` |
-| gps / gps2 / gps3 | Raw GPS pings, device-side GPS state on the Gps table | `protected/modules/gps/`, `protected/modules/gps2/`, `protected/modules/gps3/` |
-| audit | Visit-audit forms, photo-report, poll-result web admin | `protected/modules/audit/controllers/` |
-| adt | Auditor (supervisor) workspace, dashboards, store-check | `protected/modules/adt/controllers/` |
-| dashboard | Supervisor live tiles and per-agent drill-down | `protected/modules/dashboard/` |
-| rating | Per-month KPI templates, tasks and threshold tiers | `protected/modules/rating/` |
-| payment / finans | Variable-pay calculation, bonus journal, settlement | `protected/modules/payment/`, `protected/modules/finans/` |
-| sd-cs report | HQ-wide KPI roll-ups across all dealers | sd-cs `modules/report/` |
+| api3 (Auditor) | Мобильные конечные точки для визита агента, аудита, опроса, загрузки фото | `protected/modules/api3/controllers/AuditorController.php` |
+| Visit (модель) | Машина состояний строки Visit за день, GPS_STATUS, флаги исхода | `protected/models/Visit.php` |
+| gps / gps2 / gps3 | Сырые GPS-пинги, состояние GPS со стороны устройства в таблице Gps | `protected/modules/gps/`, `protected/modules/gps2/`, `protected/modules/gps3/` |
+| audit | Формы аудита визита, фото-отчёт, веб-админ результата опроса | `protected/modules/audit/controllers/` |
+| adt | Рабочее место аудитора (супервайзера), дашборды, store-check | `protected/modules/adt/controllers/` |
+| dashboard | Живые плитки супервайзера и drill-down по агенту | `protected/modules/dashboard/` |
+| rating | Per-month KPI шаблоны, задачи и пороговые уровни | `protected/modules/rating/` |
+| payment / finans | Расчёт переменной оплаты, бонусный журнал, сверка | `protected/modules/payment/`, `protected/modules/finans/` |
+| sd-cs report | HQ-широкие сворачивания KPI по всем дилерам | sd-cs `modules/report/` |
 
-## End-to-end sequence
+## Сквозная последовательность
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Agent
-    actor Supervisor
+    actor Agent as Агент
+    actor Supervisor as Супервайзер
     actor HQ as HQ ops
-    participant Mobile as Mobile app
+    participant Mobile as Моб. приложение
     participant API as api3 AuditorController
-    participant Visit as Visit row
-    participant Gps as Gps table
+    participant Visit as строка Visit
+    participant Gps as таблица Gps
     participant Audit as audit / adt
     participant Dash as dashboard
     participant Rating as rating
     participant Pay as payment / finans
     participant CS as sd-cs report
 
-    Note over Agent,Mobile: Day starts — planner already created planned Visit rows overnight
-    Agent->>Mobile: Open route, tap outlet
+    Note over Agent,Mobile: День начинается — планировщик уже создал planned строки Visit за ночь
+    Agent->>Mobile: Открыть маршрут, нажать торговую точку
     Mobile->>API: POST /api3/auditor/checkIn (lat, lon)
-    API->>Gps: insert Gps row (device-side GPS_STATUS)
+    API->>Gps: вставить строку Gps (GPS_STATUS со стороны устройства)
     API->>Visit: return_model(agent, client, date)
     Note over Visit: PLANED=1, VISITED=0, GPS_STATUS=0
 
-    Agent->>Mobile: Take photos (shelf, fridge, price tags)
+    Agent->>Mobile: Сделать фото (полка, холодильник, ценники)
     Mobile->>API: POST /api3/auditor/setphoto (multipart)
-    API->>Audit: store photos under audit/photoReport
+    API->>Audit: хранить фото под audit/photoReport
     API->>Visit: setVisited — VISITED=1, PHOTO=1
-    Note over Visit: distance computed, GPS_STATUS = 10 or 5
+    Note over Visit: distance вычислено, GPS_STATUS = 10 или 5
 
-    Agent->>Mobile: Answer poll questions
+    Agent->>Mobile: Ответить на вопросы опроса
     Mobile->>API: POST /api3/auditor/pollResult
     API->>Visit: POLL=1
-    API->>Audit: persist PollResult rows
+    API->>Audit: сохранить строки PollResult
 
-    Agent->>Mobile: Answer audit (SKU presence, facing count)
+    Agent->>Mobile: Ответить на аудит (присутствие SKU, число фейсингов)
     Mobile->>API: POST /api3/auditor/auditResult
     API->>Visit: AUDIT=1
-    API->>Audit: persist AuditResult rows
+    API->>Audit: сохранить строки AuditResult
 
-    alt Outlet closed — agent skips
-        Agent->>Mobile: Tap Skip, pick reason
-        Mobile->>API: POST /api3/auditor/commentResult or noteResult
-        API->>Visit: REJECT=1 (when POLL=0 AND AUDIT=0)
-    else Visit complete
-        Agent->>Mobile: Tap End visit
-        Mobile->>API: any final action stamps CHECK_OUT_TIME
+    alt Торговая точка закрыта — агент пропускает
+        Agent->>Mobile: Нажать Пропустить, выбрать причину
+        Mobile->>API: POST /api3/auditor/commentResult или noteResult
+        API->>Visit: REJECT=1 (когда POLL=0 AND AUDIT=0)
+    else Визит завершён
+        Agent->>Mobile: Нажать Завершить визит
+        Mobile->>API: любое финальное действие ставит штамп CHECK_OUT_TIME
     end
 
-    Note over Supervisor,Dash: Same day — supervisor reviews
-    Supervisor->>Dash: Open Visits dashboard
-    Dash->>Visit: read PLANED, VISITED, GPS_STATUS, PHOTO, AUDIT
-    Dash->>Audit: read photoReport queue
-    Supervisor->>Audit: Approve or reject each photo
-    Audit->>Audit: PhotoReport.STATUS = approved or rejected
+    Note over Supervisor,Dash: В тот же день — супервайзер проверяет
+    Supervisor->>Dash: Открыть дашборд Визиты
+    Dash->>Visit: читать PLANED, VISITED, GPS_STATUS, PHOTO, AUDIT
+    Dash->>Audit: читать очередь photoReport
+    Supervisor->>Audit: Утвердить или отклонить каждое фото
+    Audit->>Audit: PhotoReport.STATUS = approved или rejected
 
-    Note over Rating,Pay: Month-end roll-up
-    Rating->>Visit: count VISITED=1 AND GPS_STATUS=10
-    Rating->>Audit: photo-approval rate
-    Rating->>Rating: compare actuals to KpiTask.VALUE
-    Rating->>Rating: pick bonus tier MARK..MARK7
-    Rating->>Pay: emit bonus amount per agent
-    Pay->>Pay: post bonus journal entry
+    Note over Rating,Pay: Сворачивание конца месяца
+    Rating->>Visit: считать VISITED=1 AND GPS_STATUS=10
+    Rating->>Audit: доля одобренных фото
+    Rating->>Rating: сравнить факты с KpiTask.VALUE
+    Rating->>Rating: выбрать уровень бонуса MARK..MARK7
+    Rating->>Pay: эмитировать сумму бонуса на агента
+    Pay->>Pay: разместить запись бонусного журнала
 
-    CS->>Rating: pull KPI per agent (sd-cs report)
-    HQ->>CS: review HQ-wide KPI leaderboard
+    CS->>Rating: тянуть KPI по агенту (sd-cs report)
+    HQ->>CS: просмотреть HQ-широкий лидерборд KPI
 ```
 
-## Phase-by-phase narrative
+## Повествование по фазам
 
-### Phase 1 — Planner seeds the day (overnight cron)
+### Фаза 1 — Планировщик засевает день (ночной cron)
 
-Before the agent wakes up, `api/CronVisitController` has already walked the route plan and created one `Visit` row per agent and per planned client for today. Each row starts with `PLANED = 1`, `VISITED = 0`, `GPS_STATUS = 0`, no outcome flags. Auditor visits (role 11) get the same treatment from `VisitingAud`.
+До того как агент проснётся, `api/CronVisitController` уже прошёл по плану маршрута и создал по одной строке `Visit` на агента и на планируемого клиента на сегодня. Каждая строка начинается с `PLANED = 1`, `VISITED = 0`, `GPS_STATUS = 0`, без флагов исхода. Аудиторские визиты (роль 11) получают то же обращение от `VisitingAud`.
 
-If the agent visits an outlet that wasn't on today's plan, `Visit::return_model` lazily creates an unplanned row (`PLANED = 0`) on first action.
+Если агент посещает торговую точку, которой не было в сегодняшнем плане, `Visit::return_model` лениво создаёт незапланированную строку (`PLANED = 0`) при первом действии.
 
-### Phase 2 — Check-in (GPS captured)
+### Фаза 2 — Чек-ин (GPS захвачен)
 
-Agent taps the outlet card. The mobile app calls `api3/AuditorController::actionCheckIn` with the device's lat/lon. This inserts a `Gps` row with the device-side state (0 off, 1 on, 2 denied, 3 bad network, 4 unknown, 5 not_accurate). It does **not** yet flip `VISITED` — that only happens when a productive action (photo, poll, audit, order) is submitted.
+Агент нажимает карту торговой точки. Мобильное приложение вызывает `api3/AuditorController::actionCheckIn` с lat/lon устройства. Это вставляет строку `Gps` с состоянием со стороны устройства (0 off, 1 on, 2 denied, 3 bad network, 4 unknown, 5 not_accurate). Это **ещё не** переключает `VISITED` — это происходит только когда отправлено продуктивное действие (фото, опрос, аудит, заявка).
 
-### Phase 3 — Photo upload (shelf, fridge, price tags)
+### Фаза 3 — Загрузка фото (полка, холодильник, ценники)
 
-Photos come in via `actionSetphoto`. Each photo lands in `audit/PhotoReport` storage with `STATUS = 0` (pending review). The first photo of the visit calls `setVisited`, which:
+Фото приходят через `actionSetphoto`. Каждое фото попадает в хранилище `audit/PhotoReport` со `STATUS = 0` (ожидает проверки). Первое фото визита вызывает `setVisited`, который:
 
-- Sets `VISITED = 1`.
-- Sets `PHOTO = 1` on the visit row.
-- Stamps `CHECK_IN_TIME` if empty.
-- Writes the agent's `LON`/`LAT`.
-- Computes `DISTANCE` from the outlet's pin.
-- Sets `GPS_STATUS = 10` if distance is less than or equal to 100 m, otherwise `5`. (See [Visit lifecycle](/docs/concepts/visit-lifecycle) for the full GPS_STATUS table.)
+- Устанавливает `VISITED = 1`.
+- Устанавливает `PHOTO = 1` в строке визита.
+- Ставит штамп `CHECK_IN_TIME`, если пусто.
+- Пишет `LON`/`LAT` агента.
+- Вычисляет `DISTANCE` от пина торговой точки.
+- Устанавливает `GPS_STATUS = 10`, если расстояние меньше или равно 100 м, иначе `5`. (См. [жизненный цикл визита](/docs/concepts/visit-lifecycle) для полной таблицы GPS_STATUS.)
 
-This computation is sticky — once `DISTANCE` is non-empty, later actions do not re-compute it.
+Это вычисление "липкое" — как только `DISTANCE` непусто, более поздние действия не пересчитывают его.
 
-### Phase 4 — Poll and audit submission
+### Фаза 4 — Отправка опроса и аудита
 
-The agent answers a poll (yes-or-no questions like "is competitor X on the shelf"). `actionPollResult` persists answers to `PollResult` and sets `POLL = 1` on the visit.
+Агент отвечает на опрос (вопросы да-нет вроде "присутствует ли конкурент X на полке"). `actionPollResult` сохраняет ответы в `PollResult` и устанавливает `POLL = 1` на визите.
 
-The agent then walks through the audit form (SKU presence per row in the MML, facings, price). `actionAuditResult` writes `AuditResult` rows and sets `AUDIT = 1`. The MML — the dealer's minimum-must-list — is the basis of the **MML hit-rate** KPI later.
+Агент затем проходит по форме аудита (присутствие SKU по строке в MML, фейсинги, цена). `actionAuditResult` пишет строки `AuditResult` и устанавливает `AUDIT = 1`. MML — minimum-must-list дилера — это база KPI **MML hit-rate** позже.
 
-### Phase 5 — Visit close or skip
+### Фаза 5 — Закрытие или пропуск визита
 
-The agent has two terminal moves:
+У агента два терминальных хода:
 
-- **End visit normally**: any subsequent payload updates `CHECK_OUT_TIME`. Nothing closes the row explicitly; "done" is just "no more actions".
-- **Skip the outlet**: agent submits a reason via `actionCommentResult` or `actionNoteResult`. If `POLL = 0` AND `AUDIT = 0` at that moment, the code sets `REJECT = 1`. The visit still counts as "agent showed up" but produced no productive outcome.
+- **Завершить визит нормально**: любой последующий payload обновляет `CHECK_OUT_TIME`. Ничто не закрывает строку явно; "сделано" — это просто "больше нет действий".
+- **Пропустить торговую точку**: агент отправляет причину через `actionCommentResult` или `actionNoteResult`. Если `POLL = 0` AND `AUDIT = 0` в этот момент, код устанавливает `REJECT = 1`. Визит всё равно считается как "агент пришёл", но не дал продуктивного результата.
 
-`REJECT = 1` is not terminal — a later productive payload can clear it via `setVisited`.
+`REJECT = 1` не терминален — более поздний продуктивный payload может очистить его через `setVisited`.
 
-### Phase 6 — Supervisor review (same day or next morning)
+### Фаза 6 — Проверка супервайзером (в тот же день или на следующее утро)
 
-The supervisor opens the **adt Dashboard** (`adt/DashboardController`). The dashboard reads `PLANED`, `GPS_STATUS`, `AUDIT`, `PHOTO`, `REJECT` and renders a grid: green if `VISITED = 1 AND GPS_STATUS = 10`, amber if visited but distant, red if not visited.
+Супервайзер открывает **дашборд adt** (`adt/DashboardController`). Дашборд читает `PLANED`, `GPS_STATUS`, `AUDIT`, `PHOTO`, `REJECT` и рендерит сетку: зелёный, если `VISITED = 1 AND GPS_STATUS = 10`, янтарный, если посещено, но далеко, красный, если не посещено.
 
-Photos enter the **photo-report queue** (`audit/PhotoReportController::actionAjax`). For each photo the supervisor either approves (`STATUS = 1`) or rejects (`STATUS = 2`) with a reason. Rejected photos do not count toward the photo-approval rate.
+Фото попадают в **очередь фото-отчёта** (`audit/PhotoReportController::actionAjax`). Для каждого фото супервайзер либо утверждает (`STATUS = 1`), либо отклоняет (`STATUS = 2`) с причиной. Отклонённые фото не считаются в долю одобрения фото.
 
-Polls and audits with incorrect answers can be flagged via `audit/PollResultController` and `audit/AuditController`. These mark records but do not retract `VISITED`.
+Опросы и аудиты с неверными ответами могут быть помечены через `audit/PollResultController` и `audit/AuditController`. Это маркирует записи, но не отзывает `VISITED`.
 
-### Phase 7 — Daily and weekly roll-ups
+### Фаза 7 — Дневные и недельные сворачивания
 
-`dashboard/` tiles and `adt/VisitReportController` join Visit to Audit and to PhotoReport to surface:
+Плитки `dashboard/` и `adt/VisitReportController` соединяют Visit с Audit и PhotoReport, чтобы вывести:
 
-- visits planned vs visited vs not-visited
-- AKB and OKB tiles (see [AKB](/docs/concepts/akb))
-- MML hit-rate per agent
-- photo-approval rate per agent and per outlet
+- запланированные vs посещённые vs непосещённые визиты
+- плитки АКБ и ОКБ (см. [АКБ](/docs/concepts/akb))
+- MML hit-rate по агенту
+- доля одобрения фото по агенту и торговой точке
 
-These are live re-reads, not snapshots — they recompute on every page load.
+Это живые перечитывания, не снимки — они пересчитываются на каждой загрузке страницы.
 
-### Phase 8 — Month-end KPI freeze (rating module)
+### Фаза 8 — Заморозка KPI конца месяца (модуль rating)
 
-At the end of the month, the supervisor opens the rating module. Each agent has a `Kpi` row plus several `KpiTask` rows (see [KPI](/docs/concepts/kpi)). For every task, rating reads the agent's actuals from the Visit-Audit join:
+В конце месяца супервайзер открывает модуль rating. У каждого агента есть строка `Kpi` плюс несколько строк `KpiTask` (см. [KPI](/docs/concepts/kpi)). Для каждой задачи rating читает факты агента из соединения Visit-Audit:
 
-- Orders count, revenue
-- AKB, OKB
-- Visit %, GPS-trusted visit %
+- Количество заявок, выручка
+- АКБ, ОКБ
+- % визитов, % GPS-доверенных визитов
 - MML hit-rate
-- Photo-approval rate
-- Defect %
+- Доля одобрения фото
+- % брака
 
-Rating compares each actual to the seven thresholds on `KpiTaskTemplate` (`MARK..MARK7`), picks the matching bonus tier and writes the bonus amount.
+Rating сравнивает каждый факт с семью порогами на `KpiTaskTemplate` (`MARK..MARK7`), выбирает соответствующий уровень бонуса и пишет сумму бонуса.
 
-Once the period is closed (see [Period close](/docs/concepts/period-close) and [`period-close.md`](./period-close.md)), KPI scores are locked.
+Как только период закрыт (см. [Закрытие периода](/docs/concepts/period-close) и [`period-close.md`](./period-close.md)), KPI-оценки заблокированы.
 
-### Phase 9 — Bonus payout (payment / finans)
+### Фаза 9 — Выплата бонусов (payment / finans)
 
-Rating hands off to the **payment** module. Payment posts a bonus journal entry per agent, links it to a payroll batch, and finans reflects the cashbox movement on payout day.
+Rating передаёт **модулю payment**. Payment размещает запись бонусного журнала на агента, привязывает её к платежному batch'у, и finans отражает движение кассы в день выплаты.
 
-### Phase 10 — HQ roll-up (sd-cs report)
+### Фаза 10 — Сворачивание HQ (sd-cs report)
 
-The sd-cs read-replica pulls per-dealer KPI rows into HQ-wide leaderboards. HQ ops can drill from "Dealer X" to "Agent Y" to the underlying Visit-Audit join — but they cannot edit any of it, sd-cs is read-only.
+Read-реплика sd-cs тянет строки KPI per-dealer в HQ-широкие лидерборды. HQ ops может бурить от "Дилер X" к "Агент Y" к базовому соединению Visit-Audit — но они не могут редактировать ничего из этого, sd-cs только для чтения.
 
-## State changes
+## Изменения состояния
 
-State of one Visit row as it moves through the day. Columns are the columns on the `Visit` table.
+Состояние одной строки Visit, когда она проходит через день. Столбцы — это столбцы таблицы `Visit`.
 
-| Phase | PLANED | VISITED | GPS_STATUS | PHOTO | POLL | AUDIT | REJECT | Notes |
+| Фаза | PLANED | VISITED | GPS_STATUS | PHOTO | POLL | AUDIT | REJECT | Заметки |
 |---|---|---|---|---|---|---|---|---|
-| 1 — planner seed | 1 | 0 | 0 | 0 | 0 | 0 | 0 | nightly cron |
-| 2 — check-in (lat or lon only) | 1 | 0 | 0 | 0 | 0 | 0 | 0 | Gps row inserted, Visit unchanged |
-| 3 — first photo | 1 | 1 | 10 or 5 | 1 | 0 | 0 | 0 | setVisited called; DISTANCE locked |
-| 4a — poll submitted | 1 | 1 | 10 or 5 | 1 | 1 | 0 | 0 | POLL flag flips |
-| 4b — audit submitted | 1 | 1 | 10 or 5 | 1 | 1 | 1 | 0 | AUDIT flag flips |
-| 5a — normal end | 1 | 1 | 10 or 5 | 1 | 1 | 1 | 0 | CHECK_OUT_TIME stamped |
-| 5b — skip with no poll or audit | 1 | 0 | 0 | 0 | 0 | 0 | 1 | REJECT flips |
-| 6 — supervisor reviews | unchanged on Visit; PhotoReport.STATUS moves 0 to 1 or 2 |
-| 8 — month-end freeze | unchanged on Visit; Kpi.STATUS may flip to locked, Closed row may cover the period |
+| 1 — засев планировщика | 1 | 0 | 0 | 0 | 0 | 0 | 0 | ночной cron |
+| 2 — чек-ин (только lat или lon) | 1 | 0 | 0 | 0 | 0 | 0 | 0 | строка Gps вставлена, Visit без изменений |
+| 3 — первое фото | 1 | 1 | 10 или 5 | 1 | 0 | 0 | 0 | setVisited вызван; DISTANCE заблокирован |
+| 4a — опрос отправлен | 1 | 1 | 10 или 5 | 1 | 1 | 0 | 0 | флаг POLL переключается |
+| 4b — аудит отправлен | 1 | 1 | 10 или 5 | 1 | 1 | 1 | 0 | флаг AUDIT переключается |
+| 5a — нормальное окончание | 1 | 1 | 10 или 5 | 1 | 1 | 1 | 0 | CHECK_OUT_TIME поставлен |
+| 5b — пропуск без опроса или аудита | 1 | 0 | 0 | 0 | 0 | 0 | 1 | REJECT переключается |
+| 6 — супервайзер проверяет | без изменений на Visit; PhotoReport.STATUS движется 0 в 1 или 2 |
+| 8 — заморозка конца месяца | без изменений на Visit; Kpi.STATUS может переключиться в locked, строка Closed может покрыть период |
 
-Sibling-table states:
+Состояния родственных таблиц:
 
-| Table | Phase | State |
+| Таблица | Фаза | Состояние |
 |---|---|---|
-| Gps | 2 | new row, device GPS_STATUS in 0..5 |
-| PhotoReport | 3 | new row per photo, STATUS = 0 |
-| PhotoReport | 6 | STATUS = 1 (approved) or 2 (rejected with reason) |
-| PollResult | 4a | new rows per question |
-| AuditResult | 4b | new rows per SKU |
-| KpiTask | 8 | actual computed; bonus tier picked; row marked locked when period closes |
-| payment journal | 9 | bonus journal posted |
-| Closed | 8 | new row scopes the locked period (see Period close) |
+| Gps | 2 | новая строка, GPS_STATUS устройства в 0..5 |
+| PhotoReport | 3 | новая строка на фото, STATUS = 0 |
+| PhotoReport | 6 | STATUS = 1 (одобрено) или 2 (отклонено с причиной) |
+| PollResult | 4a | новые строки на вопрос |
+| AuditResult | 4b | новые строки на SKU |
+| KpiTask | 8 | факт вычислен; уровень бонуса выбран; строка помечена locked когда период закрывается |
+| journal payment | 9 | бонусный журнал размещён |
+| Closed | 8 | новая строка определяет заблокированный период (см. Закрытие периода) |
 
-## Failure modes and recovery
+## Режимы сбоя и восстановление
 
-### KPI freeze runs before late-syncing agents upload their visits
+### Заморозка KPI запускается до того, как поздно-синхронизирующиеся агенты загрузили свои визиты
 
-A mobile device that lost connectivity mid-route uploads visits when it reconnects — possibly the next day. If the supervisor closes the period before that sync arrives, the late-arriving visits land on the *closed* month but are not counted for KPI.
+Мобильное устройство, потерявшее связность в середине маршрута, загружает визиты, когда переподключается — возможно, на следующий день. Если супервайзер закрывает период до прихода этой синхронизации, поздно-приходящие визиты попадают на *закрытый* месяц, но не считаются для KPI.
 
-Recovery options, in order of preference:
+Варианты восстановления, в порядке предпочтения:
 
-- Keep period close to a day or two after month-end so straggler sync has a window.
-- If a visit lands on a closed period, file a manual KPI adjustment via the rating module's admin path (see [KPI](/docs/concepts/kpi)).
-- Do not delete or re-post the visit; the original row is the audit trail.
+- Держать закрытие периода день или два после конца месяца, чтобы у запоздалой синхронизации было окно.
+- Если визит попадает на закрытый период, подать ручную корректировку KPI через админ-путь модуля rating (см. [KPI](/docs/concepts/kpi)).
+- Не удалять и не пересоздавать визит; оригинальная строка — это аудит-след.
 
-### Distance gate flags a legitimate visit as untrusted (GPS_STATUS = 5)
+### Шлюз расстояния помечает легитимный визит как недоверенный (GPS_STATUS = 5)
 
-`MIN_GPS_DISTANCE = 100 m` is hard-coded on `Visit.php`. Big-format outlets (warehouses, malls) routinely flag false positives. The supervisor cannot flip `GPS_STATUS` from 5 to 10 — there is no code path for it. Recovery is to adjust the client's lat or lon in the directory and wait for the next visit.
+`MIN_GPS_DISTANCE = 100 м` захардкожен в `Visit.php`. Большие форматы торговых точек (склады, моллы) рутинно дают ложные срабатывания. Супервайзер не может переключить `GPS_STATUS` с 5 на 10 — для этого нет кодового пути. Восстановление — скорректировать lat или lon клиента в директории и ждать следующего визита.
 
-`isRequiredRadiusVisit` can *tighten* via per-agent `radius_visit`, but never widen.
+`isRequiredRadiusVisit` может *ужесточить* через per-agent `radius_visit`, но никогда расширить.
 
-### Photo rejected after the agent left the route
+### Фото отклонено после того, как агент покинул маршрут
 
-If a supervisor rejects a photo two days later, the agent cannot retake it from the closed visit. The visit's `PHOTO = 1` flag does not flip back to 0; only the photo-approval *rate* changes (rejected photos are excluded from the numerator). This is intentional — `VISITED` reflects "agent was there", `PhotoReport.STATUS` reflects "photo quality".
+Если супервайзер отклоняет фото два дня спустя, агент не может переснять его с закрытого визита. Флаг `PHOTO = 1` визита не возвращается в 0; меняется только *доля* одобрения фото (отклонённые фото исключаются из числителя). Это намеренно — `VISITED` отражает "агент был там", `PhotoReport.STATUS` отражает "качество фото".
 
-### REJECT racing a successful payload
+### REJECT гонится с успешным payload'ом
 
-`REJECT = 1` is not terminal. If a skip payload and a productive payload arrive in close succession, order matters. `setVisited` sets `REJECT = 0` on the productive path. If the productive payload is processed first and the skip arrives later, `REJECT` flips to 1 again. Recovery: re-submit any productive action; the supervisor sees the latest state.
+`REJECT = 1` не терминален. Если payload пропуска и продуктивный payload приходят в близкой последовательности, порядок имеет значение. `setVisited` устанавливает `REJECT = 0` на продуктивном пути. Если продуктивный payload обрабатывается первым, а пропуск приходит позже, `REJECT` снова переключается в 1. Восстановление: переотправить любое продуктивное действие; супервайзер видит последнее состояние.
 
-### Period closed too early — settlement collides
+### Период закрыт слишком рано — сверка сталкивается
 
-If finance closes the period before the rating engine has run KPI, the bonus journal cannot post into the closed month. The payment module raises a validation error like "Order is in closed period — cannot edit" (similar pattern). Recovery: open the period (admin path), let rating complete, post the journal, close again.
+Если финансы закрывают период до того, как движок рейтинга запустил KPI, бонусный журнал не может разместиться в закрытом месяце. Модуль payment поднимает ошибку валидации вроде "Заявка в закрытом периоде — нельзя редактировать" (похожий паттерн). Восстановление: открыть период (путь админа), позволить rating завершить, разместить журнал, закрыть снова.
 
-### Supervisor approves a photo but did not check the metadata
+### Супервайзер одобряет фото, но не проверил метаданные
 
-Photos carry EXIF-stripped image data plus the visit's `CHECK_IN_TIME` and lat or lon. If the supervisor blindly approves without checking that lat or lon falls inside the outlet, an agent can game the photo-approval rate while staying far away (`GPS_STATUS = 5`). Mitigation is review process, not code — the `gps_visited` count on the dashboard separates trusted from suspect.
+Фото несут EXIF-очищенные данные изображения плюс `CHECK_IN_TIME` визита и lat или lon. Если супервайзер слепо одобряет без проверки, что lat или lon попадает в торговую точку, агент может играть с долей одобрения фото, оставаясь далеко (`GPS_STATUS = 5`). Митигация — процесс проверки, не код — счёт `gps_visited` на дашборде отделяет доверенные от подозрительных.
 
-### KPI templates changed mid-month
+### Шаблоны KPI изменены посреди месяца
 
-If an admin edits a `KpiTaskTemplate` (changes a `MARK` threshold or a filter) mid-month, the change applies to all unevaluated agents immediately. There is no template versioning. Recovery: do not change templates mid-month; if it must happen, document the cut-over date in the rating notes.
+Если админ редактирует `KpiTaskTemplate` (меняет порог `MARK` или фильтр) посреди месяца, изменение применяется ко всем неоцененным агентам немедленно. Нет версионирования шаблонов. Восстановление: не меняйте шаблоны посреди месяца; если должно произойти, задокументируйте дату переключения в заметках rating.
 
-### Auditor (role 11) visits a different table
+### Аудитор (роль 11) посещает другую таблицу
 
-Field auditors (`ROLE = 11` on `User`) are a separate population from sales agents (`ROLE = 4`). Their plan lives on `VisitingAud`, their visits get the same `Visit` row schema but with `ROLE = 11`. The supervisor's adt dashboard groups them separately. If an auditor visit gets misfiled under a sales agent (rare — happens when role flips mid-month), KPI counts double or zero on that agent. Recovery: re-stamp the visit's `ROLE` from the admin path; KPI re-runs after that.
+Полевые аудиторы (`ROLE = 11` на `User`) — отдельная популяция от торговых агентов (`ROLE = 4`). Их план живёт в `VisitingAud`, их визиты получают ту же схему строки `Visit`, но с `ROLE = 11`. Дашборд adt супервайзера группирует их отдельно. Если аудиторский визит ошибочно подаётся под торгового агента (редко — случается, когда роль меняется посреди месяца), KPI считает удвоенно или ноль для этого агента. Восстановление: переставить штамп `ROLE` визита через путь админа; KPI пересчитывается после этого.
 
-### Photo upload races check-in
+### Загрузка фото гонится с чек-ином
 
-If the agent's device is offline at check-in but online at first photo, the photo upload is the one that runs `setVisited` and writes `DISTANCE`. The lat or lon on the photo upload payload is what the GPS-trust verdict is computed against — not the check-in lat or lon. If the agent moved between tap-check-in and first-photo (say, into the back of the store), the photo's pin may be a few metres different and the verdict may flip. There is no recovery path; the visit's `DISTANCE` is sticky after the first non-empty write.
+Если устройство агента офлайн при чек-ине, но онлайн при первом фото, именно загрузка фото запускает `setVisited` и пишет `DISTANCE`. Lat или lon в payload'е загрузки фото — это то, против чего вычисляется вердикт GPS-доверия — не lat или lon чек-ина. Если агент двигался между тап-чек-ином и первым-фото (например, в заднюю часть магазина), пин фото может быть на несколько метров другим, и вердикт может переключиться. Нет пути восстановления; `DISTANCE` визита липкий после первой непустой записи.
 
-### Audit form has no required-questions enforcement on the server
+### Форма аудита не имеет принудительных обязательных вопросов на сервере
 
-The mobile app validates that required questions are answered before submitting, but the server side accepts partial `AuditResult` rows. A jailbroken or out-of-date app can submit an audit with 1 of 30 questions filled in, set `AUDIT = 1`, and game the AUDIT outcome flag. The supervisor's audit review (`audit/AuditController::actionVisits`) is the catch — they read the `AuditResult` count per question. Mitigation: don't trust `AUDIT = 1` alone; KPI templates should also check `count(AuditResult) >= N`.
+Мобильное приложение валидирует, что обязательные вопросы отвечены до отправки, но серверная сторона принимает частичные строки `AuditResult`. Взломанное или устаревшее приложение может отправить аудит с 1 из 30 заполненных вопросов, установить `AUDIT = 1` и сыграть с флагом исхода AUDIT. Проверка аудита супервайзером (`audit/AuditController::actionVisits`) — это ловушка — они читают счёт `AuditResult` на вопрос. Митигация: не доверяйте только `AUDIT = 1`; шаблоны KPI должны также проверять `count(AuditResult) >= N`.
 
-### Multiple supervisors approving photos
+### Несколько супервайзеров утверждают фото
 
-If two supervisors review the same photo queue concurrently, the last write wins. `PhotoReport.STATUS` is a single-row update with no optimistic locking. Recovery: assign one supervisor per outlet bucket, or accept the race. The audit trail (`UPDATE_BY`, `UPDATE_AT`) shows who decided last.
+Если два супервайзера проверяют ту же очередь фото одновременно, последняя запись побеждает. `PhotoReport.STATUS` — это обновление одной строки без оптимистичной блокировки. Восстановление: назначить одного супервайзера на бакет торговых точек, или принять гонку. Аудит-след (`UPDATE_BY`, `UPDATE_AT`) показывает, кто решил последним.
 
-## Performance considerations
+## Соображения производительности
 
-The Visit table grows by `agents × clients × days_per_month` rows per filial — for a mid-size dealer that is roughly 50 × 500 × 22 = 550 000 rows per month, plus PhotoReport at 5–10 photos per visit, plus AuditResult at 10–30 rows per visit. Reports that join Visit to AuditResult to PhotoReport must be indexed on `(DILER_ID, DATE)` and `(VISIT_ID)` respectively, otherwise the supervisor's daily dashboard times out by day 20 of the month. The rating engine's month-end run is the heaviest read in the system; schedule it overnight and serialize across filials.
+Таблица Visit растёт на `agents × clients × days_per_month` строк на филиал — для среднего дилера это примерно 50 × 500 × 22 = 550 000 строк в месяц, плюс PhotoReport на 5–10 фото на визит, плюс AuditResult на 10–30 строк на визит. Отчёты, которые соединяют Visit с AuditResult с PhotoReport, должны быть индексированы на `(DILER_ID, DATE)` и `(VISIT_ID)` соответственно, иначе ежедневный дашборд супервайзера упадёт по таймауту к 20-му дню месяца. Прогон конца месяца движка рейтинга — самое тяжёлое чтение в системе; запланируйте его на ночь и сериализуйте через филиалы.
 
-## See also
+## См. также
 
-- [Visit lifecycle](/docs/concepts/visit-lifecycle) — the GPS_STATUS state machine in detail.
-- [Audit lifecycle](/docs/concepts/audit-lifecycle) — what a single audit form submission does inside a visit.
-- [AKB](/docs/concepts/akb) — what counts as an active customer.
-- [KPI](/docs/concepts/kpi) — the seven-tier bonus model.
-- [Period close](/docs/concepts/period-close) — when the books lock.
-- [Period close flow](./period-close.md) — month-end mechanics across modules.
-- [audit and adt modules](/docs/modules/audit-adt)
-- [rating module](/docs/modules/rating)
-- [api3 mobile reference](/docs/api/api-v3-mobile/auditor)
-- Source files:
+- [Жизненный цикл визита](/docs/concepts/visit-lifecycle) — машина состояний GPS_STATUS в деталях.
+- [Жизненный цикл аудита](/docs/concepts/audit-lifecycle) — что делает одна отправка формы аудита внутри визита.
+- [АКБ](/docs/concepts/akb) — что считается активным клиентом.
+- [KPI](/docs/concepts/kpi) — семиуровневая модель бонусов.
+- [Закрытие периода](/docs/concepts/period-close) — когда книги блокируются.
+- [Поток закрытия периода](./period-close.md) — механика конца месяца через модули.
+- [Модули audit и adt](/docs/modules/audit-adt)
+- [Модуль rating](/docs/modules/rating)
+- [Справочник api3 mobile](/docs/api/api-v3-mobile/auditor)
+- Исходные файлы:
   - `protected/modules/api3/controllers/AuditorController.php`
   - `protected/models/Visit.php`
   - `protected/modules/audit/controllers/PhotoReportController.php`

@@ -1,67 +1,59 @@
 ---
 sidebar_position: 13
-title: "setting · reference data & system log"
-audience: Backend engineers, QA, HQ admins, sales-admin
-summary: 7 controllers, 19 actions. App-wide reference data — cities, countries, currencies, classifications, users + roles + tokens, plus the system-action log viewer. The small but load-bearing module everyone reads from.
+title: "setting · ma'lumotnoma ma'lumotlari va tizim jurnali"
+audience: Backend muhandislari, QA, HQ adminlari, sales-admin
+summary: 7 kontroller, 19 amal. Ilova bo'ylab ma'lumotnoma ma'lumotlari — shaharlar, davlatlar, valyutalar, tasniflar, foydalanuvchilar + rollar + tokenlar, plus tizim-harakat jurnali ko'ruvchisi.
 topics: [sd-billing, setting, reference-data, currency, country, city, classification, user, system-log]
 ---
 
-# `setting` module
+# `setting` moduli
 
-`sd-billing/protected/modules/setting/` is the **reference-data
-module**. Almost every page in sd-billing reads from it — country,
-city, currency, user roles. It also hosts the system-action log
-viewer and the user / role / API-token admin.
+`sd-billing/protected/modules/setting/` — **ma'lumotnoma ma'lumotlari moduli**. sd-billing'ning deyarli har bir sahifasi undan o'qiydi — davlat, shahar, valyuta, foydalanuvchi rollari. U shuningdek tizim-harakat jurnal ko'ruvchisi va foydalanuvchi / rol / API-token admin'ni joylashtiradi.
 
-Lightweight (7 controllers, 19 actions) but load-bearing — break a
-seed table here and most of the operation and report modules surface
-broken dropdowns.
+Yengil (7 kontroller, 19 amal), lekin yuk ko'taruvchi — bu yerda urug' jadvalini buzing va ko'pchilik operation va report modullari sirtidagi dropdownlar buziladi.
 
-## Controllers catalog
+## Kontrollerlar katalogi
 
-| Controller | Purpose | Actions | Persistence |
+| Kontroller | Maqsadi | Amallar | Saqlash |
 |---|---|---:|---|
-| `CityController` | City catalog CRUD scoped to a country. | 4 | `d0_city` |
-| `CountryController` | Country catalog CRUD. | 4 | `d0_country` |
-| `CurrencyController` | Currency catalog CRUD + FX-rate reload from CBU/CBR/NBKR. | 4 | `d0_currency` |
-| `ClassificationController` | Generic "classification" lookup (dealer segmentation tags). | 4 | `d0_classification` |
-| `UserController` | HQ user, role, and API-token admin. Delegates to action classes. | 5 sub-actions | `d0_user`, `d0_user_role`, `d0_api_token` |
-| `SystemLogController` | Read-only system-action log viewer. | 1 | `d0_system_log` |
-| `ViewController` | Landing-page renderer for `UserController`. | 1 | none |
+| `CityController` | Davlatga ko'lamlangan shahar katalogi CRUD. | 4 | `d0_city` |
+| `CountryController` | Davlat katalogi CRUD. | 4 | `d0_country` |
+| `CurrencyController` | Valyuta katalogi CRUD + CBU/CBR/NBKR dan FX kurs qayta yuklash. | 4 | `d0_currency` |
+| `ClassificationController` | Umumiy "tasniflash" qidiruvi (diler segmentlash teglari). | 4 | `d0_classification` |
+| `UserController` | HQ foydalanuvchi, rol va API-token admin. Amal sinflariga delegatsiya qiladi. | 5 sub-amal | `d0_user`, `d0_user_role`, `d0_api_token` |
+| `SystemLogController` | Faqat o'qish uchun tizim-harakat jurnal ko'ruvchisi. | 1 | `d0_system_log` |
+| `ViewController` | `UserController` uchun lending sahifa renderi. | 1 | yo'q |
 
-Total: 19 entries counting `actionFoo` methods and `actions()`-mapped action classes. Source: `protected/modules/setting/controllers/*Controller.php` and `protected/modules/setting/actions/user/*`.
+Jami: ham `actionFoo` usullari ham `actions()` ga xaritalangan amal sinflarini hisoblaganda 19 yozuv. Manba: `protected/modules/setting/controllers/*Controller.php` va `protected/modules/setting/actions/user/*`.
 
-## Common mechanics
+## Umumiy mexanikalar
 
-Every reference-data controller is a 4-action CRUD: `Index`,
-`GetData`, `CreateOrUpdate`, `Delete`. The CRUD shape is identical
-enough that this section is the spec for all four (City, Country,
-Currency, Classification).
+Har bir ma'lumotnoma ma'lumotlari kontrolleri 4 amalli CRUD: `Index`, `GetData`, `CreateOrUpdate`, `Delete`. CRUD shakli to'rttalasi uchun ham (City, Country, Currency, Classification) bu bo'lim spetsifikatsiya bo'lishi uchun yetarli darajada bir xil.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as HQ user
-  participant C as reference-data controller
+  participant U as HQ foydalanuvchisi
+  participant C as ma'lumotnoma ma'lumotlari kontrolleri
   participant DB as d0_ (HQ DB)
 
   U->>C: GET /setting/<ctrl>/index
-  C->>DB: SELECT for dropdowns
-  C-->>U: Vue list + form modal
+  C->>DB: dropdownlar uchun SELECT
+  C-->>U: Vue ro'yxat + forma modal
   U->>C: POST /setting/<ctrl>/getData
-  C->>DB: paginated SELECT
-  C-->>U: JSON rows
+  C->>DB: sahifalangan SELECT
+  C-->>U: JSON qatorlar
   U->>C: POST /setting/<ctrl>/createOrUpdate
-  C->>DB: INSERT or UPDATE
+  C->>DB: INSERT yoki UPDATE
   C-->>U: {success, message}
   U->>C: POST /setting/<ctrl>/delete
-  C->>DB: DELETE (with referential check)
+  C->>DB: DELETE (havola tekshiruvi bilan)
   C-->>U: {success}
 ```
 
-Access keys all live under `operation.setting.*`:
+Kirish kalitlari barchasi `operation.setting.*` ostida yashaydi:
 
-| Controller | Access key |
+| Kontroller | Kirish kaliti |
 |---|---|
 | `CityController` | `operation.setting.city` |
 | `CountryController` | `operation.setting.country` |
@@ -71,161 +63,118 @@ Access keys all live under `operation.setting.*`:
 | `SystemLogController` | `operation.setting.systemlog` |
 | `ViewController::actionUser` | `operation.setting.user` |
 
-## Controllers in detail
+## Kontrollerlar tafsilotda
 
-### `CountryController` (4 actions)
+### `CountryController` (4 amal)
 
-The base of the address hierarchy. Country rows are referenced by
-City, by every Diler, by Tariff and by HQ-user `COUNTRY_IDS`
-(country-level RBAC scope). Deleting a country with dependents is
-refused.
+Manzil ierarxiyasining asosi. Davlat qatorlariga City, har bir Diler, Tariff va HQ foydalanuvchining `COUNTRY_IDS` (davlat darajasidagi RBAC ko'lami) tomonidan murojaat qilinadi. Bog'liqliklarga ega davlatni o'chirish rad etiladi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Render the country list page. |
-| `actionGetData` | Paginated country rows. |
+| `actionIndex` | Davlat ro'yxati sahifasini render qilish. |
+| `actionGetData` | Sahifalangan davlat qatorlari. |
 | `actionCreateOrUpdate` | Upsert `(name, short_code, currency_id, default_city_id?)`. |
-| `actionDelete` | Delete a country. Refuses if any `City`, `Diler` or `Tariff` row references it. |
+| `actionDelete` | Davlatni o'chirish. Agar `City`, `Diler` yoki `Tariff` qatori unga murojaat qilsa rad etadi. |
 
-### `CityController` (4 actions)
+### `CityController` (4 amal)
 
-City rows scoped to a `(country, region?)` pair. Used by every dealer
-row, by region-level reports, by the dealer-blacklist filter.
+`(country, region?)` juftiga ko'lamlangan shahar qatorlari. Har bir diler qatori, region darajasidagi hisobotlar, diler qora ro'yxat filtri tomonidan ishlatiladi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | List page — filter by country. |
-| `actionGetData` | Paginated city rows joined to country name. |
+| `actionIndex` | Ro'yxat sahifasi — davlat bo'yicha filtr. |
+| `actionGetData` | Davlat nomi bilan birlashtirilgan sahifalangan shahar qatorlari. |
 | `actionCreateOrUpdate` | Upsert `(name, country_id, region?, lat?, lng?)`. |
-| `actionDelete` | Delete a city. Refuses if any `Diler` row references it. |
+| `actionDelete` | Shaharni o'chirish. Agar `Diler` qatori unga murojaat qilsa rad etadi. |
 
-### `CurrencyController` (4 actions)
+### `CurrencyController` (4 amal)
 
-Currency catalog + FX-rate refresh. `actionReload` is the only
-non-CRUD action in this controller — it scrapes today's rate from
-the central-bank API for the country attached to each currency
-(UZS → CBU, RUB → CBR, KGS → NBKR, KZT → NBK).
+Valyuta katalogi + FX kurs yangilash. `actionReload` bu kontrollerda yagona CRUD bo'lmagan amal — u har bir valyutaga bog'langan davlat uchun (UZS → CBU, RUB → CBR, KGS → NBKR, KZT → NBK) bugungi kursni markaziy bank API dan tortib oladi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Currency list page. |
-| `actionGetData` | Paginated currency rows with today's FX rate. |
+| `actionIndex` | Valyuta ro'yxati sahifasi. |
+| `actionGetData` | Bugungi FX kursi bilan sahifalangan valyuta qatorlari. |
 | `actionCreateOrUpdate` | Upsert `(name, short, country_id, decimals?)`. |
-| `actionReload` | Fetch today's FX rate from the central-bank API and update `d0_currency.RATE`. Cron-friendly — accepts no auth when invoked from the in-process scheduler. |
+| `actionReload` | Markaziy bank API dan bugungi FX kursni olish va `d0_currency.RATE` ni yangilash. Cron-friendly — jarayon ichidagi rejalashtiruvchidan chaqirilganda avtorizatsiyani qabul qilmaydi. |
 
-See [balance-and-money-math](/docs/sd-billing/balance-and-money-math)
-for how the FX rate is applied to multi-currency dealer payments.
+Ko'p valyutali diler to'lovlariga FX kurs qanday qo'llanilishi uchun [balance-and-money-math](/docs/sd-billing/balance-and-money-math) ga qarang.
 
-### `ClassificationController` (4 actions)
+### `ClassificationController` (4 amal)
 
-Generic classification table — a tag dictionary used by sales-admin
-to segment dealers (e.g. "VIP", "At-risk", "Strategic", "Pilot").
-Free-form: a Classification row is just `(id, name, code, type?,
-color?)`. The applied-to-dealer relation is in `d0_diler_classification`.
+Umumiy tasniflash jadvali — sales-admin tomonidan dilerlarni segmentlash uchun ishlatiladigan teg lug'ati (masalan, "VIP", "At-risk", "Strategic", "Pilot"). Erkin shaklli: Classification qatori shunchaki `(id, name, code, type?, color?)`. Dilerga qo'llanilgan munosabat `d0_diler_classification` da.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | List page. |
-| `actionGetData` | Paginated classification rows. |
-| `actionCreateOrUpdate` | Upsert a classification tag. |
-| `actionDelete` | Delete a tag. Refuses if any dealer is tagged with it. |
+| `actionIndex` | Ro'yxat sahifasi. |
+| `actionGetData` | Sahifalangan tasniflash qatorlari. |
+| `actionCreateOrUpdate` | Tasniflash tegini upsert. |
+| `actionDelete` | Tegni o'chirish. Agar biron diler u bilan teglangan bo'lsa rad etadi. |
 
-### `UserController` (5 sub-actions)
+### `UserController` (5 sub-amal)
 
-HQ user, role, and API-token admin. Plain `Controller` that maps to
-five action classes in `actions/user/`. No `actionIndex` — the
-render shell lives in `ViewController::actionUser`.
+HQ foydalanuvchi, rol va API-token admin. `actions/user/` dagi beshta amal sinfiga xaritalanadigan oddiy `Controller`. `actionIndex` yo'q — render qobiq `ViewController::actionUser` da yashaydi.
 
-| Action key | Class | Purpose |
+| Amal kaliti | Sinf | Maqsadi |
 |---|---|---|
-| `get-users` | `GetUsersAction` | Paginated user list with role + active flag. |
-| `create-user` | `CreateUserAction` | Add an HQ user. Hashes password, optionally scopes by `COUNTRY_IDS`. |
-| `update-user` | `UpdateUserAction` | Edit user, role, scopes. |
-| `get-roles` | `GetRolesAction` | Returns the role dictionary (`d0_role`). |
-| `create-token` | `CreateTokenAction` | Issue an API token for the user. Used by the [API module](/docs/sd-billing/modules/api) (license push). |
+| `get-users` | `GetUsersAction` | Rol + faol bayrog'i bilan sahifalangan foydalanuvchi ro'yxati. |
+| `create-user` | `CreateUserAction` | HQ foydalanuvchisini qo'shish. Parolni xeshlaydi, ixtiyoriy ravishda `COUNTRY_IDS` ga ko'lamlaydi. |
+| `update-user` | `UpdateUserAction` | Foydalanuvchi, rol, ko'lamlarni tahrirlash. |
+| `get-roles` | `GetRolesAction` | Rol lug'atini (`d0_role`) qaytaradi. |
+| `create-token` | `CreateTokenAction` | Foydalanuvchi uchun API token chiqarish. [API moduli](/docs/sd-billing/modules/api) tomonidan ishlatiladi (litsenziya push). |
 
-URL shape uses dashes (`/setting/user/create-user`) because the
-action keys in the `actions()` map use dashes.
+URL shakli `-` ni ishlatadi (`/setting/user/create-user`), chunki `actions()` xaritasidagi amal kalitlari `-` ni ishlatadi.
 
-### `SystemLogController` (1 action)
+### `SystemLogController` (1 amal)
 
-Read-only system-action log viewer. Logs are written by other
-controllers via `SystemLog::log(...)` at sensitive write points
-(payment delete, blacklist add, package edit on an active
-subscription, etc).
+Faqat o'qish uchun tizim-harakat jurnali ko'ruvchisi. Jurnallar boshqa kontrollerlar tomonidan sezgir yozish nuqtalarida `SystemLog::log(...)` orqali yoziladi (to'lov o'chirish, qora ro'yxatga qo'shish, faol obunada paketni tahrirlash va h.k.).
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Renders the log table. Filters: `(from_date, to_date, users[])`. Default range = today only. Ordered by `id DESC`. |
+| `actionIndex` | Jurnal jadvalini render qiladi. Filtrlar: `(from_date, to_date, users[])`. Standart oraliq = faqat bugun. `id DESC` bo'yicha tartiblangan. |
 
-No write actions — the log is only appended internally. There's no
-delete endpoint; old rows are cleaned by a separate retention cron
-(not in this module).
+Yozish amallari yo'q — jurnal faqat ichkarida qo'shiladi. O'chirish endpointi yo'q; eski qatorlar alohida retention cron tomonidan tozalanadi (bu modulda emas).
 
-### `ViewController` (1 action)
+### `ViewController` (1 amal)
 
-Pure render shell.
+Sof render qobig'i.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionUser` | Renders the user-admin Vue shell. Loads no data — the front-end calls `UserController::get-users` on mount. |
+| `actionUser` | Foydalanuvchi-admin Vue qobig'ini render qiladi. Ma'lumotlarni yuklamaydi — front-end mount paytida `UserController::get-users` ni chaqiradi. |
 
-## Cross-module touchpoints
+## Boshqa modullar bilan aloqa nuqtalari
 
-Reads from `setting/*` come from almost every module:
+`setting/*` dan o'qishlar deyarli har bir moduldan keladi:
 
-| Reader | What it reads |
+| O'qiyotgan | Nimani o'qiydi |
 |---|---|
-| `operation/PaymentController`, `operation/PackageController`, `operation/RelationController`, etc. | `Country`, `City`, `Currency` dropdowns. |
-| `operation/ViewController::actionBlacklist` | `Country`, `City`, `Currency`, salesmen (from `User`). |
-| `report/*` | Country/city filter dropdowns; `User` for KA-manager list. |
-| `directory/Diler` | FK to `Country`, `City`, `Currency`. |
-| `api` module | `CreateTokenAction` issues the bearer used by api/v1 license push. |
-| `dashboard` | Country / currency filter selectors. |
+| `operation/PaymentController`, `operation/PackageController`, `operation/RelationController` va h.k. | `Country`, `City`, `Currency` dropdownlari. |
+| `operation/ViewController::actionBlacklist` | `Country`, `City`, `Currency`, sotuvchilar (`User` dan). |
+| `report/*` | Davlat/shahar filtr dropdownlari; KA-menejer ro'yxati uchun `User`. |
+| `directory/Diler` | `Country`, `City`, `Currency` ga FK. |
+| `api` moduli | `CreateTokenAction` api/v1 litsenziya push tomonidan ishlatiladigan bearer chiqaradi. |
+| `dashboard` | Davlat / valyuta filtr selektorlari. |
 
-Writes from this module are confined to `d0_country`, `d0_city`,
-`d0_currency`, `d0_classification`, `d0_user`, `d0_user_role`,
-`d0_api_token` — no cross-module writes.
+Bu modul yozishlari `d0_country`, `d0_city`, `d0_currency`, `d0_classification`, `d0_user`, `d0_user_role`, `d0_api_token` bilan cheklangan — modullar aro yozishlar yo'q.
 
-## Gotchas
+## Tuzoqlar
 
-- **`CurrencyController::actionReload` is cron-callable.** When
-  invoked from the in-process scheduler it accepts no auth — don't
-  expose it on a public route. It also blocks for the duration of
-  the central-bank HTTP call; throttle the cron, don't batch it.
-- **Delete is refused, not soft.** Country / City / Currency /
-  Classification all hard-delete with a referential check. Trying to
-  delete a country with dealers attached returns `{success: false}`
-  with a message — there is no `IS_DELETED` flag on these tables.
-- **`SystemLogController` has no pagination cap.** A wide date range
-  with no user filter pulls all matching rows into PHP memory. For a
-  busy HQ, scope by user or use a 1-day window — there's no
-  back-end limit.
-- **`UserController::create-token` returns the token plaintext once.**
-  After the response, the token is hashed in `d0_api_token` and can
-  no longer be retrieved. If lost, issue a new one.
-- **`get-roles` is read from `d0_role`, not from a constant.** Adding
-  a new role means inserting a row in `d0_role` + writing access keys
-  for that role in the RBAC matrix. There's no enum to update.
-- **Country `short_code` is the FX-source key.** When `CurrencyReload`
-  picks the central-bank to scrape from, it routes by the country's
-  `short_code` (UZ→CBU, RU→CBR, KG→NBKR, KZ→NBK). A mistyped short
-  code silently picks the wrong bank — or none.
-- **City latitude/longitude are nullable.** Some reports group by
-  city map-pin; rows with NULL coordinates drop out of those reports
-  rather than failing them. Front-end must guard.
-- **`Classification` is a free-form tag dictionary.** There's no
-  hierarchy — sub-classifications must be implemented client-side.
-  Don't add a `parent_id` column without auditing every reader.
-- **`ViewController::actionUser` has no data load.** All admin reads
-  go through `UserController::get-users`. Look for empty pages in the
-  front-end's network panel, not in the View shell.
+- **`CurrencyController::actionReload` cron orqali chaqirilishi mumkin.** Jarayon ichidagi rejalashtiruvchidan chaqirilganda avtorizatsiyani qabul qilmaydi — uni ommaviy marshrutda ochib bermang. U markaziy bank HTTP chaqiruvi davomida ham blokirovka qiladi; cron'ni cheklang, partiyalamang.
+- **O'chirish rad etiladi, yumshoq emas.** Country / City / Currency / Classification barchasi havola tekshiruvi bilan qattiq o'chiradi. Biriktirilgan dilerlari bo'lgan davlatni o'chirishga urinish xabar bilan `{success: false}` qaytaradi — bu jadvallarda `IS_DELETED` bayrog'i yo'q.
+- **`SystemLogController` da sahifalash chegarasi yo'q.** Foydalanuvchi filtri siz keng sana oralig'i barcha mos qatorlarni PHP xotirasiga tortadi. Band HQ uchun foydalanuvchi bo'yicha ko'lamlang yoki 1 kunlik oynani ishlating — back-end chegarasi yo'q.
+- **`UserController::create-token` tokenni ochiq matnda bir marta qaytaradi.** Javobdan keyin token `d0_api_token` da xeshlanadi va boshqa olinmaydi. Yo'qolgan bo'lsa, yangisini chiqaring.
+- **`get-roles` `d0_role` dan o'qiladi, konstantadan emas.** Yangi rol qo'shish `d0_role` da qator kiritishni + RBAC matritsasida shu rol uchun kirish kalitlarini yozishni anglatadi. Yangilash uchun enum yo'q.
+- **Country `short_code` FX manba kaliti.** `CurrencyReload` qaysi markaziy bankni tortishni tanlaganda, u davlatning `short_code` (UZ→CBU, RU→CBR, KG→NBKR, KZ→NBK) bo'yicha marshrutlaydi. Noto'g'ri yozilgan qisqa kod jim ravishda noto'g'ri bankni tanlaydi — yoki hech qaysisini.
+- **Shahar kengligi/uzunligi null bo'lishi mumkin.** Ba'zi hisobotlar shahar xarita-pini bo'yicha guruhlaydi; NULL koordinatalari bo'lgan qatorlar bu hisobotlardan tushib ketadi, ularni muvaffaqiyatsiz qilish o'rniga. Front-end himoya qilishi kerak.
+- **`Classification` erkin shaklli teg lug'ati.** Ierarxiya yo'q — sub-tasniflar mijoz tomondan amalga oshirilishi kerak. Har bir o'quvchini audit qilmasdan `parent_id` ustunini qo'shmang.
+- **`ViewController::actionUser` da ma'lumot yuklash yo'q.** Barcha admin o'qishlari `UserController::get-users` orqali boradi. Front-end tarmoq panelidagi bo'sh sahifalarni qidiring, View qobig'ida emas.
 
-## See also
+## Shuningdek qarang
 
-- [operation module](/docs/sd-billing/modules/operation) — the heaviest reader of country/currency dropdowns
-- [report module](/docs/sd-billing/modules/report) — uses Country/City/User as filter sources
-- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — how currency rates are applied
-- [auth-and-access](/docs/sd-billing/auth-and-access) — how `d0_user`, `d0_role` and `d0_api_token` interact with RBAC
-- [api-reference](/docs/sd-billing/api-reference) — endpoints that authenticate via `d0_api_token`
-- [subscription-flow](/docs/sd-billing/subscription-flow) — relies on Currency for tariff math
+- [operation moduli](/docs/sd-billing/modules/operation) — davlat/valyuta dropdownlarining eng og'ir o'quvchisi
+- [report moduli](/docs/sd-billing/modules/report) — Country/City/User ni filtr manbalari sifatida ishlatadi
+- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — valyuta kurslari qanday qo'llaniladi
+- [auth-and-access](/docs/sd-billing/auth-and-access) — `d0_user`, `d0_role` va `d0_api_token` RBAC bilan qanday o'zaro ta'sir qiladi
+- [api-reference](/docs/sd-billing/api-reference) — `d0_api_token` orqali autentifikatsiya qiluvchi endpointlar
+- [subscription-flow](/docs/sd-billing/subscription-flow) — tarif matematikasi uchun Currency ga tayanadi

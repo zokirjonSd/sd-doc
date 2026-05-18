@@ -1,312 +1,310 @@
 ---
 sidebar_position: 5
-title: Mobile sync conflict resolution
+title: Разрешение конфликтов мобильной синхронизации
 audience: ops, dev, support
-summary: How the SalesDoctor mobile app reconciles offline work with the server when the same client, order, or stock state has changed on both sides.
+summary: Как мобильное приложение SalesDoctor согласует офлайн-работу с сервером, когда состояние одного и того же клиента, заявки или остатков изменилось с обеих сторон.
 topics: [sync, api3, orders, clients, stock, audit, conflict-resolution]
 ---
 
-## Purpose
+## Назначение
 
-A field agent on a SalesDoctor mobile device routinely works offline. Visits are
-logged, orders are written, photos are taken, and client edits are queued
-locally. When the phone re-establishes connectivity, the agent's queue is
-flushed to the server through the `api3` HTTP endpoints. By the time the queue
-flushes, the same entities may have moved on the server side: an office user
-may have edited the same client, another agent may have already shipped from
-the same stock, or the same mobile-generated order ID may already exist
-because an earlier retry already landed.
+Полевой агент на мобильном устройстве SalesDoctor рутинно работает офлайн. Визиты
+регистрируются, заявки записываются, фотографии делаются, а правки клиентов ставятся
+в очередь локально. Когда телефон восстанавливает связь, очередь агента
+сбрасывается на сервер через HTTP-конечные точки `api3`. К моменту сброса очереди
+те же сущности могли уйти вперёд на стороне сервера: офисный пользователь
+мог отредактировать того же клиента, другой агент уже мог отгрузить с
+того же склада, или тот же сгенерированный мобильным ID заявки мог уже существовать,
+потому что более ранняя попытка повтора уже доехала.
 
-This flow documents how the sync layer detects those collisions, which side
-wins for each entity, where the idempotency record lives, and what an operator
-or support engineer can do when the automatic resolution is not what the
-business wants.
+Этот поток документирует, как слой синхронизации обнаруживает эти коллизии, какая
+сторона побеждает для каждой сущности, где живёт запись идемпотентности, и что
+оператор или саппорт-инженер может сделать, когда автоматическое разрешение не то,
+что хочет бизнес.
 
-## Projects and modules involved
+## Задействованные проекты и модули
 
-| Project / Module | Role in this flow | Key file path |
+| Проект / Модуль | Роль в этом потоке | Ключевой путь к файлу |
 | --- | --- | --- |
-| sd-main / `api3` | Receives mobile batch POSTs, runs the dedup check, applies the change | `protected/modules/api3/controllers/OrderController.php` |
-| sd-main / `api3` | Expeditor delivery confirmations and consignment edits | `protected/modules/api3/controllers/ExpeditorController.php` |
-| sd-main / `api3` | Client create and client update from mobile | `protected/modules/api3/controllers/ClientController.php` |
-| sd-main / `api3` | Auditor visit and photo posts | `protected/modules/api3/controllers/AuditorController.php` |
-| sd-main / `sync` | Lightweight per-tenant sync helpers (config and lookups) | `protected/modules/sync/SyncModule.php` |
-| sd-main / models | Idempotency journal keyed by device, day, mobile order ID | `protected/models/SyncLog.php` |
-| sd-main / `orders` | Server-side order model and status machine | `protected/models/Order.php` |
-| sd-main / `clients` | Client model that is the target of merge-style updates | `protected/models/Client.php` |
-| sd-main / `stock` | Stock and lot models that gate fulfilment | `protected/models/StoreDetail.php` |
-| sd-main / `audit` | Visit and photo write paths from mobile | `protected/models/Visit.php`, `protected/models/Photo.php` |
+| sd-main / `api3` | Получает мобильные batch POST'ы, выполняет проверку дедупликации, применяет изменение | `protected/modules/api3/controllers/OrderController.php` |
+| sd-main / `api3` | Подтверждения доставки экспедитора и правки накладной | `protected/modules/api3/controllers/ExpeditorController.php` |
+| sd-main / `api3` | Создание и обновление клиента с мобильного | `protected/modules/api3/controllers/ClientController.php` |
+| sd-main / `api3` | Публикации визитов и фото аудитора | `protected/modules/api3/controllers/AuditorController.php` |
+| sd-main / `sync` | Лёгкие per-tenant вспомогательные функции синхронизации (конфиг и поиск) | `protected/modules/sync/SyncModule.php` |
+| sd-main / модели | Журнал идемпотентности, ключ — устройство, день, мобильный ID заявки | `protected/models/SyncLog.php` |
+| sd-main / `orders` | Серверная модель заявки и машина статусов | `protected/models/Order.php` |
+| sd-main / `clients` | Модель клиента — цель merge-style обновлений | `protected/models/Client.php` |
+| sd-main / `stock` | Модели остатков и партий, контролирующие исполнение | `protected/models/StoreDetail.php` |
+| sd-main / `audit` | Пути записи визитов и фото с мобильного | `protected/models/Visit.php`, `protected/models/Photo.php` |
 
-## End-to-end sequence
+## Сквозная последовательность
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant App as Mobile app (offline queue)
-    participant Net as Connectivity
-    participant Api as sd-main api3 controller
-    participant Log as SyncLog table
-    participant Domain as Order / Client / Stock models
-    participant Audit as Audit log
+    participant App as Моб. приложение (офлайн-очередь)
+    participant Net as Связь
+    participant Api as sd-main api3 контроллер
+    participant Log as Таблица SyncLog
+    participant Domain as Модели Order / Client / Stock
+    participant Audit as Журнал аудита
 
-    App->>Net: connectivity restored
-    Net->>Api: POST batch with mobileOrderId, deviceToken
-    Api->>Log: delete stale "wait" rows older than 20s
-    Api->>Log: SELECT by DAY, DEVICE_TOKEN, MOBILE_ORDER_ID
-    alt no row exists
+    App->>Net: связь восстановлена
+    Net->>Api: POST batch с mobileOrderId, deviceToken
+    Api->>Log: удалить устаревшие строки "wait" старше 20с
+    Api->>Log: SELECT по DAY, DEVICE_TOKEN, MOBILE_ORDER_ID
+    alt строки нет
         Api->>Log: INSERT status=expOrderWait
-        Api->>Domain: apply create/update (status-gated)
-        Domain-->>Api: success or domain error
-        Api->>Log: UPDATE status=expOrderSuccess, fill ORDER_ID
-        Api-->>App: response item ok=true
-    else row exists with status=expOrderWait
-        Api->>Api: sleep(1) and die — prior request still in flight
-        Api-->>App: empty body, app retries later
-    else row exists with status=expOrderSuccess
-        Api->>Api: skip domain work, treat as already synced
-        Api-->>App: response item ok=true (idempotent replay)
+        Api->>Domain: применить create/update (с проверкой статуса)
+        Domain-->>Api: успех или ошибка домена
+        Api->>Log: UPDATE status=expOrderSuccess, заполнить ORDER_ID
+        Api-->>App: элемент ответа ok=true
+    else строка существует со status=expOrderWait
+        Api->>Api: sleep(1) и die — предыдущий запрос ещё в пути
+        Api-->>App: пустое тело, приложение повторит позже
+    else строка существует со status=expOrderSuccess
+        Api->>Api: пропустить работу домена, считать уже синхронизированной
+        Api-->>App: элемент ответа ok=true (идемпотентный повтор)
     end
 
-    Note over Api,Domain: For Client and Visit, the DOMAIN step<br/>also checks server timestamps and applies<br/>last-write-wins or server-wins per field.
-    Api->>Audit: write visit / photo / status change
+    Note over Api,Domain: Для Client и Visit, шаг DOMAIN<br/>также проверяет временные метки сервера и применяет<br/>last-write-wins или server-wins по полю.
+    Api->>Audit: записать визит / фото / изменение статуса
 ```
 
-## The idempotency key
+## Ключ идемпотентности
 
-The compound key `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)` is the only thing
-standing between "agent retried" and "agent created two orders". The fields
-come from these sources:
+Составной ключ `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)` — это единственное, что
+стоит между "агент повторил" и "агент создал две заявки". Поля
+поступают из следующих источников:
 
-- `DAY` — server-side `date("Y-m-d")` at the moment the controller runs.
-  Rolling over midnight resets the key space. A retry that crosses midnight
-  is therefore treated as a new write — by design, because the mobile app is
-  not expected to retry indefinitely across day boundaries without operator
-  involvement.
-- `DEVICE_TOKEN` — issued at login, persisted in the mobile keystore. It
-  changes when the user logs out and back in, when the app is reinstalled,
-  or when the user signs in on a different handset. All three of those
-  scenarios are valid "fresh start" signals, which is why the token rotation
-  is allowed to defeat dedup.
-- `MOBILE_ORDER_ID` — a UUID-ish string generated on the device when the
-  order, client, or visit is first created locally. The same value is sent
-  on every retry of the same item, even across app restarts.
+- `DAY` — серверный `date("Y-m-d")` в момент работы контроллера.
+  Переход через полночь сбрасывает пространство ключей. Повтор, который пересекает полночь,
+  поэтому обрабатывается как новая запись — по дизайну, потому что мобильное приложение
+  не должно повторять бесконечно через границы дней без вмешательства оператора.
+- `DEVICE_TOKEN` — выдаётся при логине, сохраняется в мобильном keystore. Он
+  меняется, когда пользователь выходит и снова входит, когда приложение переустанавливается
+  или когда пользователь входит на другом телефоне. Все три из этих
+  сценариев — валидные сигналы "свежего старта", поэтому ротации
+  токена разрешено побеждать дедуп.
+- `MOBILE_ORDER_ID` — UUID-подобная строка, сгенерированная на устройстве, когда
+  заявка, клиент или визит впервые создаётся локально. Одно и то же значение отправляется
+  на каждом повторе того же элемента, даже через перезапуски приложения.
 
-The `STATUS` column then narrates the lifecycle of one item:
-`expOrderWait` while domain work is in progress, `expOrderSuccess` once the
-domain write commits. The Order controller uses `success` instead of
-`expOrderSuccess`, and the Client controller uses the literal `client`
-string in `STATUS`; the controllers do not share a constant.
+Столбец `STATUS` затем повествует жизненный цикл одного элемента:
+`expOrderWait` пока идёт работа домена, `expOrderSuccess` когда запись
+домена закоммичена. Контроллер заявок использует `success` вместо
+`expOrderSuccess`, а контроллер клиентов использует литеральную строку `client`
+в `STATUS`; контроллеры не делят константу.
 
-## Phase-by-phase narrative
+## Повествование по фазам
 
-1. **Queue flush.** The mobile app keeps an outbox of POST bodies per endpoint
+1. **Сброс очереди.** Мобильное приложение хранит outbox POST-тел по конечной точке
    (`expeditor/save`, `order/save`, `client/save`, `auditor/visit`,
-   `photo/upload`). When the radio comes back, each outbox is replayed in
-   batches. Every item carries the same `deviceToken` (issued at login) and a
-   client-generated `mobileOrderId` (or `client_id`, `visit_id`) that is stable
-   across retries.
+   `photo/upload`). Когда радио возвращается, каждый outbox воспроизводится
+   батчами. Каждый элемент несёт тот же `deviceToken` (выданный при логине) и
+   сгенерированный клиентом `mobileOrderId` (или `client_id`, `visit_id`), стабильный
+   через повторы.
 
-2. **Stale-row sweep.** Each controller opens by deleting rows from
-   `sync_log` that match `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)`, are older than
-   20 seconds, and are not in the final `expOrderSuccess` / `success` state.
-   This protects against orphan rows left behind by a network drop mid-write
-   that would otherwise wedge future retries.
+2. **Свип устаревших строк.** Каждый контроллер открывается удалением строк из
+   `sync_log`, которые совпадают с `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)`, старше
+   20 секунд, и не находятся в финальном состоянии `expOrderSuccess` / `success`.
+   Это защищает от строк-сирот, оставленных обрывом сети посреди записи,
+   которые иначе застряли бы будущие повторы.
 
-3. **Dedup lookup.** The controller selects from `sync_log` keyed by the same
-   three columns. The result drives the branch:
-   - **No row** — first time the server is hearing about this item. Insert a
-     `expOrderWait` (or `success` for client/visit) row and proceed.
-   - **`expOrderWait` younger than 120 seconds** — a previous request is still
-     mid-flight. The handler `sleep(1)` and `die()` so the app retries shortly.
-   - **`expOrderWait` older than 120 seconds** — the prior request died.
-     Delete the wait row and treat as new.
-   - **`expOrderSuccess` / `success`** — already applied. Skip domain work and
-     return the success envelope. The mobile app sees `status: 1, ok: true`
-     and clears the outbox entry.
+3. **Поиск дедупа.** Контроллер выбирает из `sync_log` по тем же
+   трём столбцам. Результат определяет ветку:
+   - **Нет строки** — сервер впервые слышит об этом элементе. Вставить
+     строку `expOrderWait` (или `success` для клиента/визита) и продолжить.
+   - **`expOrderWait` моложе 120 секунд** — предыдущий запрос ещё
+     в полёте. Обработчик делает `sleep(1)` и `die()`, чтобы приложение повторило вскоре.
+   - **`expOrderWait` старше 120 секунд** — предыдущий запрос умер.
+     Удалить wait-строку и обработать как новый.
+   - **`expOrderSuccess` / `success`** — уже применено. Пропустить работу домена и
+     вернуть конверт успеха. Мобильное приложение видит `status: 1, ok: true`
+     и очищает запись outbox.
 
-4. **Domain write under guard.** When the controller crosses into the domain
-   step, it re-checks server-side invariants before mutating:
-   - For an order delivery, the server requires `Order.STATUS == 2` (waiting
-     delivery). If a different expeditor or status is in place, the response
-     is `status: 3` with a localized error message and the wait row is
-     **kept** (so the app stops retrying and surfaces the error to the user).
-   - For a client edit, the controller compares `Client.UPDATED_AT` to the
-     `client.updatedAt` field from the mobile payload. Field-by-field merge:
-     phone, address, GPS, and contact name are server-wins if the server
-     timestamp is newer; everything else is last-write-wins.
-   - For stock-affecting writes (delivery, defect, replace), `StoreDetail`
-     re-reads current quantities under a transaction. A short stock condition
-     yields `status: 3` and a "stock changed" error rather than committing a
-     negative balance.
+4. **Запись домена под защитой.** Когда контроллер переходит в шаг
+   домена, он перепроверяет серверные инварианты перед мутацией:
+   - Для доставки заявки сервер требует `Order.STATUS == 2` (ждёт
+     доставки). Если на месте другой экспедитор или статус, ответ — 
+     `status: 3` с локализованным сообщением об ошибке, а wait-строка
+     **сохраняется** (чтобы приложение перестало повторять и показало ошибку пользователю).
+   - Для правки клиента контроллер сравнивает `Client.UPDATED_AT` с
+     полем `client.updatedAt` из мобильного payload'а. Поле-за-полем merge:
+     телефон, адрес, GPS и имя контакта — server-wins, если временная метка сервера
+     новее; всё остальное — last-write-wins.
+   - Для записей, влияющих на остатки (доставка, брак, замена), `StoreDetail`
+     перечитывает текущие количества в транзакции. Условие нехватки остатков
+     даёт `status: 3` и ошибку "остатки изменились" вместо коммита
+     отрицательного баланса.
 
-5. **Mobile-generated ID collision.** If the same `mobileOrderId` appears
-   twice in the same `(deviceToken, day)` bucket, the `sync_log` row from the
-   first call short-circuits the second. The order is never duplicated. If a
-   different device replays the same client-generated ID — possible when a
-   handset is restored from a backup — `sync_log` will not match (different
-   `DEVICE_TOKEN`), and the second write creates a second order. Operator
-   recovery for that case is described in **Failure modes** below.
+5. **Коллизия сгенерированного мобильным ID.** Если один и тот же `mobileOrderId` появляется
+   дважды в одном бакете `(deviceToken, day)`, строка `sync_log` от
+   первого вызова закорачивает второй. Заявка никогда не дублируется. Если
+   другое устройство повторяет тот же ID, сгенерированный клиентом — возможно, когда
+   телефон восстанавливается из бэкапа — `sync_log` не совпадёт (другой
+   `DEVICE_TOKEN`), и вторая запись создаст вторую заявку. Восстановление
+   оператора для этого случая описано в **Режимах сбоя** ниже.
 
-6. **Two agents edit the same client.** The mobile flow that goes through
-   `ClientController` writes `sync_log` with `STATUS=client` rather than the
-   order statuses. The same `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)` triple
-   prevents double-apply within a single device. Conflicts across devices are
-   resolved at field granularity using the server's `UPDATED_AT` column: an
-   office edit that landed five minutes ago is preserved for fields that the
-   office user actually touched, and the mobile payload only overwrites the
-   fields it asserts.
+6. **Два агента редактируют одного клиента.** Мобильный поток, идущий через
+   `ClientController`, пишет `sync_log` со `STATUS=client` вместо статусов
+   заявки. Тот же триплет `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)`
+   предотвращает двойное применение в пределах одного устройства. Конфликты между устройствами
+   разрешаются на гранулярности поля с использованием столбца сервера `UPDATED_AT`: 
+   офисная правка, которая прошла пять минут назад, сохраняется для полей, к которым
+   офисный пользователь действительно прикасался, а мобильный payload перезаписывает
+   только поля, которые он утверждает.
 
-7. **Photo upload retries.** Photo bodies go through `PhotoController` and are
-   stored by content hash before they are linked to the visit. Re-sending the
-   same photo bytes is therefore a no-op at the filesystem layer; the link
-   row is upserted by `(VISIT_ID, PHOTO_HASH)`. A photo that arrives after the
-   visit has been closed is rejected with a deterministic error so the app
-   stops re-sending.
+7. **Повторы загрузки фото.** Тела фото идут через `PhotoController` и
+   хранятся по хэшу содержимого до того, как они привязываются к визиту. Повторная отправка
+   тех же байтов фото поэтому — no-op на уровне файловой системы; строка
+   связи апсёртится по `(VISIT_ID, PHOTO_HASH)`. Фото, которое приходит после
+   того, как визит был закрыт, отклоняется детерминированной ошибкой, чтобы приложение
+   перестало повторно отправлять.
 
-8. **Audit trail.** Every successful write also writes a normal audit-log row
-   (created-by, updated-by, before/after) via the standard sd-main listeners.
-   The `sync_log` row is the idempotency receipt and is **not** the audit
-   record — do not delete it to "redo" a write, because that will let the
-   next mobile retry double-apply.
+8. **Аудит-след.** Каждая успешная запись также пишет нормальную строку аудит-лога
+   (created-by, updated-by, before/after) через стандартные слушатели sd-main.
+   Строка `sync_log` — это квитанция идемпотентности, а **не** запись
+   аудита — не удаляйте её, чтобы "переделать" запись, потому что это позволит
+   следующему мобильному повтору применить дважды.
 
-## State changes
+## Изменения состояния
 
-| Trigger | `sync_log.STATUS` | Server side | Mobile sees |
+| Триггер | `sync_log.STATUS` | Сторона сервера | Мобильное видит |
 | --- | --- | --- | --- |
-| First POST, no prior row | `expOrderWait` | row inserted, domain write in progress | nothing yet |
-| Same POST retried within 120s | unchanged | early `die()`, no domain work | empty body, will retry |
-| Domain write succeeds | `expOrderSuccess` | order row updated, audit row written | `ok: true, status: 1` |
-| Domain write fails (status changed, no stock, expeditor swapped) | `expOrderWait` kept | no mutation | `status: 3, errors: [...]` |
-| Same POST retried after success | `expOrderSuccess` | early return, no domain work | `ok: true, status: 1` |
-| Client POST first time | `client` | client row inserted or merged | `ok: true` |
-| Client POST replayed | `client` | early return, no merge | `ok: true` |
-| Visit POST first time | `visit` (or controller-specific) | visit + photos linked | `ok: true` |
-| Photo POST first time | n/a, dedup by file hash | photo stored, linked to visit | `ok: true` |
-| Photo POST replayed | n/a | early return | `ok: true` |
+| Первый POST, нет предыдущей строки | `expOrderWait` | строка вставлена, работа домена в процессе | пока ничего |
+| Тот же POST повторён в 120с | без изменений | ранний `die()`, нет работы домена | пустое тело, повторит |
+| Запись домена успешна | `expOrderSuccess` | строка заявки обновлена, строка аудита записана | `ok: true, status: 1` |
+| Запись домена не удалась (статус изменился, нет остатков, экспедитор сменён) | `expOrderWait` сохранена | нет мутации | `status: 3, errors: [...]` |
+| Тот же POST повторён после успеха | `expOrderSuccess` | ранний возврат, нет работы домена | `ok: true, status: 1` |
+| Client POST впервые | `client` | строка клиента вставлена или смержена | `ok: true` |
+| Client POST повторён | `client` | ранний возврат, нет merge | `ok: true` |
+| Visit POST впервые | `visit` (или контроллер-специфичный) | визит + фото привязаны | `ok: true` |
+| Photo POST впервые | н/п, дедуп по хэшу файла | фото сохранено, привязано к визиту | `ok: true` |
+| Photo POST повторён | н/п | ранний возврат | `ok: true` |
 
-## Failure modes and recovery
+## Режимы сбоя и восстановление
 
-**Mobile order created twice under different device tokens.** Happens when a
-handset is reflashed or restored from backup and the local outbox replays
-against a freshly issued `DEVICE_TOKEN`. Both calls succeed and the dealer
-ends up with two orders. Recovery: operator opens the orders list, identifies
-the duplicate by `CREATED_AT` and `MOBILE_ORDER_ID`, and cancels the second
-via the usual order-cancel path. The `sync_log` row for the cancelled order
-is left in place so any further retry from the misconfigured device cannot
-revive it.
+**Мобильная заявка создана дважды под разными токенами устройств.** Случается, когда
+телефон прошивается заново или восстанавливается из бэкапа, и локальный outbox воспроизводится
+против свежевыданного `DEVICE_TOKEN`. Оба вызова успешны, и дилер
+получает две заявки. Восстановление: оператор открывает список заявок, идентифицирует
+дубликат по `CREATED_AT` и `MOBILE_ORDER_ID`, и отменяет вторую
+через обычный путь отмены заявки. Строка `sync_log` для отменённой заявки
+остаётся на месте, чтобы любой дальнейший повтор с неправильно настроенного устройства не мог
+её оживить.
 
-**Sync wedged on a permanent domain error.** When the domain step refuses
-the write (e.g. `Статус заказа изменен`), the `expOrderWait` row stays in
-place and the mobile app keeps retrying because it never sees `ok: true`.
-Recovery: support deletes the offending `sync_log` row by ID, the mobile app
-retries, and the new attempt sees the current server state. If the business
-still wants the mobile-side change to land, the operator first restores the
-prerequisite server state (e.g. revert the order back to `STATUS=2`) before
-deleting the wait row.
+**Синхронизация застряла на постоянной ошибке домена.** Когда шаг домена отказывает
+в записи (например, `Статус заказа изменен`), строка `expOrderWait` остаётся
+на месте, и мобильное приложение продолжает повторять, потому что никогда не видит `ok: true`.
+Восстановление: саппорт удаляет проблемную строку `sync_log` по ID, мобильное приложение
+повторяет, и новая попытка видит текущее состояние сервера. Если бизнес
+всё ещё хочет, чтобы изменение на мобильной стороне приземлилось, оператор сначала восстанавливает
+предусловное состояние сервера (например, возвращает заявку к `STATUS=2`) перед
+удалением wait-строки.
 
-**Two agents edited the same client.** The merge is field-level, so usually
-both sets of edits are kept. When two agents edit the same field, the later
-write wins. Recovery: the audit log shows both edits and the operator can
-manually apply the desired value through the office UI.
+**Два агента редактировали одного клиента.** Merge на уровне поля, так что обычно
+оба набора правок сохраняются. Когда два агента редактируют одно и то же поле, более поздняя
+запись побеждает. Восстановление: аудит-лог показывает обе правки, и оператор может
+вручную применить желаемое значение через офисный UI.
 
-**Two agents shipped from the same lot.** The second `ExpeditorController`
-write reads `StoreDetail` under a transaction and refuses to drive the
-balance negative. The first agent's delivery completes; the second's order
-returns `status: 3` and the agent re-collects from another lot. Recovery:
-operator either reallocates stock to the failed order or returns the order
-to "waiting" so it can be re-routed.
+**Два агента отгрузили с одной партии.** Вторая запись `ExpeditorController`
+читает `StoreDetail` в транзакции и отказывается уйти в
+отрицательный баланс. Доставка первого агента завершается; заявка второго
+возвращает `status: 3`, и агент перенабирает с другой партии. Восстановление:
+оператор либо перераспределяет остатки на неудачную заявку, либо возвращает заявку
+в "ждёт", чтобы её можно было перенаправить.
 
-**Photo never lands.** Repeated photo POSTs that 5xx for hours are usually a
-filesystem permissions or disk-full issue on the SD app, not a sync conflict.
-Recovery: check `protected/runtime/application.log*` on the dealer instance,
-fix the disk, and the next retry from the device clears the queue.
+**Фото никогда не приземляется.** Повторные POST'ы фото, которые 5xx часами — обычно
+проблема прав файловой системы или переполнения диска на SD-приложении, не конфликт синхронизации.
+Восстановление: проверьте `protected/runtime/application.log*` на инстансе дилера,
+исправьте диск, и следующий повтор с устройства очистит очередь.
 
-**`sync_log` table is huge.** Each successful write leaves a row. The table
-should be partitioned or pruned by `DAY` on a schedule — typically a nightly
-job keeps the last 30 days. Pruning rows older than the device's longest
-expected offline window (usually 7 days) is safe because the device's own
-outbox does not retain items longer than that.
+**Таблица `sync_log` огромна.** Каждая успешная запись оставляет строку. Таблица
+должна быть партиционирована или подрезана по `DAY` по расписанию — обычно ночной
+job хранит последние 30 дней. Подрезка строк старше самого длинного ожидаемого офлайн-окна
+устройства (обычно 7 дней) безопасна, потому что собственный outbox устройства
+не хранит элементы дольше этого.
 
-**Force-resync from the operator UI.** The operator-facing "resend" action
-on a mobile session deletes today's `sync_log` rows for one device and
-flips a flag in the mobile app to re-flush the outbox. Use sparingly — it
-is intended for cases where the device crashed mid-flush and the operator
-knows the server state is clean.
+**Принудительный resync из UI оператора.** Действие "переотправить", доступное оператору
+на мобильной сессии, удаляет сегодняшние строки `sync_log` для одного устройства и
+переключает флаг в мобильном приложении, чтобы повторно сбросить outbox. Используйте экономно — это
+предназначено для случаев, когда устройство падает посреди сброса, и оператор
+знает, что состояние сервера чисто.
 
-**Manual merge.** When automatic field-level merge produces the wrong result
-on a client record (e.g. office edited the address, mobile edited the phone,
-but the office user did not realize the agent had also corrected the
-address), the resolution is a manual edit through the office client form.
-The audit log preserves the history; the merge logic does not retroactively
-adjust.
+**Ручной merge.** Когда автоматический merge на уровне поля даёт неправильный результат
+на записи клиента (например, офис отредактировал адрес, мобильный отредактировал телефон,
+но офисный пользователь не осознал, что агент также скорректировал
+адрес), разрешение — ручная правка через офисную форму клиента.
+Аудит-лог сохраняет историю; логика merge не корректирует ретроспективно.
 
-**Cross-day retry.** A mobile device that holds an item in its outbox past
-midnight will not match the previous day's `sync_log` row and will create a
-duplicate. This is rare but real for SIM-roaming agents who lose connectivity
-overnight in the field. Recovery is the same as the device-token rotation
-case: cancel the duplicate manually. If your dealer routinely has agents
-offline overnight, consider extending `sync_log` retention so the operator
-can confirm whether a second write was the intended retry or a fresh order.
+**Кросс-дневный повтор.** Мобильное устройство, которое держит элемент в своём outbox через
+полночь, не совпадёт с предыдущей дневной строкой `sync_log` и создаст
+дубликат. Это редко, но реально для SIM-роумящих агентов, которые теряют связь
+ночью в поле. Восстановление такое же, как в случае ротации токена устройства:
+отмените дубликат вручную. Если у вашего дилера регулярно есть агенты
+офлайн ночью, рассмотрите расширение хранения `sync_log`, чтобы оператор
+мог подтвердить, была ли вторая запись намеренным повтором или свежей заявкой.
 
-## Operator playbook
+## Плейбук оператора
 
-The support engineer's day-to-day for sync incidents is small but
-predictable. The four most common runbooks:
+День-в-день саппорт-инженера для инцидентов синхронизации мал, но
+предсказуем. Четыре наиболее распространённых runbook'а:
 
-1. **"My order didn't reach the office".** Find the device by agent ID,
-   open today's `sync_log` rows. If the row is in `expOrderWait` and the
-   timestamp is more than two minutes old, the domain write failed
-   silently — check the application log for the matching `MOBILE_ORDER_ID`.
-   Either the order status moved (e.g. cancelled in the office) or stock
-   ran out. Restore the prerequisite and delete the wait row so the next
-   mobile retry can land.
+1. **"Моя заявка не дошла в офис".** Найдите устройство по ID агента,
+   откройте сегодняшние строки `sync_log`. Если строка в `expOrderWait` и
+   временная метка более двух минут назад, запись домена тихо провалилась —
+   проверьте лог приложения для соответствующего `MOBILE_ORDER_ID`. Либо
+   статус заявки сдвинулся (например, отменена в офисе), либо остатки
+   закончились. Восстановите предусловие и удалите wait-строку, чтобы следующий
+   мобильный повтор смог приземлиться.
 
-2. **"The same order shows up twice".** Confirm both rows belong to the
-   same dealer, then compare `MOBILE_ORDER_ID` and `DEVICE_TOKEN`. If the
-   tokens differ, the device was reflashed — keep the older order and
-   cancel the newer. If the tokens are equal but the days differ, an
-   overnight retry duplicated the write — same recovery.
+2. **"Одна и та же заявка появляется дважды".** Подтвердите, что обе строки принадлежат
+   тому же дилеру, затем сравните `MOBILE_ORDER_ID` и `DEVICE_TOKEN`. Если
+   токены отличаются, устройство было прошито заново — оставьте более старую заявку и
+   отмените более новую. Если токены равны, но дни различаются,
+   ночной повтор продублировал запись — то же восстановление.
 
-3. **"Agent says the app keeps spinning on one order".** The app shows a
-   spinner whenever the response body is empty. Empty body means the
-   controller hit the `sleep(1)/die()` branch because the prior `expOrderWait`
-   row is younger than 120 seconds. Wait two minutes and the next retry will
-   either land or surface the actual error.
+3. **"Агент говорит, что приложение крутится на одной заявке".** Приложение показывает
+   спиннер всякий раз, когда тело ответа пусто. Пустое тело означает, что
+   контроллер попал в ветку `sleep(1)/die()`, потому что предыдущая строка `expOrderWait`
+   моложе 120 секунд. Подождите две минуты, и следующий повтор либо
+   приземлится, либо покажет фактическую ошибку.
 
-4. **"I edited a client and my edits vanished".** Open the audit log for
-   the client and trace the timeline. Field-level merge means a later
-   mobile write only overwrote the fields it asserts. The "missing" fields
-   are usually still present, just on an earlier revision; reapply them
-   manually.
+4. **"Я отредактировал клиента, и мои правки исчезли".** Откройте аудит-лог для
+   клиента и проследите хронологию. Merge на уровне поля означает, что более поздняя
+   мобильная запись перезаписала только те поля, которые она утверждает. "Пропавшие" поля
+   обычно всё ещё присутствуют, просто в более ранней версии; примените их
+   вручную снова.
 
-## Glossary
+## Глоссарий
 
-- **Idempotency key** — the compound `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)`
-  identifier that lets the server recognize a replayed request.
-- **`expOrderWait` / `expOrderSuccess`** — `sync_log.STATUS` values used by
-  the Expeditor controller for the in-progress and committed states.
-- **`success` / `client`** — the equivalent status values used by the Order
-  and Client controllers respectively.
-- **Last-write-wins (LWW)** — conflict policy where the most recent write
-  overwrites prior values, judged by server-side timestamp.
-- **Server-wins** — conflict policy where the server's existing value is
-  preserved when both sides have changed.
-- **Field-level merge** — applies LWW per field rather than per row, so two
-  agents who edited disjoint fields both keep their edits.
-- **Force-resync** — operator action that clears today's `sync_log` rows
-  for one device and asks the mobile app to re-flush its outbox.
+- **Ключ идемпотентности** — составной `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)`
+  идентификатор, который позволяет серверу распознать повторённый запрос.
+- **`expOrderWait` / `expOrderSuccess`** — значения `sync_log.STATUS`, используемые
+  контроллером Expeditor для состояний "в процессе" и "закоммичено".
+- **`success` / `client`** — эквивалентные значения статуса, используемые контроллерами
+  Order и Client соответственно.
+- **Last-write-wins (LWW)** — политика конфликта, где самая последняя запись
+  перезаписывает предыдущие значения, оцениваемая по серверной временной метке.
+- **Server-wins** — политика конфликта, где существующее значение сервера
+  сохраняется, когда обе стороны изменились.
+- **Merge на уровне поля** — применяет LWW по полю, а не по строке, так что два
+  агента, которые редактировали непересекающиеся поля, оба сохраняют свои правки.
+- **Принудительный resync** — действие оператора, которое очищает сегодняшние строки `sync_log`
+  для одного устройства и просит мобильное приложение повторно сбросить свой outbox.
 
-## See also
+## См. также
 
-- [Sync module](/docs/modules/sync) — server-side sync helpers and the
-  `sync_log` table reference.
-- [api/v3-mobile Auditor endpoints](/docs/api/api-v3-mobile/auditor) — the
-  auditor-facing entry points used by the audit team.
-- [api/v3-mobile Expeditor endpoints](/docs/api/api-v3-mobile/expeditor) —
-  the expeditor entry points referenced in this flow.
-- [Visit lifecycle](/docs/concepts/visit-lifecycle) — how a visit moves from
-  "started on phone" to "closed on server".
-- [Trip lifecycle](/docs/concepts/trip-lifecycle) — how visits roll up into
-  a daily trip the mobile app can flush.
-- [Period close](/docs/concepts/period-close) — why some "stale" mobile
-  writes get rejected even when `sync_log` allows them.
+- [Модуль Sync](/docs/modules/sync) — серверные вспомогательные функции синхронизации и
+  справочник таблицы `sync_log`.
+- [Конечные точки api/v3-mobile Auditor](/docs/api/api-v3-mobile/auditor) — 
+  точки входа аудитора, используемые командой аудита.
+- [Конечные точки api/v3-mobile Expeditor](/docs/api/api-v3-mobile/expeditor) — 
+  точки входа экспедитора, упомянутые в этом потоке.
+- [Жизненный цикл визита](/docs/concepts/visit-lifecycle) — как визит переходит из
+  "начат на телефоне" в "закрыт на сервере".
+- [Жизненный цикл рейса](/docs/concepts/trip-lifecycle) — как визиты сворачиваются в
+  дневной рейс, который мобильное приложение может сбросить.
+- [Закрытие периода](/docs/concepts/period-close) — почему некоторые "устаревшие" мобильные
+  записи отклоняются, даже когда `sync_log` их разрешает.

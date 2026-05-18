@@ -1,67 +1,62 @@
 ---
 sidebar_position: 13
-title: "setting · reference data & system log"
-audience: Backend engineers, QA, HQ admins, sales-admin
-summary: 7 controllers, 19 actions. App-wide reference data — cities, countries, currencies, classifications, users + roles + tokens, plus the system-action log viewer. The small but load-bearing module everyone reads from.
+title: "setting · справочные данные и системный лог"
+audience: Backend-инженеры, QA, HQ-админы, sales-admin
+summary: 7 контроллеров, 19 действий. Справочные данные на уровне приложения — города, страны, валюты, классификации, пользователи + роли + токены, плюс viewer системного лога действий. Маленький, но load-bearing модуль, из которого читают все.
 topics: [sd-billing, setting, reference-data, currency, country, city, classification, user, system-log]
 ---
 
-# `setting` module
+# Модуль `setting`
 
-`sd-billing/protected/modules/setting/` is the **reference-data
-module**. Almost every page in sd-billing reads from it — country,
-city, currency, user roles. It also hosts the system-action log
-viewer and the user / role / API-token admin.
+`sd-billing/protected/modules/setting/` — это **модуль справочных
+данных**. Почти каждая страница в sd-billing читает из него — страна,
+город, валюта, роли пользователей. Он также размещает viewer системного
+лога действий и админку пользователей/ролей/API-токенов.
 
-Lightweight (7 controllers, 19 actions) but load-bearing — break a
-seed table here and most of the operation and report modules surface
-broken dropdowns.
+Лёгкий (7 контроллеров, 19 действий), но load-bearing — сломайте seed-таблицу здесь, и большинство модулей operation и report покажут сломанные dropdowns.
 
-## Controllers catalog
+## Каталог контроллеров
 
-| Controller | Purpose | Actions | Persistence |
+| Контроллер | Назначение | Действия | Хранилище |
 |---|---|---:|---|
-| `CityController` | City catalog CRUD scoped to a country. | 4 | `d0_city` |
-| `CountryController` | Country catalog CRUD. | 4 | `d0_country` |
-| `CurrencyController` | Currency catalog CRUD + FX-rate reload from CBU/CBR/NBKR. | 4 | `d0_currency` |
-| `ClassificationController` | Generic "classification" lookup (dealer segmentation tags). | 4 | `d0_classification` |
-| `UserController` | HQ user, role, and API-token admin. Delegates to action classes. | 5 sub-actions | `d0_user`, `d0_user_role`, `d0_api_token` |
-| `SystemLogController` | Read-only system-action log viewer. | 1 | `d0_system_log` |
-| `ViewController` | Landing-page renderer for `UserController`. | 1 | none |
+| `CityController` | CRUD каталога городов, scoped к стране. | 4 | `d0_city` |
+| `CountryController` | CRUD каталога стран. | 4 | `d0_country` |
+| `CurrencyController` | CRUD каталога валют + перезагрузка FX-курса из CBU/CBR/NBKR. | 4 | `d0_currency` |
+| `ClassificationController` | Универсальная lookup "классификация" (теги сегментации дилеров). | 4 | `d0_classification` |
+| `UserController` | HQ-пользователь, роль и админка API-токенов. Делегирует классам действий. | 5 суб-действий | `d0_user`, `d0_user_role`, `d0_api_token` |
+| `SystemLogController` | Read-only viewer системного лога действий. | 1 | `d0_system_log` |
+| `ViewController` | Рендерер лендинга для `UserController`. | 1 | нет |
 
-Total: 19 entries counting `actionFoo` methods and `actions()`-mapped action classes. Source: `protected/modules/setting/controllers/*Controller.php` and `protected/modules/setting/actions/user/*`.
+Всего: 19 записей, считая методы `actionFoo` и классы действий, отображённые через `actions()`. Источник: `protected/modules/setting/controllers/*Controller.php` и `protected/modules/setting/actions/user/*`.
 
-## Common mechanics
+## Общие механики
 
-Every reference-data controller is a 4-action CRUD: `Index`,
-`GetData`, `CreateOrUpdate`, `Delete`. The CRUD shape is identical
-enough that this section is the spec for all four (City, Country,
-Currency, Classification).
+Каждый контроллер справочных данных — это 4-действие CRUD: `Index`, `GetData`, `CreateOrUpdate`, `Delete`. Форма CRUD достаточно идентична, чтобы эта секция была спецификацией для всех четырёх (City, Country, Currency, Classification).
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as HQ user
-  participant C as reference-data controller
+  participant U as HQ-пользователь
+  participant C as контроллер справочных данных
   participant DB as d0_ (HQ DB)
 
   U->>C: GET /setting/<ctrl>/index
-  C->>DB: SELECT for dropdowns
-  C-->>U: Vue list + form modal
+  C->>DB: SELECT для dropdowns
+  C-->>U: Vue-список + форма-модаль
   U->>C: POST /setting/<ctrl>/getData
-  C->>DB: paginated SELECT
-  C-->>U: JSON rows
+  C->>DB: постраничный SELECT
+  C-->>U: JSON-строки
   U->>C: POST /setting/<ctrl>/createOrUpdate
-  C->>DB: INSERT or UPDATE
+  C->>DB: INSERT или UPDATE
   C-->>U: {success, message}
   U->>C: POST /setting/<ctrl>/delete
-  C->>DB: DELETE (with referential check)
+  C->>DB: DELETE (с проверкой ссылок)
   C-->>U: {success}
 ```
 
-Access keys all live under `operation.setting.*`:
+Ключи доступа все живут под `operation.setting.*`:
 
-| Controller | Access key |
+| Контроллер | Ключ доступа |
 |---|---|
 | `CityController` | `operation.setting.city` |
 | `CountryController` | `operation.setting.country` |
@@ -71,161 +66,118 @@ Access keys all live under `operation.setting.*`:
 | `SystemLogController` | `operation.setting.systemlog` |
 | `ViewController::actionUser` | `operation.setting.user` |
 
-## Controllers in detail
+## Контроллеры в деталях
 
-### `CountryController` (4 actions)
+### `CountryController` (4 действия)
 
-The base of the address hierarchy. Country rows are referenced by
-City, by every Diler, by Tariff and by HQ-user `COUNTRY_IDS`
-(country-level RBAC scope). Deleting a country with dependents is
-refused.
+База иерархии адресов. На строки страны ссылается City, каждый Diler, Tariff и HQ-пользовательский `COUNTRY_IDS` (scope RBAC уровня страны). Удаление страны с зависимыми отклоняется.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render the country list page. |
-| `actionGetData` | Paginated country rows. |
+| `actionIndex` | Рендерит страницу списка стран. |
+| `actionGetData` | Постраничные строки стран. |
 | `actionCreateOrUpdate` | Upsert `(name, short_code, currency_id, default_city_id?)`. |
-| `actionDelete` | Delete a country. Refuses if any `City`, `Diler` or `Tariff` row references it. |
+| `actionDelete` | Удалить страну. Отклоняется, если на неё ссылается строка `City`, `Diler` или `Tariff`. |
 
-### `CityController` (4 actions)
+### `CityController` (4 действия)
 
-City rows scoped to a `(country, region?)` pair. Used by every dealer
-row, by region-level reports, by the dealer-blacklist filter.
+Строки городов scoped к паре `(country, region?)`. Используется каждой строкой дилера, отчётами уровня региона, фильтром blacklist дилеров.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | List page — filter by country. |
-| `actionGetData` | Paginated city rows joined to country name. |
+| `actionIndex` | Страница списка — фильтр по стране. |
+| `actionGetData` | Постраничные строки городов, соединённые с именем страны. |
 | `actionCreateOrUpdate` | Upsert `(name, country_id, region?, lat?, lng?)`. |
-| `actionDelete` | Delete a city. Refuses if any `Diler` row references it. |
+| `actionDelete` | Удалить город. Отклоняется, если на него ссылается строка `Diler`. |
 
-### `CurrencyController` (4 actions)
+### `CurrencyController` (4 действия)
 
-Currency catalog + FX-rate refresh. `actionReload` is the only
-non-CRUD action in this controller — it scrapes today's rate from
-the central-bank API for the country attached to each currency
-(UZS → CBU, RUB → CBR, KGS → NBKR, KZT → NBK).
+Каталог валют + обновление FX-курса. `actionReload` — единственное не-CRUD действие в этом контроллере — оно скрейпит сегодняшний курс из API центрального банка для страны, прикреплённой к каждой валюте (UZS → CBU, RUB → CBR, KGS → NBKR, KZT → NBK).
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Currency list page. |
-| `actionGetData` | Paginated currency rows with today's FX rate. |
+| `actionIndex` | Страница списка валют. |
+| `actionGetData` | Постраничные строки валют с сегодняшним FX-курсом. |
 | `actionCreateOrUpdate` | Upsert `(name, short, country_id, decimals?)`. |
-| `actionReload` | Fetch today's FX rate from the central-bank API and update `d0_currency.RATE`. Cron-friendly — accepts no auth when invoked from the in-process scheduler. |
+| `actionReload` | Получить сегодняшний FX-курс из API центрального банка и обновить `d0_currency.RATE`. Cron-friendly — не принимает авторизацию при вызове из in-process планировщика. |
 
-See [balance-and-money-math](/docs/sd-billing/balance-and-money-math)
-for how the FX rate is applied to multi-currency dealer payments.
+См. [balance-and-money-math](/docs/sd-billing/balance-and-money-math) о том, как применяется FX-курс к мульти-валютным платежам дилеров.
 
-### `ClassificationController` (4 actions)
+### `ClassificationController` (4 действия)
 
-Generic classification table — a tag dictionary used by sales-admin
-to segment dealers (e.g. "VIP", "At-risk", "Strategic", "Pilot").
-Free-form: a Classification row is just `(id, name, code, type?,
-color?)`. The applied-to-dealer relation is in `d0_diler_classification`.
+Универсальная таблица классификации — словарь тегов, используемый sales-admin для сегментирования дилеров (например, "VIP", "At-risk", "Strategic", "Pilot"). Free-form: строка Classification — это просто `(id, name, code, type?, color?)`. Связь "применено-к-дилеру" в `d0_diler_classification`.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | List page. |
-| `actionGetData` | Paginated classification rows. |
-| `actionCreateOrUpdate` | Upsert a classification tag. |
-| `actionDelete` | Delete a tag. Refuses if any dealer is tagged with it. |
+| `actionIndex` | Страница списка. |
+| `actionGetData` | Постраничные строки классификации. |
+| `actionCreateOrUpdate` | Upsert тега классификации. |
+| `actionDelete` | Удалить тег. Отклоняется, если каким-либо дилером тегирован. |
 
-### `UserController` (5 sub-actions)
+### `UserController` (5 суб-действий)
 
-HQ user, role, and API-token admin. Plain `Controller` that maps to
-five action classes in `actions/user/`. No `actionIndex` — the
-render shell lives in `ViewController::actionUser`.
+HQ-пользователь, роль и админка API-токенов. Простой `Controller`, который мапит на пять классов действий в `actions/user/`. Нет `actionIndex` — оболочка рендера живёт в `ViewController::actionUser`.
 
-| Action key | Class | Purpose |
+| Ключ действия | Класс | Назначение |
 |---|---|---|
-| `get-users` | `GetUsersAction` | Paginated user list with role + active flag. |
-| `create-user` | `CreateUserAction` | Add an HQ user. Hashes password, optionally scopes by `COUNTRY_IDS`. |
-| `update-user` | `UpdateUserAction` | Edit user, role, scopes. |
-| `get-roles` | `GetRolesAction` | Returns the role dictionary (`d0_role`). |
-| `create-token` | `CreateTokenAction` | Issue an API token for the user. Used by the [API module](/docs/sd-billing/modules/api) (license push). |
+| `get-users` | `GetUsersAction` | Постраничный список пользователей с ролью + флагом active. |
+| `create-user` | `CreateUserAction` | Добавить HQ-пользователя. Хеширует пароль, опционально scope по `COUNTRY_IDS`. |
+| `update-user` | `UpdateUserAction` | Редактировать пользователя, роль, scopes. |
+| `get-roles` | `GetRolesAction` | Возвращает словарь ролей (`d0_role`). |
+| `create-token` | `CreateTokenAction` | Выпустить API-токен для пользователя. Используется [модулем API](/docs/sd-billing/modules/api) (пуш лицензий). |
 
-URL shape uses dashes (`/setting/user/create-user`) because the
-action keys in the `actions()` map use dashes.
+URL-форма использует дефисы (`/setting/user/create-user`), потому что ключи действий в карте `actions()` используют дефисы.
 
-### `SystemLogController` (1 action)
+### `SystemLogController` (1 действие)
 
-Read-only system-action log viewer. Logs are written by other
-controllers via `SystemLog::log(...)` at sensitive write points
-(payment delete, blacklist add, package edit on an active
-subscription, etc).
+Read-only viewer системного лога действий. Логи пишутся другими контроллерами через `SystemLog::log(...)` в чувствительных точках записи (удаление платежа, добавление в blacklist, редактирование пакета на активной подписке и т. д.).
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Renders the log table. Filters: `(from_date, to_date, users[])`. Default range = today only. Ordered by `id DESC`. |
+| `actionIndex` | Рендерит таблицу логов. Фильтры: `(from_date, to_date, users[])`. Диапазон по умолчанию = только сегодня. Упорядочено по `id DESC`. |
 
-No write actions — the log is only appended internally. There's no
-delete endpoint; old rows are cleaned by a separate retention cron
-(not in this module).
+Нет write-действий — лог только дописывается внутренне. Нет delete-эндпоинта; старые строки очищаются отдельным кроном retention (не в этом модуле).
 
-### `ViewController` (1 action)
+### `ViewController` (1 действие)
 
-Pure render shell.
+Чистая оболочка рендера.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionUser` | Renders the user-admin Vue shell. Loads no data — the front-end calls `UserController::get-users` on mount. |
+| `actionUser` | Рендерит Vue-оболочку админки пользователей. Не грузит данных — фронт-энд вызывает `UserController::get-users` на mount. |
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-Reads from `setting/*` come from almost every module:
+Чтения из `setting/*` приходят почти из каждого модуля:
 
-| Reader | What it reads |
+| Читатель | Что читает |
 |---|---|
-| `operation/PaymentController`, `operation/PackageController`, `operation/RelationController`, etc. | `Country`, `City`, `Currency` dropdowns. |
-| `operation/ViewController::actionBlacklist` | `Country`, `City`, `Currency`, salesmen (from `User`). |
-| `report/*` | Country/city filter dropdowns; `User` for KA-manager list. |
-| `directory/Diler` | FK to `Country`, `City`, `Currency`. |
-| `api` module | `CreateTokenAction` issues the bearer used by api/v1 license push. |
-| `dashboard` | Country / currency filter selectors. |
+| `operation/PaymentController`, `operation/PackageController`, `operation/RelationController` и т. д. | Dropdowns `Country`, `City`, `Currency`. |
+| `operation/ViewController::actionBlacklist` | `Country`, `City`, `Currency`, продавцы (из `User`). |
+| `report/*` | Dropdowns фильтров стран/городов; `User` для списка KA-менеджеров. |
+| `directory/Diler` | FK к `Country`, `City`, `Currency`. |
+| модуль `api` | `CreateTokenAction` выпускает bearer, используемый api/v1 license push. |
+| `dashboard` | Селекторы фильтров стран/валют. |
 
-Writes from this module are confined to `d0_country`, `d0_city`,
-`d0_currency`, `d0_classification`, `d0_user`, `d0_user_role`,
-`d0_api_token` — no cross-module writes.
+Записи из этого модуля ограничены `d0_country`, `d0_city`, `d0_currency`, `d0_classification`, `d0_user`, `d0_user_role`, `d0_api_token` — никаких кросс-модульных записей.
 
-## Gotchas
+## Подводные камни
 
-- **`CurrencyController::actionReload` is cron-callable.** When
-  invoked from the in-process scheduler it accepts no auth — don't
-  expose it on a public route. It also blocks for the duration of
-  the central-bank HTTP call; throttle the cron, don't batch it.
-- **Delete is refused, not soft.** Country / City / Currency /
-  Classification all hard-delete with a referential check. Trying to
-  delete a country with dealers attached returns `{success: false}`
-  with a message — there is no `IS_DELETED` flag on these tables.
-- **`SystemLogController` has no pagination cap.** A wide date range
-  with no user filter pulls all matching rows into PHP memory. For a
-  busy HQ, scope by user or use a 1-day window — there's no
-  back-end limit.
-- **`UserController::create-token` returns the token plaintext once.**
-  After the response, the token is hashed in `d0_api_token` and can
-  no longer be retrieved. If lost, issue a new one.
-- **`get-roles` is read from `d0_role`, not from a constant.** Adding
-  a new role means inserting a row in `d0_role` + writing access keys
-  for that role in the RBAC matrix. There's no enum to update.
-- **Country `short_code` is the FX-source key.** When `CurrencyReload`
-  picks the central-bank to scrape from, it routes by the country's
-  `short_code` (UZ→CBU, RU→CBR, KG→NBKR, KZ→NBK). A mistyped short
-  code silently picks the wrong bank — or none.
-- **City latitude/longitude are nullable.** Some reports group by
-  city map-pin; rows with NULL coordinates drop out of those reports
-  rather than failing them. Front-end must guard.
-- **`Classification` is a free-form tag dictionary.** There's no
-  hierarchy — sub-classifications must be implemented client-side.
-  Don't add a `parent_id` column without auditing every reader.
-- **`ViewController::actionUser` has no data load.** All admin reads
-  go through `UserController::get-users`. Look for empty pages in the
-  front-end's network panel, not in the View shell.
+- **`CurrencyController::actionReload` cron-callable.** При вызове из in-process планировщика не принимает авторизацию — не экспонируйте на публичном маршруте. Он также блокируется на длительность HTTP-вызова центробанка; троттлите крон, не батчите.
+- **Удаление отклоняется, не soft.** Country / City / Currency / Classification все hard-удаляют с проверкой ссылок. Попытка удалить страну с прикреплёнными дилерами возвращает `{success: false}` с сообщением — флага `IS_DELETED` на этих таблицах нет.
+- **У `SystemLogController` нет cap'a пагинации.** Широкий диапазон дат без фильтра пользователя тянет все совпадающие строки в PHP-память. Для занятого HQ scope'те по пользователю или используйте окно в 1 день — нет back-end лимита.
+- **`UserController::create-token` возвращает токен в открытом виде один раз.** После ответа токен хешируется в `d0_api_token` и больше не извлекается. Если потерян, выпустите новый.
+- **`get-roles` читается из `d0_role`, не из константы.** Добавление новой роли значит вставку строки в `d0_role` + написание ключей доступа для этой роли в матрице RBAC. Нет enum для обновления.
+- **Country `short_code` — ключ источника FX.** Когда `CurrencyReload` выбирает, какой центробанк скрейпить, он маршрутизирует по `short_code` страны (UZ→CBU, RU→CBR, KG→NBKR, KZ→NBK). Опечатанный short code тихо выбирает неправильный банк — или никакой.
+- **Широта/долгота города nullable.** Некоторые отчёты группируют по карте-пину города; строки с NULL координатами выпадают из этих отчётов, а не падают. Фронт-энд должен защищать.
+- **`Classification` — free-form словарь тегов.** Нет иерархии — суб-классификации должны быть реализованы клиент-сайд. Не добавляйте колонку `parent_id` без аудита каждого читателя.
+- **У `ViewController::actionUser` нет загрузки данных.** Все админ-чтения идут через `UserController::get-users`. Ищите пустые страницы в network-панели фронт-энда, не в View-оболочке.
 
-## See also
+## См. также
 
-- [operation module](/docs/sd-billing/modules/operation) — the heaviest reader of country/currency dropdowns
-- [report module](/docs/sd-billing/modules/report) — uses Country/City/User as filter sources
-- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — how currency rates are applied
-- [auth-and-access](/docs/sd-billing/auth-and-access) — how `d0_user`, `d0_role` and `d0_api_token` interact with RBAC
-- [api-reference](/docs/sd-billing/api-reference) — endpoints that authenticate via `d0_api_token`
-- [subscription-flow](/docs/sd-billing/subscription-flow) — relies on Currency for tariff math
+- [модуль operation](/docs/sd-billing/modules/operation) — самый тяжёлый читатель dropdowns страны/валюты
+- [модуль report](/docs/sd-billing/modules/report) — использует Country/City/User как источники фильтров
+- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — как применяются курсы валют
+- [auth-and-access](/docs/sd-billing/auth-and-access) — как `d0_user`, `d0_role` и `d0_api_token` взаимодействуют с RBAC
+- [api-reference](/docs/sd-billing/api-reference) — эндпоинты, аутентифицирующиеся через `d0_api_token`
+- [subscription-flow](/docs/sd-billing/subscription-flow) — полагается на Currency для тарифной математики

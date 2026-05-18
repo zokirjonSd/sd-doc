@@ -1,44 +1,44 @@
 ---
 sidebar_position: 9
-title: sd-billing — RBAC reference
+title: sd-billing — справочник RBAC
 audience: [engineering, qa, ops]
-summary: Complete role catalog, operation strings, cashbox/country scopes, and the matrix of who can do what in sd-billing.
+summary: Полный каталог ролей, operation-строк, scope-правил cashbox/country и матрица, кто что может делать в sd-billing.
 topics: [security, rbac, sd-billing, roles, access-control]
 ---
 
-# sd-billing — RBAC reference
+# sd-billing — справочник RBAC
 
-This page is the authoritative reference for **roles, permissions, and scope rules** in the **sd-billing** codebase. Everything here is sourced directly from the live PHP — no inference, no guessing.
+Эта страница — авторитетный справочник по **ролям, разрешениям и scope-правилам** в codebase **sd-billing**. Всё здесь — прямо из живого PHP — без догадок и предположений.
 
-## How RBAC works in sd-billing
+## Как работает RBAC в sd-billing
 
-sd-billing uses a **three-layer model**:
+sd-billing использует **трёхслойную модель**:
 
-1. **Role constant** — every user has a single `ROLE` column on `tbl_user`, with values matching constants on `User.php` (e.g. `ROLE_ADMIN = 3`).
-2. **Operation grant** — for non-admin roles, a per-user grant lives in `tbl_access_users` keyed by `(user_id, operations)` with a bitmask `access` column (SHOW=4, CREATE=1, UPDATE=2, DELETE=8). Operations are dotted strings such as `operation.dealer.payment`.
-3. **Scope flags** — orthogonal boolean/relational restrictions on top of the role: `ACCESS_CASHBOX` (cashbox-all-or-own), and `tbl_user_country` (country whitelist for managers/sales/key-account).
+1. **Константа роли** — у каждого пользователя есть одна колонка `ROLE` на `tbl_user` со значениями, совпадающими с константами на `User.php` (напр. `ROLE_ADMIN = 3`).
+2. **Operation-грант** — для не-admin ролей per-user грант живёт в `tbl_access_users`, ключеваемой `(user_id, operations)` с bitmask-колонкой `access` (SHOW=4, CREATE=1, UPDATE=2, DELETE=8). Операции — дотированные строки вроде `operation.dealer.payment`.
+3. **Scope-флаги** — ортогональные boolean/relational ограничения поверх роли: `ACCESS_CASHBOX` (cashbox-all-or-own) и `tbl_user_country` (country-whitelist для менеджеров/sales/key-account).
 
-### Source of truth
+### Источник истины
 
-| Layer | File | What's in it |
+| Слой | Файл | Что внутри |
 | --- | --- | --- |
-| Role constants | `protected/models/User.php` | `ROLE_ADMIN = 3` … `ROLE_PARTNER = 10` |
-| Role hierarchy (legacy Yii AuthManager, mostly unused at runtime) | `protected/config/auth.php` | Yii `CAuthItem` tree, present but the runtime checks bypass it |
-| Permission check | `protected/components/Access.php` | `Access::check`, `Access::has`, `Access::like`, `Access::operation` |
-| Per-user grants table | `tbl_access_users` (via `AccessUser` model) | `(user_id, operations, access)` rows |
-| Operation catalogue | `tbl_access_operations` (via `AccessOperation` model) | List of operation strings shown in the UI |
+| Константы ролей | `protected/models/User.php` | `ROLE_ADMIN = 3` … `ROLE_PARTNER = 10` |
+| Иерархия ролей (legacy Yii AuthManager, в основном не используется в runtime) | `protected/config/auth.php` | Дерево Yii `CAuthItem`, присутствует, но runtime-проверки его обходят |
+| Permission-проверка | `protected/components/Access.php` | `Access::check`, `Access::has`, `Access::like`, `Access::operation` |
+| Таблица per-user грантов | `tbl_access_users` (через модель `AccessUser`) | Строки `(user_id, operations, access)` |
+| Каталог операций | `tbl_access_operations` (через модель `AccessOperation`) | Список operation-строк, показываемых в UI |
 | User-side wrapper | `protected/components/WebUser.php` | `isAdmin()`, `isManager()`, `isSale()`, `isPartner()`, `accessAllCashbox()` |
-| Country scope rows | `tbl_user_country` (via `UserCountry` model) | Per-user country allowlist used by `User::getCountryIds()` |
+| Строки country-scope | `tbl_user_country` (через модель `UserCountry`) | Per-user country allowlist, используемый `User::getCountryIds()` |
 
-### How `Access::check` resolves
+### Как разрешается `Access::check`
 
-`Access::check($operation, $type_access)` in `protected/components/Access.php`:
+`Access::check($operation, $type_access)` в `protected/components/Access.php`:
 
-1. If `Yii::app()->user->isGuest` → return `false` (and the wrapper throws 403).
-2. If `Yii::app()->user->isAdmin()` → return `true`. **Admin always wins.**
-3. Otherwise look up `(user_id, operations)` in `tbl_access_users` and AND the stored access bitmask with the requested action.
+1. Если `Yii::app()->user->isGuest` → return `false` (и wrapper бросает 403).
+2. Если `Yii::app()->user->isAdmin()` → return `true`. **Admin всегда выигрывает.**
+3. Иначе ищет `(user_id, operations)` в `tbl_access_users` и AND-ит сохранённый access bitmask с запрошенным action.
 
-So **the role determines whether the per-user grant table is consulted at all**: admins skip it entirely; everyone else needs an explicit row.
+То есть **роль определяет, консультируется ли вообще таблица per-user грантов**: админы полностью её пропускают; всем остальным нужна явная строка.
 
 ```php
 const DELETE = 8;   // 1000
@@ -47,88 +47,88 @@ const UPDATE = 2;   // 0010
 const CREATE = 1;   // 0001
 ```
 
-The bitmask is stored as a single integer per `(user_id, operation)` row, so a value of `7` means SHOW+UPDATE+CREATE.
+Bitmask хранится как одно целое per `(user_id, operation)` строка, так что значение `7` означает SHOW+UPDATE+CREATE.
 
-## Role catalog
+## Каталог ролей
 
-There are **8 production roles** plus two legacy super-admin tiers that appear only in `auth.php` (`1` Super Administrator, `2` Administrator Filial — these are not used by the runtime checks, only by `isSuperAdmin()` which reads `IS_ADMIN` from the user row).
+Есть **8 production-ролей** плюс два legacy super-admin tier’а, которые появляются только в `auth.php` (`1` Super Administrator, `2` Administrator Filial — они не используются runtime-проверками, только `isSuperAdmin()`, который читает `IS_ADMIN` из строки user).
 
 ### ROLE_ADMIN (id 3)
 
 - **Label**: "Администратор"
-- **Source**: `User::ROLE_ADMIN = 3`, `User::isAdmin()`.
-- **Power**: bypasses every `Access::check`. The first thing `Access::has`, `Access::like`, and `Access::operation` all do is `if (Yii::app()->user->isAdmin()) return true;`.
-- **Cashbox scope**: all cashboxes (the `accessAllCashbox()` check is also bypassed because admins see everything via the access-bypass paths).
-- **Country scope**: none — admins see all countries (see `BlacklistListAction::getCountryIds()` and `DealerListAction::getCountries()` which short-circuit on `isAdmin`).
-- **Module access**: every module. UI affordances also unhide for admins (search the views for `Yii::app()->user->isAdmin()` — over 40 hits).
+- **Источник**: `User::ROLE_ADMIN = 3`, `User::isAdmin()`.
+- **Power**: обходит каждый `Access::check`. Первое, что делают `Access::has`, `Access::like` и `Access::operation` — `if (Yii::app()->user->isAdmin()) return true;`.
+- **Cashbox scope**: все кассы (проверка `accessAllCashbox()` также обходится, потому что admin видит всё через access-bypass пути).
+- **Country scope**: нет — админы видят все страны (см. `BlacklistListAction::getCountryIds()` и `DealerListAction::getCountries()`, которые short-circuit на `isAdmin`).
+- **Доступ к модулям**: каждый модуль. UI-affordances также раскрываются для админов (поиск во view’ах по `Yii::app()->user->isAdmin()` — более 40 совпадений).
 
 ### ROLE_MANAGER (id 4)
 
 - **Label**: "Менеджер"
-- **Source**: `User::ROLE_MANAGER = 4`, `User::isManager()`.
-- **Cashbox scope**: only own cashbox unless `ACCESS_CASHBOX = 1` flag is set. See `WebUser::getCashbox()` — if `accessAllCashbox()` returns true, the condition drops the `USER_ID = X` filter.
-- **Country scope**: limited to the country IDs in `tbl_user_country`. Methods that consume this: `User::getCountryIds()`, then `DealerListAction::getCountries()`, `BlacklistListAction::getCountryIds()`, etc.
-- **Module access**: dashboard, dealer, payment, subscription, report (subset), bonus (subset). Everything else needs an explicit grant.
+- **Источник**: `User::ROLE_MANAGER = 4`, `User::isManager()`.
+- **Cashbox scope**: только собственная касса, если не установлен флаг `ACCESS_CASHBOX = 1`. См. `WebUser::getCashbox()` — если `accessAllCashbox()` возвращает true, условие сбрасывает фильтр `USER_ID = X`.
+- **Country scope**: ограничен country-ID в `tbl_user_country`. Методы, которые это потребляют: `User::getCountryIds()`, затем `DealerListAction::getCountries()`, `BlacklistListAction::getCountryIds()` и т. д.
+- **Доступ к модулям**: dashboard, dealer, payment, subscription, report (подмножество), bonus (подмножество). Всё остальное требует явного гранта.
 
 ### ROLE_OPERATOR (id 5)
 
 - **Label**: "Оператор"
-- **Source**: `User::ROLE_OPERATOR = 5`.
-- **Cashbox scope**: own cashbox only (the `ACCESS_CASHBOX` flag flips this same as for manager).
-- **Country scope**: same country-restriction model as manager — controlled by `tbl_user_country` rows.
-- **Module access**: cashbox operations and payment by default. Reports require explicit grants.
+- **Источник**: `User::ROLE_OPERATOR = 5`.
+- **Cashbox scope**: только собственная касса (флаг `ACCESS_CASHBOX` переключает то же, что и для менеджера).
+- **Country scope**: та же модель country-ограничения, что и у менеджера — управляется строками `tbl_user_country`.
+- **Доступ к модулям**: cashbox operations и payment по умолчанию. Отчёты требуют явных грантов.
 
 ### ROLE_API (id 6)
 
 - **Label**: "API"
-- **Source**: `User::ROLE_API = 6`.
-- **Note**: not a human role — these users authenticate via token (`User::generateToken`, `TOKEN` column) and exist to feed external integrations. They live outside the `Access` check pathway because most API endpoints check the token, not the role.
-- **Notable usage**: `DealerController` filters out `ROLE_API` users from salesman lists; `FixController` uses `ROLE_API` and `ROLE_ADMIN` constants in raw SQL to gate fix operations.
+- **Источник**: `User::ROLE_API = 6`.
+- **Заметка**: не human-роль — эти пользователи аутентифицируются через token (`User::generateToken`, колонка `TOKEN`) и существуют для подпитки внешних интеграций. Они живут вне `Access`-проверки, потому что большинство API-endpoint’ов проверяют токен, не роль.
+- **Заметное использование**: `DealerController` фильтрует `ROLE_API` пользователей из salesman-списков; `FixController` использует константы `ROLE_API` и `ROLE_ADMIN` в raw SQL для защиты fix-операций.
 
 ### ROLE_SALE (id 7)
 
 - **Label**: "Продавец"
-- **Source**: `User::ROLE_SALE = 7`, `User::isSale()`.
-- **Cashbox scope**: own cashbox only.
-- **Country scope**: limited via `tbl_user_country`.
-- **Module access**: their own dealers (the `salesman` SQL pattern, see `DilerController` and `DealerController::actionIndex`). When a sale user creates a dealer, the dealer is auto-assigned to them (`DilerController:287`: `if (Yii::app()->user->isSale() && $model->isNewRecord) ...`).
-- **Visibility rule in salesman lists**: queries explicitly include `ROLE = :role_sale` so sales appear in the dropdown of "assign salesman".
+- **Источник**: `User::ROLE_SALE = 7`, `User::isSale()`.
+- **Cashbox scope**: только собственная касса.
+- **Country scope**: ограничен через `tbl_user_country`.
+- **Доступ к модулям**: их собственные дилеры (паттерн `salesman` SQL, см. `DilerController` и `DealerController::actionIndex`). Когда sale-пользователь создаёт дилера, дилер auto-assignится на них (`DilerController:287`: `if (Yii::app()->user->isSale() && $model->isNewRecord) ...`).
+- **Правило видимости в salesman-списках**: запросы явно включают `ROLE = :role_sale`, чтобы sales появлялись в dropdown «assign salesman».
 
 ### ROLE_MENTOR (id 8)
 
 - **Label**: "Ментор"
-- **Source**: `User::ROLE_MENTOR = 8`.
-- **Inherits from**: in `auth.php`, role `8` is a child of role `7` (Sale). Practically: mentor-specific gates check `ROLE != User::ROLE_MENTOR` in `MentorController::actionIndex`, `actionView`, `actionUpdate` (`/protected/modules/bonus/controllers/MentorController.php:140,196,250`).
-- **Module access**: bonus (mentor KPI views), reports they were granted.
-- **Cashbox scope**: own cashbox unless `ACCESS_CASHBOX`.
-- **Country scope**: `tbl_user_country` rows.
+- **Источник**: `User::ROLE_MENTOR = 8`.
+- **Наследует от**: в `auth.php` роль `8` — ребёнок роли `7` (Sale). Практически: mentor-специфичные gates проверяют `ROLE != User::ROLE_MENTOR` в `MentorController::actionIndex`, `actionView`, `actionUpdate` (`/protected/modules/bonus/controllers/MentorController.php:140,196,250`).
+- **Доступ к модулям**: bonus (mentor KPI views), отчёты, которые им выданы.
+- **Cashbox scope**: собственная касса, если не `ACCESS_CASHBOX`.
+- **Country scope**: строки `tbl_user_country`.
 
 ### ROLE_KEY_ACCOUNT (id 9)
 
 - **Label**: "Ключевой менеджер"
-- **Source**: `User::ROLE_KEY_ACCOUNT = 9`.
-- **Inherits from**: in `auth.php` role `9` is a child of role `4` (Manager).
-- **Cashbox scope**: own cashbox unless `ACCESS_CASHBOX`.
-- **Country scope**: filtered via `tbl_user_country`; queries that build salesman dropdowns include `ROLE = :role_key_account` so key accounts show up alongside sales (see `DealerController:97`).
-- **Module access**: dealer (their assigned dealers), `report.key_account` specifically, plus standard manager-level reports they are granted.
+- **Источник**: `User::ROLE_KEY_ACCOUNT = 9`.
+- **Наследует от**: в `auth.php` роль `9` — ребёнок роли `4` (Manager).
+- **Cashbox scope**: собственная касса, если не `ACCESS_CASHBOX`.
+- **Country scope**: фильтруется через `tbl_user_country`; запросы, которые строят salesman-dropdown’ы, включают `ROLE = :role_key_account`, так что key-accounts появляются рядом с sales (см. `DealerController:97`).
+- **Доступ к модулям**: dealer (их assigned-дилеры), `report.key_account` конкретно, плюс стандартные manager-level отчёты, которые им выданы.
 
 ### ROLE_PARTNER (id 10)
 
 - **Label**: "Партнер"
-- **Source**: `User::ROLE_PARTNER = 10`, `User::isPartner()`.
-- **Cashbox scope**: own cashbox only.
-- **Country scope**: limited via `tbl_user_country`.
-- **Module access**: only the `partner/*` module (dealer list, subscription report, payment list).
-- **Hard gates in partner module**: `DealerCreateAction`, `DealerUpdateAction`, `DealerGetAction` all start with `if (!$this->user->isPartner()) { throw new CHttpException(403); }` — these endpoints explicitly **require** partner role rather than checking an operation grant. `PartnerAccessService::filter()` further scopes partner queries to their own dealer assignments.
+- **Источник**: `User::ROLE_PARTNER = 10`, `User::isPartner()`.
+- **Cashbox scope**: только собственная касса.
+- **Country scope**: ограничен через `tbl_user_country`.
+- **Доступ к модулям**: только модуль `partner/*` (dealer list, subscription report, payment list).
+- **Жёсткие gates в partner-модуле**: `DealerCreateAction`, `DealerUpdateAction`, `DealerGetAction` все начинаются с `if (!$this->user->isPartner()) { throw new CHttpException(403); }` — эти endpoints явно **требуют** partner-роль, а не проверяют operation-грант. `PartnerAccessService::filter()` дополнительно ограничивает partner-запросы их собственными dealer-assignments.
 
-### Legacy super-admin tiers (IS_ADMIN column)
+### Legacy super-admin tier’ы (колонка IS_ADMIN)
 
-- `IS_ADMIN = 1` on the user row triggers `User::isSuperAdmin()`. This is **not a separate ROLE value** — it's an orthogonal flag, and several places check `isAdmin() || isSuperAdmin()` together (e.g. `BlacklistListAction:87`, `DealerListAction:30`, `DealerCreateAction:214`, `DealerUpdateAction:237`, `SubscriptionListAction:126`).
-- The Yii AuthManager tree in `auth.php` still names roles `1` (Super Administrator) and `2` (Administrator Filial) but these IDs do not correspond to runtime `ROLE` values; they are legacy from when `CAuthManager` was used and remain orphaned.
+- `IS_ADMIN = 1` на user-строке триггерит `User::isSuperAdmin()`. Это **не отдельное значение ROLE** — это ортогональный флаг, и несколько мест проверяют `isAdmin() || isSuperAdmin()` вместе (напр. `BlacklistListAction:87`, `DealerListAction:30`, `DealerCreateAction:214`, `DealerUpdateAction:237`, `SubscriptionListAction:126`).
+- Yii AuthManager-дерево в `auth.php` всё ещё именует роли `1` (Super Administrator) и `2` (Administrator Filial), но эти ID не соответствуют runtime значениям `ROLE`; они — legacy с тех времён, когда использовался `CAuthManager`, и остались orphan’ами.
 
-## Scope semantics
+## Семантика scope
 
-### Cashbox scope — `ACCESS_CASHBOX` flag
+### Cashbox scope — флаг `ACCESS_CASHBOX`
 
 `User.php:119`:
 
@@ -139,18 +139,18 @@ public function accessAllCashbox()
 }
 ```
 
-`WebUser::getCashbox()` (`components/WebUser.php:91`) builds the cashbox list:
+`WebUser::getCashbox()` (`components/WebUser.php:91`) строит cashbox-список:
 
-- Default condition: `IS_DELETED = 0 AND USER_ID = <currentUserId>` (own cashbox only).
-- If `accessAllCashbox()` is true: condition drops the `USER_ID = X` filter, so the user sees **every** non-deleted cashbox.
+- Дефолтное условие: `IS_DELETED = 0 AND USER_ID = <currentUserId>` (только собственная касса).
+- Если `accessAllCashbox()` true: условие сбрасывает фильтр `USER_ID = X`, так что пользователь видит **каждую** не-удалённую кассу.
 
-**The flag bypasses role-based cashbox isolation entirely.** It's a per-user override that lets you give one operator full cashbox visibility without changing their role. There is no per-cashbox grant — it's binary.
+**Флаг полностью обходит role-based cashbox-изоляцию.** Это per-user override, позволяющий дать одному оператору полную cashbox-видимость без смены роли. Нет per-cashbox-гранта — он бинарный.
 
-Cashbox-CRUD controllers (`Cashbox`, `CashDesk`, `Transfer`, `FlowType`, `ComingType`, `Consumption`) are wrapped in `accessRules() { roles => array(3) }` — i.e. only role 3 (admin) can manage cashbox definitions. The `ACCESS_CASHBOX` flag controls **operating** scope, not configuration.
+Cashbox-CRUD-контроллеры (`Cashbox`, `CashDesk`, `Transfer`, `FlowType`, `ComingType`, `Consumption`) обёрнуты в `accessRules() { roles => array(3) }` — то есть только роль 3 (admin) может управлять cashbox-определениями. Флаг `ACCESS_CASHBOX` управляет **operating**-scope, не конфигурацией.
 
 ### Country scope — `tbl_user_country`
 
-`User::getCountryIds()` returns the country IDs for the current user from `tbl_user_country`. The pattern across actions:
+`User::getCountryIds()` возвращает country-ID для текущего пользователя из `tbl_user_country`. Паттерн по actions:
 
 ```php
 private function getCountryIds()
@@ -162,25 +162,25 @@ private function getCountryIds()
 }
 ```
 
-Found verbatim in `BlacklistListAction.php:87`, `DealerCreateAction.php:214`, `DealerUpdateAction.php:237`, `SubscriptionListAction.php:159`. **If you add a new manager/sale/key-account-visible report, copy this pattern.**
+Найден verbatim в `BlacklistListAction.php:87`, `DealerCreateAction.php:214`, `DealerUpdateAction.php:237`, `SubscriptionListAction.php:159`. **Если добавляете новый manager/sale/key-account-видимый отчёт, копируйте этот паттерн.**
 
-Practical implications:
+Практические следствия:
 
-- A manager with no rows in `tbl_user_country` sees **no dealers**, not all dealers. The empty array is treated as "your scope is empty", not "no restriction".
-- Admin/super-admin always sees all countries (no filter applied).
-- Partners are filtered through `PartnerAccessService` instead — they see only dealers they created.
+- Менеджер без строк в `tbl_user_country` видит **никаких дилеров**, не все. Пустой массив трактуется как «ваш scope пуст», не «нет ограничения».
+- Admin/super-admin всегда видит все страны (фильтр не применяется).
+- Партнёры фильтруются через `PartnerAccessService` — они видят только дилеров, которых сами создали.
 
-### Per-cashbox isolation pattern in queries
+### Паттерн per-cashbox-изоляции в запросах
 
-Operator/manager/sale cashbox queries typically join on `USER_ID = :currentUserId` unless `accessAllCashbox()` returns true. **There is no `cashbox.id IN (allowed list)` mechanism** — it's all-or-own.
+Operator/manager/sale cashbox-запросы обычно join’ятся на `USER_ID = :currentUserId`, если `accessAllCashbox()` не возвращает true. **Нет механизма `cashbox.id IN (allowed list)`** — это всё-или-собственное.
 
-## Operations × roles matrix
+## Матрица operations × roles
 
-Operation strings extracted by `grep -roE 'Access::(check|has|like)\([^,)]+' protected/modules/`. Every row is a real string used in the codebase. Columns marked "grant" mean the role must have an explicit row in `tbl_access_users` with the appropriate bitmask. "auto" means the action is reachable without a grant (admin bypass, or the controller hard-codes the role check elsewhere).
+Operation-строки извлечены `grep -roE 'Access::(check|has|like)\([^,)]+' protected/modules/`. Каждая строка — реальная строка, используемая в codebase. Колонки, помеченные "grant", означают, что роль должна иметь явную строку в `tbl_access_users` с подходящим bitmask’ом. "auto" означает, что action достижим без гранта (admin-bypass, либо контроллер hardcode’ит role-проверку где-то ещё).
 
-Legend: A = Admin (auto), M = Manager, O = Operator, S = Sale, KA = Key Account, ME = Mentor, P = Partner, API = API.
+Легенда: A = Admin (auto), M = Manager, O = Operator, S = Sale, KA = Key Account, ME = Mentor, P = Partner, API = API.
 
-| Operation | A | M | O | S | KA | ME | P | API | Module |
+| Операция | A | M | O | S | KA | ME | P | API | Модуль |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `operation.access.index` | auto | grant | grant | grant | grant | grant | n/a | n/a | access |
 | `operation.dealer.index` | auto | grant | grant | grant | grant | grant | n/a | n/a | dashboard |
@@ -258,19 +258,19 @@ Legend: A = Admin (auto), M = Manager, O = Operator, S = Sale, KA = Key Account,
 | `operation.setting.systemlog` | auto | grant | n/a | n/a | n/a | n/a | n/a | n/a | setting |
 | `operation.setting.user` | auto | grant | n/a | n/a | n/a | n/a | n/a | n/a | setting |
 
-Notes on the matrix:
+Заметки по матрице:
 
-- "auto" = `Access::has` short-circuits to `true` because of the `isAdmin()` early-return.
-- "grant" = the role is technically permitted to perform the operation **if and only if** the per-user grant row in `tbl_access_users` carries the right bit. In other words: the role is the gating layer above; the grant is the gating layer below.
-- "hard-role" = the controller/action bypasses the operation grant and checks the role directly (e.g. `if (!$this->user->isPartner()) throw 403` in partner actions; `ROLE != User::ROLE_MENTOR` in `MentorController`).
-- "n/a" = the role typically wouldn't have this in their UI menu and there's no recorded grant pattern for it.
-- Operator (role 5) shows mostly "n/a" because operators are scoped to cashbox/payment work and most other operations aren't granted to them in practice. They **can** be granted if an admin checks the box in the access UI.
+- "auto" = `Access::has` short-circuit’ит на `true` из-за early-return `isAdmin()`.
+- "grant" = роль технически имеет право выполнить операцию **тогда и только тогда**, когда per-user grant-строка в `tbl_access_users` несёт правильный bit. Другими словами: роль — это gating-слой сверху; грант — gating-слой снизу.
+- "hard-role" = controller/action обходит operation-грант и проверяет роль напрямую (напр. `if (!$this->user->isPartner()) throw 403` в partner-actions; `ROLE != User::ROLE_MENTOR` в `MentorController`).
+- "n/a" = роль обычно не имеет этого в UI-меню, и нет записанного grant-паттерна для неё.
+- Operator (роль 5) показывает в основном "n/a", потому что операторы scoped в cashbox/payment-работу, и большинство других операций им не выдаются на практике. Они **могут** быть выданы, если admin поставит чекбокс в access UI.
 
 ## Gotchas
 
-### 1. Admin bypass is total and very early
+### 1. Admin-bypass тотален и очень рано
 
-`Access::has`, `Access::like`, `Access::operation`, and `Access::check` all start with the same check:
+`Access::has`, `Access::like`, `Access::operation` и `Access::check` все начинаются с одной и той же проверки:
 
 ```php
 if (Yii::app()->user->isAdmin()) {
@@ -278,54 +278,54 @@ if (Yii::app()->user->isAdmin()) {
 }
 ```
 
-This means **no operation row in `tbl_access_users` is ever consulted for admins**. If you write a regression test for access control, use a non-admin user — testing with an admin will pass everything regardless of grants.
+Это означает, что **ни одна operation-строка в `tbl_access_users` никогда не консультируется для админов**. Если пишете regression-тест на access-контроль, используйте не-admin пользователя — тестирование с админом пройдёт всё независимо от грантов.
 
-### 2. `ACCESS_CASHBOX` is a single-bit override
+### 2. `ACCESS_CASHBOX` — single-bit override
 
-A user with `ROLE = ROLE_OPERATOR` and `ACCESS_CASHBOX = 1` will see all cashboxes, but their reports, dealer lists, and other queries still respect their role. The flag only affects `WebUser::getCashbox()`. Don't confuse "operator with cashbox-all" with "admin-lite".
+Пользователь с `ROLE = ROLE_OPERATOR` и `ACCESS_CASHBOX = 1` увидит все кассы, но его отчёты, dealer-листы и другие запросы всё ещё уважают его роль. Флаг влияет только на `WebUser::getCashbox()`. Не путайте «оператор с cashbox-all» с «admin-lite».
 
-### 3. The country whitelist is closed-by-default for non-admins
+### 3. Country-whitelist — closed-by-default для не-админов
 
-`User::getCountryIds()` returns an empty array if the user has no `tbl_user_country` rows. Many actions then use this array directly in an `IN (...)` clause. Some implementations of the country-filter pattern produce a SQL syntax error or `WHERE ... IN ()` (always false) when the array is empty — meaning a non-admin user with no countries assigned will see **nothing**, not "everything". Always set at least one country row when provisioning a manager/sale/key-account.
+`User::getCountryIds()` возвращает пустой массив, если у пользователя нет строк `tbl_user_country`. Многие actions затем используют этот массив напрямую в `IN (...)`-предложении. Некоторые реализации country-filter паттерна производят SQL-синтаксис-ошибку или `WHERE ... IN ()` (всегда false), когда массив пуст — это означает, что не-admin пользователь без assigned-стран увидит **ничего**, не «всё». Всегда устанавливайте хотя бы одну country-строку при provisioning менеджера/sale/key-account.
 
-### 4. `auth.php` is misleading
+### 4. `auth.php` — обманчивый
 
-The Yii `CAuthManager` tree in `protected/config/auth.php` looks like a clean role hierarchy with proper inheritance. **It is not consulted by the runtime access checks.** The actual gate is `Access::operation()` reading `tbl_access_users`. The tree exists for the legacy `CWebUser::checkAccess()` mechanism and a few accessRules in old controllers.
+Yii `CAuthManager`-дерево в `protected/config/auth.php` выглядит как чистая иерархия ролей с правильным наследованием. **Оно не консультируется runtime access-проверками.** Фактический gate — `Access::operation()`, читающий `tbl_access_users`. Дерево существует для legacy-механизма `CWebUser::checkAccess()` и нескольких accessRules в старых контроллерах.
 
-### 5. `IS_ADMIN` is independent of `ROLE`
+### 5. `IS_ADMIN` независим от `ROLE`
 
-A user can have `ROLE = ROLE_MANAGER` and `IS_ADMIN = 1`. In that case `isAdmin()` returns false (it checks `ROLE`) but `isSuperAdmin()` returns true. The compound check `isAdmin() || isSuperAdmin()` is used in over a dozen places — make sure you use that pattern when you want "any admin variant", not just `isAdmin()`.
+У пользователя может быть `ROLE = ROLE_MANAGER` и `IS_ADMIN = 1`. В этом случае `isAdmin()` возвращает false (он проверяет `ROLE`), а `isSuperAdmin()` возвращает true. Составная проверка `isAdmin() || isSuperAdmin()` используется в более чем десятке мест — убедитесь, что используете этот паттерн, когда хотите «любой admin-вариант», а не просто `isAdmin()`.
 
-### 6. accessRules on cashbox controllers hard-code `array(3)`
+### 6. accessRules на cashbox-контроллерах hardcode `array(3)`
 
-Controllers under `protected/modules/cashbox/controllers/` (`Cashbox`, `CashDesk`, `Transfer`, `FlowType`, `ComingType`, `Consumption`) use the legacy Yii `accessRules()` with `'roles' => array(3)` instead of `Access::check`. This means:
+Контроллеры под `protected/modules/cashbox/controllers/` (`Cashbox`, `CashDesk`, `Transfer`, `FlowType`, `ComingType`, `Consumption`) используют legacy Yii `accessRules()` с `'roles' => array(3)`, а не `Access::check`. Это означает:
 
-- Only `ROLE = 3` (admin) can reach those controllers; the operation grant table is irrelevant here.
-- These checks bypass `Access::has` entirely, so you can't grant a non-admin cashbox-config access via the per-user grant UI.
+- Только `ROLE = 3` (admin) может достичь этих контроллеров; таблица operation-грантов здесь не имеет значения.
+- Эти проверки полностью обходят `Access::has`, так что вы не можете выдать не-admin cashbox-config доступ через per-user grant UI.
 
-### 7. Operator + `ACCESS_CASHBOX = 1` does **not** equal admin for cashbox ops
+### 7. Operator + `ACCESS_CASHBOX = 1` **не** равен admin для cashbox-ops
 
-Even if an operator has `ACCESS_CASHBOX = 1`, they cannot reach `cashbox/cashbox/create`, `cashbox/transfer/*`, or `cashbox/flowType/*` — those are gated by `accessRules() roles => array(3)` (admin only). The flag only affects which cashboxes show up in selectors and reports.
+Даже если у оператора `ACCESS_CASHBOX = 1`, он не может достичь `cashbox/cashbox/create`, `cashbox/transfer/*` или `cashbox/flowType/*` — они защищены `accessRules() roles => array(3)` (только admin). Флаг влияет только на то, какие кассы появляются в селекторах и отчётах.
 
-### 8. Partner actions bypass operation grants
+### 8. Partner-actions обходят operation-гранты
 
-The partner module checks `if (!$this->user->isPartner()) throw 403` at the top of action methods rather than calling `Access::check`. This means:
+Partner-модуль проверяет `if (!$this->user->isPartner()) throw 403` наверху методов action, а не вызывает `Access::check`. Это означает:
 
-- A grant of `operation.partner.dealer` to a non-partner user **does nothing** — they still hit the role check first.
-- Admins bypass everything, so admins can still call partner endpoints (this is intentional for support).
+- Грант `operation.partner.dealer` не-partner пользователю **ничего не делает** — они всё равно сначала натыкаются на role-проверку.
+- Админы обходят всё, так что админы всё ещё могут вызывать partner-endpoints (это намеренно для поддержки).
 
-### 9. Mentor role is enforced both ways
+### 9. Mentor-роль enforce’ится в обе стороны
 
-`MentorController` checks `if ($mentor->ROLE != User::ROLE_MENTOR)` on the **target** user being viewed/updated, not the acting user. So a manager can view the mentor view of a mentor, but cannot view it of a non-mentor. The acting-user check is `Access::check('operation.month.mentor', Access::SHOW)`.
+`MentorController` проверяет `if ($mentor->ROLE != User::ROLE_MENTOR)` на **target**-пользователе, которого просматривают/обновляют, а не на acting-пользователе. Так что менеджер может видеть mentor-view ментора, но не может видеть его не-ментора. Проверка acting-пользователя — `Access::check('operation.month.mentor', Access::SHOW)`.
 
-### 10. `Access::like` does prefix matching with SQL `LIKE`
+### 10. `Access::like` делает prefix-matching с SQL `LIKE`
 
-`Access::like('operation.report')` returns true if the user has any grant whose `operations LIKE 'operation.report%'`. Useful for "show the Reports menu if user has any report at all", but it does a raw string interpolation (`'{$operation}%'`) — never pass user input to it. The codebase only ever passes static prefixes.
+`Access::like('operation.report')` возвращает true, если у пользователя есть любой грант, чьи `operations LIKE 'operation.report%'`. Полезно для «показать Reports-меню, если у пользователя есть любой отчёт вообще», но он делает raw-string-интерполяцию (`'{$operation}%'`) — никогда не передавайте user input. Codebase всегда передаёт только статические префиксы.
 
-## See also
+## См. также
 
-- [/docs/sd-billing/modules/access](/docs/sd-billing/modules/access) — the access-management UI and how grants are edited.
-- [/docs/sd-billing/auth-and-access](/docs/sd-billing/auth-and-access) — login flow, sessions, token-based API auth.
-- [/docs/sd-billing/workflows/operation-payment](/docs/sd-billing/workflows/operation-payment) — concrete example of how `Access::check('operation.dealer.payment', Access::*)` gates the four CRUD verbs in one controller.
-- [/docs/security/rbac](/docs/security/rbac) — cross-project RBAC overview.
-- [/docs/security/data-isolation](/docs/security/data-isolation) — how country/dealer/filial scoping interacts with role-based access across the three projects.
+- [/docs/sd-billing/modules/access](/docs/sd-billing/modules/access) — UI управления доступом и как редактируются гранты.
+- [/docs/sd-billing/auth-and-access](/docs/sd-billing/auth-and-access) — login flow, сессии, token-based API auth.
+- [/docs/sd-billing/workflows/operation-payment](/docs/sd-billing/workflows/operation-payment) — конкретный пример того, как `Access::check('operation.dealer.payment', Access::*)` защищает четыре CRUD-глагола в одном контроллере.
+- [/docs/security/rbac](/docs/security/rbac) — cross-project RBAC-обзор.
+- [/docs/security/data-isolation](/docs/security/data-isolation) — как country/dealer/filial-scoping взаимодействует с role-based-access по трём проектам.

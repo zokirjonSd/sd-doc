@@ -1,228 +1,233 @@
 ---
 sidebar_position: 9
-title: "cashbox · Dealer-side cash desks"
-audience: Backend engineers, finance operators
-summary: 6 controllers, 27 actions. Dealer-side cashbox ledger — tracks income / outcome by source (cash, cashless, license, distribute, service), routes consumption against typed flows, ties every row to a user-owned cash desk.
+title: "cashbox · Diler tomonidagi kassalar"
+audience: Backend muhandislari, moliya operatorlari
+summary: 6 kontroller, 27 amal. Diler tomonidagi kassa defteri — manba bo'yicha kirim/chiqimni (naqd, naqd bo'lmagan, litsenziya, distribute, xizmat) kuzatadi, iste'molni tiplangan oqimlar bo'yicha marshrutlaydi, har bir qatorni foydalanuvchiga tegishli kassaga bog'laydi.
 topics: [sd-billing, cashbox, ledger, consumption, transfer, flow-type, coming-type]
 ---
 
-# `cashbox` module
+# `cashbox` moduli
 
-`sd-billing/protected/modules/cashbox/` is the **dealer-side cashbox
-ledger**. It is the place inside sd-billing where individual money
-movements are typed, owned by a user, and reconciled against the
-master `d0_payment` ledger and the `d0_diler.BALANS` recompute.
+`sd-billing/protected/modules/cashbox/` — bu **diler tomonidagi kassa
+defteri**. Bu sd-billing ichidagi joy bo'lib, alohida pul harakatlari
+tiplangan, foydalanuvchi tomonidan egalik qilinadi va asosiy
+`d0_payment` defteri va `d0_diler.BALANS` qayta hisoblanishi bilan
+solishtirilgan.
 
-This is **not** the same module as `sd-main`'s `cashbox` — the
-sd-main cashbox is per-tenant and tracks the dealer's own field-level
-cash collection from clients. This sd-billing cashbox tracks the
-opposite direction: which SalesDoctor cash desk the dealer's payment
-landed on when they paid SalesDoctor for their licence.
+Bu sd-main'ning `cashbox` moduli **emas** — sd-main kassasi har bir
+ijarachi bo'yicha va dilerning mijozlardan o'z dalada naqd yig'ishini
+kuzatadi. Bu sd-billing kassasi qarama-qarshi yo'nalishni kuzatadi:
+diler SalesDoctor'ga litsenziya uchun to'laganida ularning to'lovi
+qaysi SalesDoctor kassasiga tushganini.
 
-## Five typed flows
+## Beshta tiplangan oqim
 
-Every row in `d0_consumption` (the central ledger table this module
-owns) carries a flow tag that determines how the row is treated by
-downstream consumers:
+`d0_consumption` (bu modul egalik qiluvchi markaziy defter jadvali)
+dagi har bir qator pastoqim iste'molchilari qatorni qanday ko'rib
+chiqishini belgilaydigan oqim tegini olib yuradi:
 
-| Flow tag | What it means | Set by |
+| Oqim tegi | Bu nimani anglatadi | Kim o'rnatadi |
 |---|---|---|
-| `cash` | Physical cash payment received at a desk | Manual entry via `ConsumptionController` |
-| `cashless` | Bank transfer / card payment | Manual entry — usually batched from a statement |
-| `license` | Auto-generated row when an active subscription consumes balance | `SettlementCommand` (see [Cron & settlement](../cron-and-settlement.md)) |
-| `distribute` | Distributor payout row — when SalesDoctor pays a partner / distributor their share | `DistrPaymentController` in `dashboard` |
-| `service` | Service-fee row — manual charge for setup / training / migration work | Manual entry |
+| `cash` | Kassada qabul qilingan jismoniy naqd to'lov | `ConsumptionController` orqali qo'lda kiritish |
+| `cashless` | Bank o'tkazmasi / karta to'lovi | Qo'lda kiritish — odatda ko'chirmadan paketli |
+| `license` | Faol obuna balansni iste'mol qilganda avto-yaratilgan qator | `SettlementCommand` ([Cron va hisob-kitob](../cron-and-settlement.md) ga qarang) |
+| `distribute` | Distribyutor to'lov qatori — SalesDoctor sherik / distribyutorga ulushini to'laganida | `dashboard` dagi `DistrPaymentController` |
+| `service` | Xizmat to'lov qatori — sozlash / o'qitish / migratsiya ishi uchun qo'lda hisob | Qo'lda kiritish |
 
-The flow tag also feeds the real-vs-offline split: `cash` and
-`cashless` are *real* money flows; `license`, `distribute` and
-`service` are *internal* re-allocations of already-received money.
-Real-vs-offline matters for finance because only real rows reconcile
-to a bank statement.
+Oqim tegi ham real-vs-offline bo'linishini ta'minlaydi: `cash` va
+`cashless` *haqiqiy* pul oqimlari; `license`, `distribute` va
+`service` allaqachon olingan pulning *ichki* qayta taqsimlanishi.
+Real-vs-offline moliya uchun muhim, chunki faqat haqiqiy qatorlar
+bank ko'chirmasi bilan solishtiriladi.
 
-## Controller catalog
+## Kontroller katalogi
 
-6 controllers, 27 actions total:
+Jami 6 ta kontroller, 27 ta amal:
 
-| Controller | Purpose | # actions |
+| Kontroller | Maqsadi | # amal |
 |---|---|---:|
-| `TransferController` | Money transfers between cash desks — index + add + CRUD on transfer rows. | 6 |
-| `CashboxController` | Cash desk master table — the desks themselves. CRUD via Ajax forms. | 5 |
-| `ComingTypeController` | Income type dictionary — sub-classifies what income rows count as. | 5 |
-| `ConsumptionController` | The central ledger — every income / outcome row. The biggest data feed. | 5 |
-| `FlowTypeController` | Outcome type dictionary — sub-classifies what consumption rows count as. | 5 |
-| `CashDeskController` | Read-only cash-desk dashboard view. | 1 |
+| `TransferController` | Kassalar o'rtasida pul o'tkazmalari — index + add + o'tkazma qatorlarida CRUD. | 6 |
+| `CashboxController` | Kassa master jadvali — kassalarning o'zi. Ajax formalar orqali CRUD. | 5 |
+| `ComingTypeController` | Kirim turlari lug'ati — kirim qatorlari nima hisoblanishini sub-klassifikatsiya qiladi. | 5 |
+| `ConsumptionController` | Markaziy defter — har bir kirim / chiqim qatori. Eng katta ma'lumotlar feedi. | 5 |
+| `FlowTypeController` | Chiqim turlari lug'ati — iste'mol qatorlari nima hisoblanishini sub-klassifikatsiya qiladi. | 5 |
+| `CashDeskController` | Faqat o'qish uchun kassa paneli ko'rinishi. | 1 |
 
-Source: `protected/modules/cashbox/controllers/*Controller.php`.
-Action totals from `grep -c "public function action"`.
+Manba: `protected/modules/cashbox/controllers/*Controller.php`.
+Amallar yig'indisi `grep -c "public function action"` dan.
 
-All write actions in this module are admin-only — `accessRules`
-restricts each controller to `roles => array(3)` (admin).
+Bu moduldagi barcha yozish amallari faqat admin uchun — `accessRules`
+har bir kontrollerni `roles => array(3)` (admin) ga cheklaydi.
 
-## How a payment flows into a cashbox
+## To'lov qanday kassaga oqadi
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant U as Operator
   participant P as PaymentController (operation)
-  participant CB as Cashbox model
-  participant CON as Consumption ledger
+  participant CB as Cashbox modeli
+  participant CON as Consumption defteri
   participant D as Diler.BALANS
 
   U->>P: POST createOrUpdate (amount, cashbox_id, ...)
-  P->>CB: Validate USER_ID = current user (unless ACCESS_CASHBOX = 1)
-  P->>P: Open transaction
+  P->>CB: Tekshirish USER_ID = joriy foydalanuvchi (agar ACCESS_CASHBOX = 1 bo'lmasa)
+  P->>P: Tranzaksiyani ochish
   P->>P: Payment::save() → afterSave
-  Note over P,D: Payment.afterSave calls Diler::changeBalans()
+  Note over P,D: Payment.afterSave Diler::changeBalans() ni chaqiradi
   P->>D: BALANS += AMOUNT + DISCOUNT
-  P->>D: LogBalans row written
-  P->>D: updateBalance() SUM recompute
-  P->>CON: Ledger row appears under cashbox_id
+  P->>D: LogBalans qatori yozildi
+  P->>D: updateBalance() SUM qayta hisoblash
+  P->>CON: Defter qatori cashbox_id ostida paydo bo'ladi
   P-->>U: {"success": true}
-  Note over CON: ConsumptionController.actionIndex reads<br/>this row in the cashbox view
+  Note over CON: ConsumptionController.actionIndex<br/>bu qatorni kassa ko'rinishida o'qiydi
 ```
 
-The Cashbox model itself is owned by `USER_ID`. A user with
-`ACCESS_CASHBOX = 1` bypasses that ownership check and acts on all
-desks. See [`operation.payment` workflow](../workflows/operation-payment.md)
-for the full chain on the payment side.
+Cashbox modeli o'zi `USER_ID` ga tegishli. `ACCESS_CASHBOX = 1` ga
+ega foydalanuvchi bu egalik tekshiruvini chetlab o'tadi va barcha
+kassalarda harakat qiladi. To'lov tomonidagi to'liq zanjir uchun
+[`operation.payment` workflow](../workflows/operation-payment.md) ga
+qarang.
 
-## Top 3 controllers in detail
+## Top 3 kontroller tafsilotda
 
-### `ConsumptionController` (5 actions)
+### `ConsumptionController` (5 amal)
 
-The central ledger view. Every income / outcome row that lives outside
-the `d0_payment` flow surfaces here. Two row types share the table:
+Markaziy defter ko'rinishi. `d0_payment` oqimidan tashqarida yashaydigan
+har bir kirim / chiqim qatori bu yerda paydo bo'ladi. Ikki qator turi
+jadvalni baham ko'radi:
 
-- `CONSUM_TYPE = Consumption::TYPE_INCOME` — joins `ComingType` for
-  the income classification.
-- `CONSUM_TYPE = Consumption::TYPE_OUTCOME` — joins `FlowType` for
-  the outcome classification.
+- `CONSUM_TYPE = Consumption::TYPE_INCOME` — kirim klassifikatsiyasi
+  uchun `ComingType` ni birlashtiradi.
+- `CONSUM_TYPE = Consumption::TYPE_OUTCOME` — chiqim klassifikatsiyasi
+  uchun `FlowType` ni birlashtiradi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Render the ledger view — filter form + grouped totals (income by ComingType, outcome by FlowType). |
-| `actionReturnAjaxForm` | Render the create / edit modal partial. |
-| `actionCreateAjax` | Insert a new ledger row. |
-| `actionUpdateAjax` | Edit an existing row. |
-| `actionDelete` | Soft-delete a row. |
+| `actionIndex` | Defter ko'rinishini render qiladi — filtr formasi + guruhlangan jamilar (ComingType bo'yicha kirim, FlowType bo'yicha chiqim). |
+| `actionReturnAjaxForm` | Yaratish / tahrirlash modal partial ni render qiladi. |
+| `actionCreateAjax` | Yangi defter qatorini kiritadi. |
+| `actionUpdateAjax` | Mavjud qatorni tahrirlash. |
+| `actionDelete` | Qatorni yumshoq o'chirish. |
 
-The index filter accepts `currency_id`, `cashbox[]`, `consum[]`
-(FlowType), `flow_types[]` (ConsumType), `payment_types[]` (payment
-classification), and `users[]`. The page also computes per-type
-totals server-side and passes them to the view as `$details`.
+Index filtri `currency_id`, `cashbox[]`, `consum[]` (FlowType),
+`flow_types[]` (ConsumType), `payment_types[]` (to'lov klassifikatsiyasi)
+va `users[]` ni qabul qiladi. Sahifa shuningdek tip bo'yicha jamilarni
+server tomonida hisoblaydi va ularni ko'rinishga `$details` sifatida
+o'tkazadi.
 
-### `TransferController` (6 actions)
+### `TransferController` (6 amal)
 
-Moves money between two cash desks. A transfer is two-sided — it
-writes an outcome row on the source desk and an income row on the
-target, atomically.
+Ikki kassa o'rtasida pulni ko'chiradi. O'tkazma ikki tomonlama — u
+manba kassada chiqim qatorini va maqsad kassada kirim qatorini atomik
+ravishda yozadi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | List existing transfer rows. |
-| `actionAdd` | The form-driven create flow (multi-step). |
-| `actionReturnAjaxForm` | Modal-form partial. |
-| `actionCreateAjax` | Persist a new transfer pair. |
-| `actionUpdateAjax` | Edit an existing transfer. |
-| `actionDelete` | Reverse the transfer — soft-deletes both legs. |
+| `actionIndex` | Mavjud o'tkazma qatorlarini ro'yxatlash. |
+| `actionAdd` | Forma asosida yaratish oqimi (ko'p bosqichli). |
+| `actionReturnAjaxForm` | Modal-forma partial. |
+| `actionCreateAjax` | Yangi o'tkazma juftini saqlash. |
+| `actionUpdateAjax` | Mavjud o'tkazmani tahrirlash. |
+| `actionDelete` | O'tkazmani teskari qaytarish — ikkala oyoqni yumshoq o'chiradi. |
 
-The two-leg atomic write happens inside `Transfer::save()`. If either
-leg fails the transaction rolls back.
+Ikki oyoqli atomik yozish `Transfer::save()` ichida sodir bo'ladi.
+Agar oyoqlardan biri muvaffaqiyatsiz bo'lsa, tranzaksiya orqaga
+qaytariladi.
 
-### `CashboxController` (5 actions)
+### `CashboxController` (5 amal)
 
-The cash desk master table — CRUD on the desks themselves. Each
-`Cashbox` row carries:
+Kassa master jadvali — kassalarning o'zida CRUD. Har bir `Cashbox`
+qatori quyidagilarni olib yuradi:
 
-- `CODE` — short label.
-- `NAME` — human name.
-- `USER_ID` — the operator who owns this desk. Used by the payment
-  controller's ownership check.
-- `CURRENCY_ID` — the desk's local currency. Payments routed to this
-  desk must match the dealer's currency.
+- `CODE` — qisqa yorliq.
+- `NAME` — odamga tushunarli nom.
+- `USER_ID` — bu kassaga egalik qiluvchi operator. To'lov kontrollerining
+  egalik tekshiruvi tomonidan ishlatiladi.
+- `CURRENCY_ID` — kassaning mahalliy valyutasi. Bu kassaga
+  marshrutlanadigan to'lovlar diler valyutasiga mos kelishi kerak.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Render the desk list. |
-| `actionReturnAjaxForm` | Modal-form partial. |
-| `actionCreateAjax` | Create a new desk — uniqueness checked on `CODE`. |
-| `actionUpdateAjax` | Edit an existing desk. |
-| `actionDelete` | Soft-delete a desk — only allowed if no open `Consumption` rows reference it. |
+| `actionIndex` | Kassa ro'yxatini render qilish. |
+| `actionReturnAjaxForm` | Modal-forma partial. |
+| `actionCreateAjax` | Yangi kassa yaratish — `CODE` bo'yicha noyobligi tekshiriladi. |
+| `actionUpdateAjax` | Mavjud kassani tahrirlash. |
+| `actionDelete` | Kassani yumshoq o'chirish — faqat unga ochiq `Consumption` qatorlari murojaat qilmasa ruxsat etiladi. |
 
-## Cross-module touchpoints
+## Boshqa modullar bilan aloqa nuqtalari
 
-### Reads
+### O'qishlar
 
-| Controller | Tables read |
+| Kontroller | O'qiladigan jadvallar |
 |---|---|
 | `ConsumptionController` | `d0_consumption`, `d0_cashbox`, `d0_flow_type`, `d0_coming_type`, `d0_currency`, `d0_user` |
-| `TransferController` | `d0_consumption` (both legs), `d0_cashbox`, `d0_currency` |
+| `TransferController` | `d0_consumption` (ikkala oyoq), `d0_cashbox`, `d0_currency` |
 | `CashboxController` | `d0_cashbox`, `d0_user`, `d0_currency` |
 | `ComingTypeController` | `d0_coming_type` |
 | `FlowTypeController` | `d0_flow_type` |
-| `CashDeskController` | `d0_cashbox`, `d0_consumption` (read-only aggregate) |
+| `CashDeskController` | `d0_cashbox`, `d0_consumption` (faqat o'qish uchun yig'ma) |
 
-### Writes
+### Yozishlar
 
-Every write touches `d0_consumption` directly or via the
-`AjaxCrudBehavior` (which delegates to the model class). Transfers
-write two rows; everything else writes one.
+Har bir yozish `d0_consumption` ga to'g'ridan-to'g'ri yoki
+`AjaxCrudBehavior` (model sinfiga delegatsiya qiluvchi) orqali tegadi.
+O'tkazmalar ikkita qator yozadi; qolgan hammasi bittani.
 
-### Touchpoints elsewhere
+### Boshqa joydagi aloqa nuqtalari
 
-- `operation/PaymentController` is the main upstream producer. Every
-  payment row implicitly carries a `cashbox_id` and so contributes to
-  the desk totals this module displays.
-- `Cashbox.USER_ID` is checked by `operation/PaymentController` for
-  per-row edit / delete gating. See the
-  [`operation.payment` workflow](../workflows/operation-payment.md) for
-  the exact rules.
-- `User.ACCESS_CASHBOX = 1` bypasses the per-desk ownership check in
-  both this module and `operation/Payment`. It is not a role — it is
-  a column-level flag on `d0_user`.
+- `operation/PaymentController` — asosiy yuqori oqim ishlab chiqaruvchisi.
+  Har bir to'lov qatori `cashbox_id` ni o'zida olib yuradi va shu
+  tariqa bu modul ko'rsatadigan kassa jamilariga hissa qo'shadi.
+- `Cashbox.USER_ID` `operation/PaymentController` tomonidan har bir
+  qator uchun tahrir / o'chirish darvozasi sifatida tekshiriladi.
+  Aniq qoidalar uchun [`operation.payment` workflow](../workflows/operation-payment.md) ga qarang.
+- `User.ACCESS_CASHBOX = 1` ham bu modulda ham `operation/Payment` da
+  har bir kassa egalik tekshiruvini chetlab o'tadi. Bu rol emas — bu
+  `d0_user` dagi ustun darajasidagi bayroq.
 
-## Gotchas
+## Tuzoqlar
 
-- **Cashbox here is not Cashbox in sd-main.** sd-main has its own
-  `Cashbox` model that tracks dealer-side field cash collection from
-  end clients. The two are unrelated — same model name, different
-  tables in different databases. Do not assume queries / migrations
-  carry over.
-- **All controllers are admin-only.** `accessRules` on every
-  controller in this module hard-codes `roles => array(3)` (admin).
-  Non-admin users cannot reach any URL under `/cashbox/*`, even if
-  they own a desk. Operators see desk totals only indirectly through
-  the `operation/payment` index page.
-- **`USER_ID` ownership is per-desk, not per-row.** A consumption row
-  inherits ownership from the desk it sits on, not from the user who
-  created it. Reassigning `Cashbox.USER_ID` retroactively shifts
-  every historical row's ownership.
-- **Transfers are two-row, single-transaction.** Re-running a failed
-  transfer must go through the same controller flow, not raw SQL —
-  otherwise the two-leg invariant breaks.
-- **No `consum_type` is the same as no row.** The index page filters
-  by `consum_type` (income / outcome). A row missing this column
-  (legacy migration data) renders neither under income nor outcome
-  totals but still affects the cashbox balance — silently. Always
-  backfill `CONSUM_TYPE` on imports.
-- **`license`, `distribute`, `service` rows are auto-generated.**
-  Don't try to "fix" a `license` row by editing it — the cron will
-  rewrite it next tick. To correct a settlement error, edit the
-  upstream subscription or distributor instead.
-- **`d0_cashbox.CODE` is the join key, not the ID.** Some legacy
-  reports join on `CODE` (a short label) instead of `ID`. Renaming a
-  desk's `CODE` after rows exist orphans those reports without
-  failing the foreign key.
+- **Bu yerdagi Cashbox sd-main dagi Cashbox emas.** sd-main da o'z
+  `Cashbox` modeli bor, u dilerlarning oxirgi mijozlardan o'z dalada
+  naqd yig'ishini kuzatadi. Ikkalasi bog'liq emas — bir xil model nomi,
+  turli ma'lumotlar bazalarida turli jadvallar. So'rovlar / migratsiyalar
+  ko'chiriladi deb taxmin qilmang.
+- **Barcha kontrollerlar faqat admin uchun.** Bu moduldagi har bir
+  kontrollerda `accessRules` `roles => array(3)` (admin) ni qattiq
+  kodlaydi. Admin bo'lmagan foydalanuvchilar `/cashbox/*` ostidagi
+  hech qanday URLga yeta olmaydi, hatto ular kassaga egalik qilsalar
+  ham. Operatorlar kassa jamilarini faqat `operation/payment` index
+  sahifasi orqali bilvosita ko'radi.
+- **`USER_ID` egaligi kassa bo'yicha, qator bo'yicha emas.** Iste'mol
+  qatori egalikni u joylashgan kassadan oladi, uni yaratgan
+  foydalanuvchidan emas. `Cashbox.USER_ID` ni qayta tayinlash retroaktiv
+  ravishda har bir tarixiy qatorning egaligini siljitadi.
+- **O'tkazmalar ikki qatorli, bitta tranzaksiya.** Muvaffaqiyatsiz
+  o'tkazmani qayta ishga tushirish xuddi shu kontroller oqimidan o'tishi
+  kerak, xom SQL dan emas — aks holda ikki oyoqli invariant buziladi.
+- **`consum_type` yo'qligi qator yo'qligi bilan bir xil.** Index sahifa
+  `consum_type` (kirim/chiqim) bo'yicha filtrlaydi. Bu ustun yo'q qator
+  (legacy migratsiya ma'lumotlari) na kirim na chiqim jamilari ostida
+  render qilinmaydi, lekin kassa balansiga ta'sir qiladi — jim ravishda.
+  Importlarda har doim `CONSUM_TYPE` ni to'ldiring.
+- **`license`, `distribute`, `service` qatorlari avto-yaratiladi.**
+  `license` qatorini tahrirlash orqali "tuzatishga" urinmang — cron uni
+  keyingi taklarda qayta yozadi. Hisob-kitob xatosini tuzatish uchun
+  yuqori oqimdagi obuna yoki distribyutorni tahrirlang.
+- **`d0_cashbox.CODE` birlashtirish kaliti, ID emas.** Ba'zi legacy
+  hisobotlar `ID` o'rniga `CODE` (qisqa yorliq) bo'yicha birlashtiradi.
+  Qatorlar mavjud bo'lganidan keyin kassaning `CODE` ini qayta nomlash
+  tashqi kalit muvaffaqiyatsizligisiz bu hisobotlarni etim qiladi.
 
-## See also
+## Shuningdek qarang
 
-- [`operation.payment` workflow](../workflows/operation-payment.md) — the
-  upstream payment chain that produces ledger rows here.
+- [`operation.payment` workflow](../workflows/operation-payment.md) —
+  bu yerda defter qatorlarini ishlab chiqaradigan yuqori oqim to'lov zanjiri.
 - [Cron & settlement](../cron-and-settlement.md) — `SettlementCommand`
-  is the producer of `license` and `distribute` rows.
-- [Balance & money math](../balance-and-money-math.md) — how
-  `Diler.BALANS` and the `d0_consumption` totals stay in sync.
+  `license` va `distribute` qatorlari ishlab chiqaruvchisi.
+- [Balance & money math](../balance-and-money-math.md) — `Diler.BALANS`
+  va `d0_consumption` jamilari qanday sinxronda qoladi.
 - [Domain model](../domain-model.md) — `Cashbox`, `Consumption`,
-  `Transfer`, `FlowType`, `ComingType` schemas.
-- Source: `protected/modules/cashbox/controllers/`.
+  `Transfer`, `FlowType`, `ComingType` sxemalari.
+- Manba: `protected/modules/cashbox/controllers/`.

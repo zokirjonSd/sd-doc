@@ -1,249 +1,203 @@
 ---
 sidebar_position: 12
-title: "report · internal HQ reports"
-audience: Backend engineers, QA, HQ analysts, sales-admin, finance
-summary: 19 controllers, ~61 actions. SalesDoctor-internal reports — dealer subscription health, churn, revenue, key-account performance, P&L, feedback, plan-vs-fact for sales. NOT the dealer-facing reports (those live in sd-main/report).
+title: "report · внутренние HQ-отчёты"
+audience: Backend-инженеры, QA, HQ-аналитики, sales-admin, финансы
+summary: 19 контроллеров. Внутренние отчёты SalesDoctor — здоровье подписок дилеров, churn, выручка, производительность KA, P&L, фидбек, plan-vs-fact для продаж.
 topics: [sd-billing, report, hq, churn, revenue, key-account, p-and-l, internal]
 ---
 
-# `report` module
+# Модуль `report`
 
-`sd-billing/protected/modules/report/` is the **internal reporting
-surface** for SalesDoctor staff. It answers HQ questions:
+`sd-billing/protected/modules/report/` — **внутренняя отчётная
+поверхность** для сотрудников SalesDoctor. Она отвечает на HQ-вопросы:
 
-- *which dealers paid us this month and which churned?*
-- *what's the revenue and P&L per country / per package?*
-- *who's about to lapse — pull them into the catchers report?*
-- *how is each key-account manager performing on their dealer book?*
+- *какие дилеры заплатили нам в этом месяце и какие отвалились?*
+- *какие выручка и P&L по странам / по пакетам?*
+- *кто на грани просрочки — тяните их в catchers-отчёт?*
+- *как каждый key-account менеджер показывает себя по своей книге дилеров?*
 
-Nothing here is dealer-facing. The reports a dealer sees about their
-own data live in [sd-main `report` module](/docs/modules/report); the
-cross-dealer ops reports live in [sd-cs `report` module](/docs/sd-cs/modules/report).
+Здесь ничто не направлено на дилера. Отчёты, которые дилер видит про
+свои собственные данные, живут в [модуле `report` sd-main](/docs/modules/report); кросс-дилер ops-отчёты живут в
+[модуле `report` sd-cs](/docs/sd-cs/modules/report).
 
-## Controllers catalog
+## Каталог контроллеров
 
-19 controllers. Top five (Report, Pivot, ActiveCustomers, KeyAccount,
-Churn) get the detailed treatment below. The rest are one-liners.
+19 контроллеров. Топ-5 (Report, Pivot, ActiveCustomers, KeyAccount, Churn) получают детальное рассмотрение ниже.
 
-| Controller | Purpose | Actions | Notes |
+| Контроллер | Назначение | Действия | Заметки |
 |---|---|---:|---|
-| `ReportController` | The summary dashboard — paid amount by month, debt details, cashless split, debt by dealer, service detail. The legacy "home" report. | 11 | Detailed below |
-| `PivotController` | Cross-dimensional pivot of payments — save/load layouts. | 6 | Detailed below |
-| `ActiveCustomersController` | Active subscription headcount per country / per tariff. | 7 | Detailed below |
-| `KeyAccountController` | KA-manager performance — dealers under each KA, distributor split. | 5 | Detailed below |
-| `ChurnController` | Month-on-month churn with comments. | 5 | Detailed below |
-| `PlanSalesController` | Plan-vs-fact for the sales team (not for dealers). | 4 | Filter form + drill-down. |
-| `CatchersController` | "Dealers about to lapse" — feeds the Blacklist add flow. | 3 | Sets first-sub date when a churned dealer comes back. |
-| `KeyAccountReriodController` | KA performance over a `(from, to)` month window. | 2 | Sibling of `KeyAccount`, period-scoped. |
-| `RegionController` | City-level revenue rollup. | 3 | Used by sales leadership. |
-| `RevenueController` | Daily revenue dashboard — country slice. | 2 | Renders chart + data feed. |
-| `DilerReportController` | Per-dealer monthly summary (distributor → dealer → month → SKUs paid). | 3 | Includes `actionRun` background job. |
-| `ClientReportController` | Per-client subscription rollup. | 2 | Sales-admin view. |
-| `PollReportController` | NPS-style internal poll results. | 3 | Roles 3/4/5/7/9 only. |
-| `FeedbackController` | Dealer feedback log (Yii AJAX-CRUD behaviour). | 4 | Returns AJAX form. |
-| `TgBotController` | Telegram-bot revenue per dealer, per month. | 2 | `actionRun` recomputes monthly stat. |
-| `PLController` | P&L page shell (legacy access rules, role 3 only). | 1 | Pure render. |
-| `QuestController` | Tactical up-sell prompts for KA managers. | 1 sub-action | `actions()`-mapped — `TacticalUpSellAction`. |
-| `StatisticController` | Potential-churn statistic feed (background-computed). | 1 sub-action | `actions()`-mapped — `PotentialChurnAction`. |
-| `ViewController` | Landing pages for `QuestController` / `StatisticController`. | 2 | Pure render. |
+| `ReportController` | Дашборд-резюме — оплаченная сумма по месяцам, детали долга, разбивка безнала, долг по дилеру, детали услуг. Легаси "домашний" отчёт. | 11 | Детально ниже |
+| `PivotController` | Кросс-измеренный pivot платежей — сохранить/загрузить раскладки. | 6 | Детально ниже |
+| `ActiveCustomersController` | Headcount активных подписок по странам / по тарифам. | 7 | Детально ниже |
+| `KeyAccountController` | Производительность KA — дилеры под каждым KA, разбивка по дистрибьюторам. | 5 | Детально ниже |
+| `ChurnController` | Месяц-к-месяцу churn с комментариями. | 5 | Детально ниже |
+| `PlanSalesController` | Plan-vs-fact для команды продаж (не для дилеров). | 4 | Форма фильтра + drill-down. |
+| `CatchersController` | "Дилеры на грани просрочки" — питает поток добавления в Blacklist. | 3 | Устанавливает дату первой подписки, когда отвалившийся дилер возвращается. |
+| `KeyAccountReriodController` | Производительность KA за окно `(from, to)` месяцев. | 2 | Сибилинг `KeyAccount`, scoped к периоду. |
+| `RegionController` | Городской ролл-ап выручки. | 3 | Используется руководством продаж. |
+| `RevenueController` | Дневной дашборд выручки — срез по стране. | 2 | Рендерит chart + фид данных. |
+| `DilerReportController` | Месячное резюме по дилеру (дистрибьютор → дилер → месяц → SKU оплачено). | 3 | Включает `actionRun` для фоновой задачи. |
+| `ClientReportController` | Ролл-ап подписок по клиенту. | 2 | Sales-admin представление. |
+| `PollReportController` | NPS-стиль результаты внутреннего опроса. | 3 | Только роли 3/4/5/7/9. |
+| `FeedbackController` | Лог фидбека дилеров (поведение Yii AJAX-CRUD). | 4 | Возвращает AJAX-форму. |
+| `TgBotController` | Telegram-бот выручка по дилеру, по месяцам. | 2 | `actionRun` пересчитывает месячную статистику. |
+| `PLController` | Оболочка страницы P&L (легаси accessRules, только role 3). | 1 | Чистый рендер. |
+| `QuestController` | Тактические up-sell подсказки для KA менеджеров. | 1 суб-действие | Через `actions()` — `TacticalUpSellAction`. |
+| `StatisticController` | Фид статистики потенциального churn. | 1 суб-действие | Через `actions()` — `PotentialChurnAction`. |
+| `ViewController` | Лендинги для `QuestController` / `StatisticController`. | 2 | Чистый рендер. |
 
-Source: `protected/modules/report/controllers/*Controller.php` and `protected/modules/report/actions/*/`. Action totals taken from `grep -c "public function action"` plus the keys in `actions()` maps.
+Источник: `protected/modules/report/controllers/*Controller.php` и `protected/modules/report/actions/*/`. Итоги действий взяты из `grep -c "public function action"` плюс ключи в картах `actions()`.
 
-## Common mechanics
+## Общие механики
 
-Unlike sd-cs, this module does **not fan-out across dealer
-filials** — every query is a direct SELECT against the HQ ledger DB
-(`d0_payment`, `d0_subscription`, `d0_diler`, etc).
+В отличие от sd-cs, этот модуль **не делает fan-out по филиалам дилеров** — каждый запрос — прямой SELECT по HQ-журналу БД (`d0_payment`, `d0_subscription`, `d0_diler` и т. д.).
 
-Recipe:
+Рецепт:
 
-1. `actionIndex` renders a Vue/Twig filter shell. Dropdowns are
-   gathered with `QueryBuilder::selectAll()` against `Country`, `City`,
-   `Currency`, `Diler`, `Distributor`, `User`, `Package`.
-2. Filters POST to `actionGetData` (or a named action like
-   `actionDebtDetails`, `actionCashless`).
-3. Each controller writes its own SQL — there's no shared report
-   builder. Many of them use `QueryBuilder::params(...)` to build
-   `WHERE` clauses safely from `$_REQUEST` arrays.
-4. Excel exports re-run the same SQL into PHPExcel/PhpSpreadsheet
-   (the controllers that have an export endpoint).
-5. Access is checked with `Access::check('operation.report.<key>', ...)`
-   — note the **`operation.report.*`** prefix (not `report.*`), a
-   historical wart from when this module lived under `operation`.
+1. `actionIndex` рендерит оболочку фильтра Vue/Twig. Dropdowns собираются `QueryBuilder::selectAll()` по `Country`, `City`, `Currency`, `Diler`, `Distributor`, `User`, `Package`.
+2. Фильтры POST в `actionGetData` (или именованное действие вроде `actionDebtDetails`, `actionCashless`).
+3. Каждый контроллер пишет свой SQL — нет общего билдера отчётов. Многие из них используют `QueryBuilder::params(...)`, чтобы строить `WHERE`-условия безопасно из массивов `$_REQUEST`.
+4. Excel-экспорты повторно запускают тот же SQL в PHPExcel/PhpSpreadsheet (контроллеры, у которых есть export-эндпоинт).
+5. Доступ проверяется `Access::check('operation.report.<key>', ...)` — обратите внимание на префикс **`operation.report.*`** (не `report.*`), исторический недочёт от того, как этот модуль жил под `operation`.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as HQ user
-  participant W as report controller
-  participant DB as d0_ ledger DB
+  participant U as HQ-пользователь
+  participant W as report-контроллер
+  participant DB as d0_ журнал DB
 
   U->>W: GET /report/<ctrl>/index
-  W->>DB: dropdown data + access check
-  W-->>U: HTML shell + dropdowns
-  U->>W: POST /report/<ctrl>/getData (filters)
-  W->>DB: hand-written SQL via QueryBuilder
-  W-->>U: JSON or rendered table
-  Note over W,DB: Detail drill-downs hit named actions<br/>(getDetail, debtDetails, ...)<br/>each with its own SQL
+  W->>DB: данные dropdown + проверка доступа
+  W-->>U: HTML-оболочка + dropdowns
+  U->>W: POST /report/<ctrl>/getData (фильтры)
+  W->>DB: ручной SQL через QueryBuilder
+  W-->>U: JSON или отрисованная таблица
+  Note over W,DB: Detail drill-down'ы попадают в именованные действия<br/>(getDetail, debtDetails, ...)<br/>каждое со своим SQL
 ```
 
-## Top 5 controllers in detail
+## Топ-5 контроллеров в деталях
 
-### `ReportController` (11 actions)
+### `ReportController` (11 действий)
 
-The legacy "home" report — the highest-traffic page in this module.
-Multiple report types are all hosted in one controller for historical
-reasons. Access: `operation.report.summa`.
+Легаси "домашний" отчёт — самая высокотрафиковая страница в этом модуле. Несколько типов отчётов размещены в одном контроллере по историческим причинам. Доступ: `operation.report.summa`.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Paid-amount rollup by month, sliced by country/city/key-account. Date range, currency, KA filter. |
-| `actionIndex2` | Alternate layout of the same report (kept for users used to the old grid). |
-| `actionDebtDetails` | Per-subscription debt drill-down. |
-| `actionDebtWithMonth` | Debt aged by month. |
-| `actionCashless` | Cashless-only payment slice (bank wires, card). |
-| `actionDetailsByDiler` | Drill-down per dealer (orders, payments, subscriptions, debt). |
-| `actionDebtByDiler` | Per-dealer outstanding debt rollup. |
-| `actionDetailService` | Service-fee detail (non-licence payment types). |
-| `actionAmountOfSubscribtionByMonth` | Subscription headcount × amount per month. (Yes, "Subscribtion" — typo preserved in the URL.) |
-| `actionAddComment` | Attaches a manager comment to a row (debt explanation). |
-| `actionReportByType` | Generic by-type pivot (filter from the front-end picks the dimension). |
+| `actionIndex` | Ролл-ап оплаченной суммы по месяцам, нарезанный по стране/городу/key-account. Фильтры по диапазону дат, валюте, KA. |
+| `actionIndex2` | Альтернативная раскладка того же отчёта (хранится для пользователей, привыкших к старой сетке). |
+| `actionDebtDetails` | Drill-down долга по подписке. |
+| `actionDebtWithMonth` | Долг по возрасту по месяцам. |
+| `actionCashless` | Срез только безналичных платежей (банковские переводы, карта). |
+| `actionDetailsByDiler` | Drill-down по дилеру (заказы, платежи, подписки, долг). |
+| `actionDebtByDiler` | Ролл-ап непогашенного долга по дилеру. |
+| `actionDetailService` | Деталь платы за услугу (не-лицензионные типы платежей). |
+| `actionAmountOfSubscribtionByMonth` | Headcount подписки × сумма по месяцам. (Да, "Subscribtion" — опечатка сохранена в URL.) |
+| `actionAddComment` | Прикрепляет комментарий менеджера к строке (объяснение долга). |
+| `actionReportByType` | Универсальный pivot по типу (фильтр с фронт-энда выбирает измерение). |
 
-### `PivotController` (6 actions)
+### `PivotController` (6 действий)
 
-Cross-dimensional pivot of payment data. Saves/loads named layouts
-per user. Access: `operation.report.pivot`.
+Кросс-измеренный pivot данных платежей. Сохраняет/загружает именованные раскладки на пользователя. Доступ: `operation.report.pivot`.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render `indexUpdate` view — Vue pivot shell. |
-| `actionFilter` | Returns the dropdown bundle (countrysales, countries, cities, currencies). |
-| `actionGetData` | Aggregates payment rows by the chosen dimension set. |
-| `actionList` | Lists the user's saved pivot layouts. |
-| `actionSave` | Persist a `(name, filters, layout)` triple. |
-| `actionDelete` | Remove a saved layout. |
+| `actionIndex` | Рендерит представление `indexUpdate` — Vue-оболочку pivot. |
+| `actionFilter` | Возвращает связку dropdown (countrysales, страны, города, валюты). |
+| `actionGetData` | Агрегирует строки платежей по выбранному набору измерений. |
+| `actionList` | Перечисляет сохранённые раскладки pivot пользователя. |
+| `actionSave` | Сохраняет тройку `(name, filters, layout)`. |
+| `actionDelete` | Удаляет сохранённую раскладку. |
 
-### `ActiveCustomersController` (7 actions)
+### `ActiveCustomersController` (7 действий)
 
-Active-subscription headcount. The KPI that the SaaS/CS team
-optimises. Access: `operation.report.active.customers` for the main
-view, `operation.report.clients.by.packages` for the per-tariff view.
+Headcount активных подписок. KPI, который оптимизирует команда SaaS/CS. Доступ: `operation.report.active.customers` для главного представления, `operation.report.clients.by.packages` для представления по тарифу.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Main page — active-customers count by country + currency filter. |
-| `actionDetail` | Drill-down to dealer level (filterable by licence type — `Package::getSubscripTypes("all")`). |
-| `actionTariff` | "Clients by package" view (separate access key). |
-| `actionGetData` | Rollup feed for `index`. |
-| `actionGetDetail` | Detail feed for `detail`. |
-| `actionGetTariff` | Per-tariff feed for `tariff`. |
-| `actionGetReport` | Combined report — exports active-customer counts by `(country, tariff, month)`. |
+| `actionIndex` | Главная страница — счёт активных клиентов по стране + фильтр валюты. |
+| `actionDetail` | Drill-down до уровня дилера (фильтруемый по типу лицензии — `Package::getSubscripTypes("all")`). |
+| `actionTariff` | Представление "клиенты по пакету" (отдельный ключ доступа). |
+| `actionGetData` | Ролл-ап фид для `index`. |
+| `actionGetDetail` | Детальный фид для `detail`. |
+| `actionGetTariff` | Фид по тарифу для `tariff`. |
+| `actionGetReport` | Комбинированный отчёт — экспортирует счёт активных клиентов по `(country, tariff, month)`. |
 
-### `KeyAccountController` (5 actions)
+### `KeyAccountController` (5 действий)
 
-KA-manager performance. Shows each KA's book of dealers + the
-distributor split underneath them. Access: `operation.report.key_account`.
+Производительность KA-менеджера. Показывает книгу дилеров каждого KA + разбивку по дистрибьюторам под ним. Доступ: `operation.report.key_account`.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render `indexUpdate` — KA leaderboard shell. |
-| `actionFilter` | Returns the list of managers (`User WHERE ROLE = 9 AND ACTIVE = 1`). |
-| `actionGetData` | KA-level totals — paid, subscribers, churn delta. |
-| `actionGetDataOfDisrtibutor` | (sic) Per-distributor split for the selected KA. |
-| `actionGetDataOfDealer` | Per-dealer drill-down within a distributor. |
+| `actionIndex` | Рендерит `indexUpdate` — оболочку лидерборда KA. |
+| `actionFilter` | Возвращает список менеджеров (`User WHERE ROLE = 9 AND ACTIVE = 1`). |
+| `actionGetData` | Итоги уровня KA — оплачено, подписчики, дельта churn. |
+| `actionGetDataOfDisrtibutor` | (sic) Разбивка по дистрибьютору для выбранного KA. |
+| `actionGetDataOfDealer` | Drill-down по дилеру внутри дистрибьютора. |
 
-Sister: `KeyAccountReriodController` (sic — typo preserved in the
-class name) reports the same KPIs over a `(fromDate, toDate)` window
-instead of "as of now".
+Сибилинг: `KeyAccountReriodController` (sic — опечатка сохранена в имени класса) отчитывается о тех же KPI за окно `(fromDate, toDate)` вместо "на текущий момент".
 
-### `ChurnController` (5 actions)
+### `ChurnController` (5 действий)
 
-Month-on-month churn comparator. For a chosen month it lists dealers
-that paid in `prev_month` but not in `this_month` (or a chosen
-subscription type — agent / supervisor / driver / kpi). Access:
-`operation.report.churn.index`.
+Сравниватель churn месяц-к-месяцу. Для выбранного месяца перечисляет дилеров, которые платили в `prev_month`, но не в `this_month` (или выбранный тип подписки — agent / supervisor / driver / kpi). Доступ: `operation.report.churn.index`.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Renders the churn table — dealers + counts + reasons. |
-| `actionDetail` | Per-dealer drill into the churn (which subscriptions dropped). |
-| `actionGetData` | JSON feed for the table. |
-| `actionAddComment` | Attach a manager note to a churn row. |
-| `actionGetComment` | Read existing comments. |
+| `actionIndex` | Рендерит таблицу churn — дилеры + счёты + причины. |
+| `actionDetail` | Drill по дилеру в churn (какие подписки отвалились). |
+| `actionGetData` | JSON-фид для таблицы. |
+| `actionAddComment` | Прикрепить заметку менеджера к строке churn. |
+| `actionGetComment` | Читать существующие комментарии. |
 
-The default SQL joins `d0_payment`, `d0_subscription`, `d0_package`,
-`d0_diler`, filtered to `pay.TYPE = 10 AND pay.IS_DELETED = 0 AND
-dil.IS_DEMO = 0 AND pay.AMOUNT <> 0`.
+SQL по умолчанию соединяет `d0_payment`, `d0_subscription`, `d0_package`, `d0_diler`, отфильтровано по `pay.TYPE = 10 AND pay.IS_DELETED = 0 AND dil.IS_DEMO = 0 AND pay.AMOUNT <> 0`.
 
-## Other controllers (one-liners)
+## Другие контроллеры (однострочники)
 
-- **`PlanSalesController`** (4) — plan-vs-fact for the salesman role. Filters by city, competitor, salesman. Has a detail drill-down (`actionGetDetail`).
-- **`CatchersController`** (3) — "dealers about to lapse" report. `actionSetFirstSubDate` updates `d0_diler.FIRST_SUB_DATE` when a churned dealer returns.
-- **`KeyAccountReriodController`** (2) — same model as `KeyAccount` but over a `(from_date, to_date)` month window.
-- **`RegionController`** (3) — city-level revenue rollup. `actionGetData` paginated; `actionGetDetail` per-city drill.
-- **`RevenueController`** (2) — daily revenue dashboard for the country slice. Uses `operation.chart.table` access key (legacy).
-- **`DilerReportController`** (3) — per-dealer monthly summary. `actionRun` triggers a background rebuild of the underlying materialised table.
-- **`ClientReportController`** (2) — per-client subscription rollup keyed by month.
-- **`PollReportController`** (3) — internal poll results. Hard-coded role allowlist (3, 4, 5, 7, 9).
-- **`FeedbackController`** (4) — dealer feedback log. Uses `ajaxCrudBehavior`. `actionReturnAjaxForm` is the inline-edit form.
-- **`TgBotController`** (2) — Telegram-bot revenue stats. `actionRun` recomputes `BotStatistic` for the chosen month.
-- **`PLController`** (1) — P&L page shell. Pure render — data is loaded client-side from a tableau-style sheet. Role 3 only.
-- **`QuestController`** (1 sub-action) — `tactical-up-sell` action class, returns the upsell suggestion list for the logged-in KA.
-- **`StatisticController`** (1 sub-action) — `potential-churn` action class. Reads from a pre-computed materialised table.
-- **`ViewController`** (2) — landing pages for the two `actions()`-mapped controllers above (`actionTacticalUpSell`, `actionStatistic`).
+- **`PlanSalesController`** (4) — plan-vs-fact для роли продавца. Фильтры по городу, конкуренту, продавцу. Имеет drill-down (`actionGetDetail`).
+- **`CatchersController`** (3) — отчёт "дилеры на грани просрочки". `actionSetFirstSubDate` обновляет `d0_diler.FIRST_SUB_DATE`, когда отвалившийся дилер возвращается.
+- **`KeyAccountReriodController`** (2) — та же модель, что и `KeyAccount`, но за окно месяцев `(from_date, to_date)`.
+- **`RegionController`** (3) — городской ролл-ап выручки. `actionGetData` постраничный; `actionGetDetail` drill по городу.
+- **`RevenueController`** (2) — дневной дашборд выручки для среза по стране. Использует ключ доступа `operation.chart.table` (легаси).
+- **`DilerReportController`** (3) — месячное резюме по дилеру. `actionRun` триггерит фоновое перестроение underlying-материализованной таблицы.
+- **`ClientReportController`** (2) — ролл-ап подписок по клиенту с ключом месяц.
+- **`PollReportController`** (3) — результаты внутреннего опроса. Жёстко прописанный allowlist ролей (3, 4, 5, 7, 9).
+- **`FeedbackController`** (4) — лог фидбека дилеров. Использует `ajaxCrudBehavior`. `actionReturnAjaxForm` — форма inline-редактирования.
+- **`TgBotController`** (2) — статистика выручки Telegram-бота. `actionRun` пересчитывает `BotStatistic` за выбранный месяц.
+- **`PLController`** (1) — оболочка страницы P&L. Чистый рендер — данные грузятся клиент-сайд из tableau-стиль листа. Только role 3.
+- **`QuestController`** (1 суб-действие) — класс действия `tactical-up-sell`, возвращает список upsell-предложений для залогиненного KA.
+- **`StatisticController`** (1 суб-действие) — класс действия `potential-churn`. Читает из предварительно вычисленной материализованной таблицы.
+- **`ViewController`** (2) — лендинги для двух `actions()`-мапленных контроллеров выше (`actionTacticalUpSell`, `actionStatistic`).
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-| Reads from | Used by |
+| Читает из | Используется |
 |---|---|
-| `operation` (`d0_payment`, `d0_subscription`, `d0_package`) | Every report reads these tables. See [operation module](/docs/sd-billing/modules/operation). |
-| `directory` (`d0_diler`, `d0_distributor`, `d0_dealer_key_account`) | KA mapping and dealer master. |
-| `setting` (`d0_country`, `d0_city`, `d0_currency`) | Filter dropdowns. See [setting module](/docs/sd-billing/modules/setting). |
-| `partner` / `bonus` modules | KA performance KPIs include bonus accruals from `d0_kpi`. |
-| `operation/Blacklist` | `CatchersController` feeds dealers to the blacklist-add flow. |
+| `operation` (`d0_payment`, `d0_subscription`, `d0_package`) | Каждый отчёт читает эти таблицы. См. [модуль operation](/docs/sd-billing/modules/operation). |
+| `directory` (`d0_diler`, `d0_distributor`, `d0_dealer_key_account`) | Маппинг KA и мастер дилеров. |
+| `setting` (`d0_country`, `d0_city`, `d0_currency`) | Dropdowns фильтров. См. [модуль setting](/docs/sd-billing/modules/setting). |
+| модули `partner` / `bonus` | KPI производительности KA включает бонусные начисления из `d0_kpi`. |
+| `operation/Blacklist` | `CatchersController` поставляет дилеров в поток добавления в blacklist. |
 
-This module does **not write** to any dealer / ledger table — only to
-its own `d0_report_*` config tables (saved pivots, comments) and to
-`d0_diler.FIRST_SUB_DATE` (a single-column update from `Catchers`).
+Этот модуль **не пишет** ни в одну дилерскую/журнальную таблицу — только в свои собственные таблицы конфигурации `d0_report_*` (сохранённые pivot'ы, комментарии) и в `d0_diler.FIRST_SUB_DATE` (обновление одной колонки из `Catchers`).
 
-## Gotchas
+## Подводные камни
 
-- **Access keys use `operation.report.*`, not `report.*`.** Historical
-  wart from when this module was nested under `operation`. Adding a
-  new action under a fresh `report.*` key will silently 403 because
-  no RBAC row points to it.
-- **`actionAmountOfSubscribtionByMonth` is a typo.** URL is wired up
-  with the misspelling. Front-end links must match exactly.
-- **`Reriod` is a typo, not "period".** `KeyAccountReriodController`
-  is the spelling in the controller class and the URL — don't rename
-  without a migration of the access-control rows.
-- **`PollReportController` uses old-style `accessRules()`.** It
-  bypasses `Access::check` and trusts the Yii role-id list (3, 4, 5,
-  7, 9). Adding a new role needs the array updated by hand.
-- **No caching.** Every page-load re-runs the SQL. The biggest
-  reports (`ActiveCustomers` per-tariff, `Pivot`) can take 5-10s on a
-  loaded HQ DB. Tune indexes, not the controller.
-- **`actionRun` on `DilerReportController` and `TgBotController` is
-  expensive.** They rebuild materialised summary tables. Don't expose
-  them on public routes; gate behind admin and run from the operator
-  console.
-- **`QuestController` and `StatisticController` only have one action
-  each.** They live in their own controllers (instead of being on
-  `ReportController`) because they back full-screen Vue apps with
-  their own JS bundle. Don't merge them.
-- **`PLController` is a render-only shell.** All data is loaded
-  client-side. If the page is blank, look in the browser network tab
-  — it's a JS fetch, not a server-side issue.
-- **`CatchersController` mutates `d0_diler`.** `actionSetFirstSubDate`
-  is the only write in the module — it updates a single column on the
-  dealer row. Other writes (saved pivot, comments) hit `d0_report_*`.
+- **Ключи доступа используют `operation.report.*`, не `report.*`.** Исторический недочёт от того, как этот модуль был вложен в `operation`. Добавление нового действия под свежим ключом `report.*` тихо вернёт 403, потому что нет RBAC-строки, указывающей на него.
+- **`actionAmountOfSubscribtionByMonth` — опечатка.** URL подключён с орфографической ошибкой. Front-end ссылки должны точно совпадать.
+- **`Reriod` — опечатка, не "period".** `KeyAccountReriodController` — это написание в классе контроллера и URL — не переименовывайте без миграции строк управления доступом.
+- **`PollReportController` использует старостильный `accessRules()`.** Он обходит `Access::check` и доверяет списку ID ролей Yii (3, 4, 5, 7, 9). Добавление новой роли требует обновления массива вручную.
+- **Нет кеширования.** Каждая загрузка страницы повторно запускает SQL. Самые большие отчёты (`ActiveCustomers` по тарифу, `Pivot`) могут занимать 5-10 секунд на загруженной HQ-БД. Настраивайте индексы, не контроллер.
+- **`actionRun` в `DilerReportController` и `TgBotController` дорогой.** Они перестраивают материализованные сводные таблицы. Не экспонируйте их на публичных маршрутах; гейтьте за админом и запускайте из оператор-консоли.
+- **`QuestController` и `StatisticController` имеют только одно действие каждый.** Они живут в своих собственных контроллерах (вместо того чтобы быть на `ReportController`), потому что они стоят за полноэкранными Vue-приложениями со своим JS-бандлом. Не сливайте их.
+- **`PLController` — оболочка только для рендера.** Все данные грузятся клиент-сайд. Если страница пустая, смотрите в network-таб браузера — это JS fetch, не server-side проблема.
+- **`CatchersController` мутирует `d0_diler`.** `actionSetFirstSubDate` — единственная запись в модуле — обновляет одну колонку в строке дилера. Другие записи (сохранённый pivot, комментарии) попадают в `d0_report_*`.
 
-## See also
+## См. также
 
-- [operation module](/docs/sd-billing/modules/operation) — the source of every paid-amount row this module reports on
-- [setting module](/docs/sd-billing/modules/setting) — country / currency reference data
-- [subscription-flow](/docs/sd-billing/subscription-flow) — lifecycle these reports observe
-- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — how the amounts are normalised
-- [dashboard](/docs/sd-billing/dashboard) — the high-level dashboard built on top of these reports
-- [sd-main `report` module](/docs/modules/report) — per-tenant dealer-facing reports (different scope)
-- [sd-cs `report` module](/docs/sd-cs/modules/report) — cross-dealer ops reports at HQ
+- [модуль operation](/docs/sd-billing/modules/operation) — источник каждой строки оплаченной суммы, о которой отчитывается этот модуль
+- [модуль setting](/docs/sd-billing/modules/setting) — справочные данные страны/валюты
+- [subscription-flow](/docs/sd-billing/subscription-flow) — жизненный цикл, наблюдаемый этими отчётами
+- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — как нормализуются суммы
+- [dashboard](/docs/sd-billing/dashboard) — высокоуровневый дашборд, построенный поверх этих отчётов
+- [модуль `report` sd-main](/docs/modules/report) — отчёты для дилеров на тенанта (другой scope)
+- [модуль `report` sd-cs](/docs/sd-cs/modules/report) — кросс-дилер ops-отчёты в HQ

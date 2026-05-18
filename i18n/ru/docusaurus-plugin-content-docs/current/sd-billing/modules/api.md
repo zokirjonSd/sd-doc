@@ -1,190 +1,190 @@
 ---
 sidebar_position: 5
-title: api module
+title: модуль api
 audience: [engineering, integrations, payments]
-summary: Inbound HTTP entry point for sd-billing. Hosts payment-gateway webhooks (Click, Payme, Paynet), 1C settlement uploads, mobile app login, license-push consumers in sd-main, SMS gateway callbacks, host heartbeat collection, and the Telegram bot relays.
+summary: Входная HTTP-точка для sd-billing. Размещает вебхуки платёжных шлюзов (Click, Payme, Paynet), загрузки расчётов от 1С, авторизацию мобильного приложения, потребителей license-push в sd-main, колбэки SMS-шлюза, сбор heartbeat'ов хостов и реле Telegram-ботов.
 topics: [sd-billing, api, integrations, webhooks, license, payments]
 ---
 
-# sd-billing `api` module
+# Модуль `api` в sd-billing
 
-The `api` module is sd-billing's outward-facing entrypoint. Every system that needs to push data into billing - payment gateways, 1C, the sd-app mobile client, the SMS provider, the host heartbeat collector, and the Telegram bots - lands here. Each controller picks its own auth scheme, so the module is best read as eleven independent endpoint families that happen to live under `/api/`.
+Модуль `api` — внешняя точка входа sd-billing. Каждая система, которой нужно пушить данные в биллинг — платёжные шлюзы, 1С, мобильный клиент sd-app, SMS-провайдер, сборщик heartbeat хостов и Telegram-боты — попадает сюда. Каждый контроллер выбирает свою схему авторизации, поэтому модуль лучше читать как одиннадцать независимых семейств эндпоинтов, которые случайно живут под `/api/`.
 
-Eleven controllers, forty-three actions. Auth varies per controller: hard-coded `TOKEN` constant for license endpoints, gateway signature verification for payments, fixed-user `UserIdentity("sd","sd")` for the SMS gateway, HTTP Basic for the Quest panel, and bearer-token for host operations.
+Одиннадцать контроллеров, сорок три действия. Авторизация варьируется по контроллеру: захардкоженная константа `TOKEN` для license-эндпоинтов, проверка подписи шлюза для платежей, фиксированный пользователь `UserIdentity("sd","sd")` для SMS-шлюза, HTTP Basic для панели Quest и bearer-токен для операций с хостами.
 
-## Key features
+## Ключевые возможности
 
-| Feature | What it does | Caller |
+| Возможность | Что делает | Вызывающий |
 |---|---|---|
-| License queries and mutations | 15 read/write endpoints used by every sd-main tenant for licence sync, package buy, package change, payment list, distributor revise | sd-main `LicenseService` |
-| Mobile app auth and SQL execute | Login by `LOGIN`/`PASSWORD` (md5), issue a TOKEN, run free-form SQL against billing DB | sd-app desktop client |
-| 1C cashless settlement upload | Bulk-insert `Payment` rows by INN, validate currency and date, return per-row errors | 1C nightly job |
-| 1C subscription export | Return all subscriptions for a date range, used by accountants to reconcile against bank statements | 1C reporting |
-| Click webhook | Prepare/Confirm pair, `checkSign` against gateway secret, post a `Payment` and call `Diler::deleteLicense` | Click gateway |
-| Payme webhook | JSON-RPC dispatched to `PaymeHelper::run()` from the `api.helpers` namespace | Payme gateway |
-| Paynet webhook | SOAP server bound to `paynetuz/services/PaynetService`, WSDL at `PAYNET_WSDL_URL` | Paynet gateway |
-| SMS gateway adapter | Bridge to Eskiz/Mobizon - template CRUD, batch send, delivery callback (DLR) | SMS dashboard + Eskiz |
-| Host heartbeat | Bearer-token API. Auth, list active hosts, fan-out activity collector across every tenant, per-host detail | internal scheduler |
-| Quest panel | HTTP Basic auth, computes KPI panels (price, idokon, ibox, NP, churn, net-sale, golden) for an exec dashboard | external dashboard tool |
-| Info endpoint | Dealer lookup by ID or host, plus two long-running Telegram-bot handlers (SD-token issue, password reset) | sd-main tenants + Telegram |
+| Запросы и мутации лицензий | 15 read/write эндпоинтов, используемых каждым тенантом sd-main для синхронизации лицензий, покупки пакетов, смены пакета, списка платежей, ревизии дистрибьютора | sd-main `LicenseService` |
+| Авторизация мобильного приложения и выполнение SQL | Вход по `LOGIN`/`PASSWORD` (md5), выдача TOKEN, выполнение свободного SQL по БД биллинга | desktop-клиент sd-app |
+| Загрузка безналичных расчётов от 1С | Массовая вставка строк `Payment` по ИНН, валидация валюты и даты, возврат ошибок по строкам | ночная задача 1С |
+| Экспорт подписок для 1С | Возвращает все подписки за диапазон дат, используется бухгалтерами для сверки с банковскими выписками | отчётность 1С |
+| Вебхук Click | Пара Prepare/Confirm, `checkSign` против секрета шлюза, постит `Payment` и вызывает `Diler::deleteLicense` | шлюз Click |
+| Вебхук Payme | JSON-RPC, диспетчеризованный в `PaymeHelper::run()` из пространства имён `api.helpers` | шлюз Payme |
+| Вебхук Paynet | SOAP-сервер, привязанный к `paynetuz/services/PaynetService`, WSDL по `PAYNET_WSDL_URL` | шлюз Paynet |
+| Адаптер SMS-шлюза | Мост к Eskiz/Mobizon — CRUD шаблонов, пакетная отправка, колбэк доставки (DLR) | дашборд SMS + Eskiz |
+| Heartbeat хостов | API с bearer-токеном. Авторизация, список активных хостов, fan-out коллектор активности по всем тенантам, детали по хосту | внутренний планировщик |
+| Панель Quest | HTTP Basic авторизация, считает KPI-панели (price, idokon, ibox, NP, churn, net-sale, golden) для exec-дашборда | внешний дашборд-инструмент |
+| Эндпоинт Info | Поиск дилера по ID или хосту, плюс два долгоживущих обработчика Telegram-бота (выдача SD-токена, сброс пароля) | тенанты sd-main + Telegram |
 
-## Folder
+## Каталог
 
 ```
 protected/modules/api/
   controllers/
-    AppController.php          (3 actions)  - sd-app login + SQL exec
-    Api1CController.php        (4 actions)  - 1C cashless + subscriptions
-    LicenseController.php      (15 actions) - licence sync to sd-main
-    ClickController.php        (1 action)   - Click prepare/confirm
-    PaymeController.php        (1 action)   - Payme JSON-RPC
-    PaynetController.php       (1 action)   - Paynet SOAP
-    SmsController.php          (9 actions)  - SMS templates + delivery
-    HostController.php         (4 actions)  - host heartbeat
-    QuestController.php        (2 actions)  - KPI panels
-    InfoController.php         (3 actions)  - dealer info + Telegram bots
-    MaintenanceController.php.absolute        - disabled / archived
+    AppController.php          (3 действия)  - авторизация sd-app + SQL exec
+    Api1CController.php        (4 действия)  - безналичные 1С + подписки
+    LicenseController.php      (15 действий) - синхронизация лицензий с sd-main
+    ClickController.php        (1 действие)  - Click prepare/confirm
+    PaymeController.php        (1 действие)  - Payme JSON-RPC
+    PaynetController.php       (1 действие)  - Paynet SOAP
+    SmsController.php          (9 действий)  - шаблоны SMS + доставка
+    HostController.php         (4 действия)  - heartbeat хостов
+    QuestController.php        (2 действия)  - KPI-панели
+    InfoController.php         (3 действия)  - инфо о дилере + Telegram-боты
+    MaintenanceController.php.absolute        - отключён / архивирован
   helpers/
-    PaymeHelper.php                          - Payme JSON-RPC dispatcher
+    PaymeHelper.php                          - диспетчер Payme JSON-RPC
   components/
     sendSuccessResponse / sendFailResponse helpers
 ```
 
-The `.absolute` suffix on `MaintenanceController.php.absolute` means the file is excluded from Yii's class autoload - it's archived, not live.
+Суффикс `.absolute` в `MaintenanceController.php.absolute` означает, что файл исключён из автозагрузки классов Yii — он архивирован, не активен.
 
-## Controllers
+## Контроллеры
 
-| Controller | Purpose | Actions | Auth |
+| Контроллер | Назначение | Действия | Авторизация |
 |---|---|---|---|
-| `AppController` | sd-app desktop client | `actionAuth`, `actionGetPrinters`, `actionExecute` | md5 password to issue TOKEN, then TOKEN on every call |
-| `Api1CController` | 1C accounting integration | `actionIndex`, `actionAddCashless`, `actionGetSubscriptionsOld`, `actionGetSubscriptions` | Basic-style login+password, validated through `UserIdentity` |
-| `LicenseController` | License sync, distrubuted across all sd-main tenants | 15 actions - see [license-push workflow](../workflows/license-push.md) | hard-coded `const TOKEN = "2Mhoba9PjqmBBY7srSrRciAvdbAB3ALG"` |
-| `ClickController` | Click gateway webhook | `actionIndex` (handles both `ACTION_PREPARE` and confirm) | `ClickTransaction::checkSign` plus fixed `UserIdentity("click")` |
-| `PaymeController` | Payme JSON-RPC webhook | `actionIndex` (delegates to `PaymeHelper::run`) | Payme HMAC, verified inside helper |
-| `PaynetController` | Paynet SOAP webhook | `actionIndex` (binds `PaynetService` to SoapServer) | fixed `UserIdentity("paynet")`; signature inside SOAP body |
-| `SmsController` | SMS gateway control plane | 9 actions for templates, packages, send, callback | `init()` logs in as fixed `UserIdentity("sd","sd")` |
-| `HostController` | Cross-tenant host telemetry | `actionAuth`, `actionActiveHosts`, `actionActivities`, `actionActivityByHost` | bearer token issued by `actionAuth`, validated by `validateToken()` |
-| `QuestController` | KPI panel feed | `actionIndex`, `actionDetail` | HTTP Basic, username + `User.TOKEN` |
-| `InfoController` | Dealer info + Telegram bots | `actionIndex`, `actionSdToken`, `actionChangePassword` | unauthenticated; Telegram bots gate by chat membership and `User.PHONE_NUMBER` |
+| `AppController` | Desktop-клиент sd-app | `actionAuth`, `actionGetPrinters`, `actionExecute` | md5-пароль для выдачи TOKEN, затем TOKEN на каждый вызов |
+| `Api1CController` | Интеграция с 1С | `actionIndex`, `actionAddCashless`, `actionGetSubscriptionsOld`, `actionGetSubscriptions` | Basic-подобный login+password, проверенный через `UserIdentity` |
+| `LicenseController` | Синхронизация лицензий, распределённая по всем тенантам sd-main | 15 действий — см. [workflow license-push](../workflows/license-push.md) | захардкоженная `const TOKEN = "2Mhoba9PjqmBBY7srSrRciAvdbAB3ALG"` |
+| `ClickController` | Вебхук шлюза Click | `actionIndex` (обрабатывает и `ACTION_PREPARE`, и confirm) | `ClickTransaction::checkSign` плюс фиксированный `UserIdentity("click")` |
+| `PaymeController` | Вебхук JSON-RPC Payme | `actionIndex` (делегирует `PaymeHelper::run`) | HMAC Payme, проверяемый внутри хелпера |
+| `PaynetController` | Вебхук SOAP Paynet | `actionIndex` (привязывает `PaynetService` к SoapServer) | фиксированный `UserIdentity("paynet")`; подпись внутри тела SOAP |
+| `SmsController` | Control plane SMS-шлюза | 9 действий для шаблонов, пакетов, отправки, колбэка | `init()` логинит как фиксированного `UserIdentity("sd","sd")` |
+| `HostController` | Кросс-тенантная телеметрия хостов | `actionAuth`, `actionActiveHosts`, `actionActivities`, `actionActivityByHost` | bearer-токен, выданный `actionAuth`, проверенный `validateToken()` |
+| `QuestController` | Фид KPI-панели | `actionIndex`, `actionDetail` | HTTP Basic, username + `User.TOKEN` |
+| `InfoController` | Инфо о дилере + Telegram-боты | `actionIndex`, `actionSdToken`, `actionChangePassword` | без авторизации; Telegram-боты гейтят по членству в чате и `User.PHONE_NUMBER` |
 
-### `LicenseController` actions
+### Действия `LicenseController`
 
-15 actions, each protected by a single shared `const TOKEN`. This is the workhorse of the module - every tenant in the sd-main fleet calls these endpoints to sync licence state. The full payload schemas, ordering, and side-effects live in the dedicated workflow page; this table is just an index.
+15 действий, каждое защищено одной общей `const TOKEN`. Это рабочая лошадка модуля — каждый тенант в парке sd-main вызывает эти эндпоинты для синхронизации состояния лицензий. Полные схемы payload, порядок и побочные эффекты живут на отдельной странице workflow; эта таблица — только индекс.
 
-| Action | Method | Used for |
+| Действие | Метод | Используется для |
 |---|---|---|
-| `actionIndex` | POST | Return licence rows for one dealer |
-| `actionIndexBatch` | POST | Return licence rows for many dealers in one call |
-| `actionPackages` | POST | List packages available to a dealer |
-| `actionBotPackages` | POST | Bot-only package list (subset for Telegram-bought packages) |
-| `actionHalfPackages` | POST | Half-priced upgrade packages |
-| `actionBuyPackages` | POST | Apply a package purchase. Logs in as `UserIdentity("sd","sd")` to write Subscription |
-| `actionChangePackage` | POST | Change current package on existing subscription |
-| `actionRevise` | POST | Reconcile balance after manual intervention |
-| `actionPayments` | POST | List payments for a dealer |
-| `actionCheckMin` | POST | Check minimum-balance compliance |
-| `actionBonusPackages` | POST | List bonus packages |
-| `actionExchangeable` | POST | List exchangeable subscription pairs |
-| `actionExchange` | POST | Apply a subscription exchange. Logs in as `UserIdentity("sd","sd")` |
-| `actionDistrRevise` | POST | Distributor-wide reconcile |
-| `actionDeleteOne` | POST | Delete a single licence row |
+| `actionIndex` | POST | Возвращает строки лицензий для одного дилера |
+| `actionIndexBatch` | POST | Возвращает строки лицензий для многих дилеров одним вызовом |
+| `actionPackages` | POST | Список пакетов, доступных дилеру |
+| `actionBotPackages` | POST | Список пакетов только для бота (подмножество пакетов, купленных через Telegram) |
+| `actionHalfPackages` | POST | Пакеты обновления за полцены |
+| `actionBuyPackages` | POST | Применяет покупку пакета. Логинит как `UserIdentity("sd","sd")` для записи Subscription |
+| `actionChangePackage` | POST | Сменить текущий пакет на существующей подписке |
+| `actionRevise` | POST | Сверка баланса после ручного вмешательства |
+| `actionPayments` | POST | Список платежей для дилера |
+| `actionCheckMin` | POST | Проверка соответствия минимальному балансу |
+| `actionBonusPackages` | POST | Список бонусных пакетов |
+| `actionExchangeable` | POST | Список обменных пар подписок |
+| `actionExchange` | POST | Применить обмен подпиской. Логинит как `UserIdentity("sd","sd")` |
+| `actionDistrRevise` | POST | Сверка по дистрибьютору |
+| `actionDeleteOne` | POST | Удалить одну строку лицензии |
 
-See [license-push workflow](../workflows/license-push.md) for the full call sequence, retry semantics, and the role of the `TOKEN` constant.
+См. [workflow license-push](../workflows/license-push.md) для полной последовательности вызовов, семантики ретраев и роли константы `TOKEN`.
 
-### `HostController` actions
+### Действия `HostController`
 
-The host-telemetry surface. Bearer-token auth, plus a hard cutoff that blocks every action except `actionAuth` during peak hours (08:00 - 19:00 server time). The cutoff is enforced by `beforeAction` calling `checkPeakHours()` which returns HTTP 403 if the current hour is inside the window.
+Поверхность телеметрии хостов. Bearer-токен авторизация плюс жёсткое отсечение, которое блокирует каждое действие, кроме `actionAuth` в пиковые часы (08:00 — 19:00 по серверному времени). Отсечение реализовано в `beforeAction`, вызывающем `checkPeakHours()`, который возвращает HTTP 403, если текущий час внутри окна.
 
-| Action | Method | What it does |
+| Действие | Метод | Что делает |
 |---|---|---|
-| `actionAuth` | POST | Login by `LOGIN`/`PASSWORD` (md5), generate a fresh token via `User::generateToken`, return it. Bypasses the peak-hour gate |
-| `actionActiveHosts` | GET | List every `Diler` with `STATUS = STATUS_ACTIVE`. Returns `[id, host, domain]` per row |
-| `actionActivities` | GET | Fan-out collector. For every active host with a domain, calls `{$host->DOMAIN}/api/analytics?date_from&date_to` using `curl_multi_*`, HTTP Basic with `billing:F0X86tLD...`. Collects results and per-host errors |
-| `actionActivityByHost` | GET | Per-host detail. Routes to `/api/analytics/ordersByDay` or `/api/analytics/ordersByCategory` based on `by` parameter |
+| `actionAuth` | POST | Вход по `LOGIN`/`PASSWORD` (md5), генерация свежего токена через `User::generateToken`, возврат его. Обходит гейт пиковых часов |
+| `actionActiveHosts` | GET | Список всех `Diler` со `STATUS = STATUS_ACTIVE`. Возвращает `[id, host, domain]` на строку |
+| `actionActivities` | GET | Fan-out коллектор. Для каждого активного хоста с доменом вызывает `{$host->DOMAIN}/api/analytics?date_from&date_to` через `curl_multi_*`, HTTP Basic с `billing:F0X86tLD...`. Собирает результаты и ошибки по хостам |
+| `actionActivityByHost` | GET | Детали по хосту. Маршрутизирует в `/api/analytics/ordersByDay` или `/api/analytics/ordersByCategory` в зависимости от параметра `by` |
 
-Auth detail: the token is `User.TOKEN` matched out of `Authorization: Bearer <token>`. The same column is reused by `AppController::actionExecute`, `QuestController::validateCredentials`, and elsewhere - rotate one and the others break.
+Детали авторизации: токен — это `User.TOKEN`, извлечённый из `Authorization: Bearer <token>`. Эта же колонка переиспользуется в `AppController::actionExecute`, `QuestController::validateCredentials` и других местах — поверните один и сломаете остальные.
 
-### `AppController` actions
+### Действия `AppController`
 
-Three actions used by the legacy sd-app desktop client.
+Три действия, используемые легаси desktop-клиентом sd-app.
 
-| Action | Method | What it does |
+| Действие | Метод | Что делает |
 |---|---|---|
-| `actionAuth` | POST | Login by `LOGIN`/`PASSWORD` (md5 compared against `User.PASSWORD`). On success generates a fresh token via `User.generateToken`. POST-only |
-| `actionGetPrinters` | GET | Returns the full `d0_printers` table as JSON - id, model, dpi, width, char_per_line, char_encoding, charset_id. No auth. Kept "because agent app still uses it" per inline comment |
-| `actionExecute` | POST | Accepts free-form `sql` and a `token`. Validates token against `User.TOKEN`, then runs the SQL via `Yii::app()->db->createCommand`. Returns rows or the exception message. Security landmine - see below |
+| `actionAuth` | POST | Вход по `LOGIN`/`PASSWORD` (md5 сравнивается с `User.PASSWORD`). При успехе генерирует свежий токен через `User.generateToken`. Только POST |
+| `actionGetPrinters` | GET | Возвращает всю таблицу `d0_printers` в JSON — id, model, dpi, width, char_per_line, char_encoding, charset_id. Без авторизации. Сохранено "потому что приложение агента всё ещё это использует" по inline-комментарию |
+| `actionExecute` | POST | Принимает свободный `sql` и `token`. Валидирует токен по `User.TOKEN`, затем запускает SQL через `Yii::app()->db->createCommand`. Возвращает строки или сообщение об исключении. Минное поле безопасности — см. ниже |
 
-### `Api1CController` actions
+### Действия `Api1CController`
 
-| Action | Method | What it does |
+| Действие | Метод | Что делает |
 |---|---|---|
-| `actionIndex` | POST | Health probe. Calls `checkAuth` then returns success |
-| `actionAddCashless` | POST | Bulk-insert cashless payments. Body is an array of `{inn, payment_1c, amount, currency, date, comment}`. Per-row validation (inn non-empty, amount > 0, valid date). Inserts a `Payment` per row with `TYPE = TYPE_CASHLESS`. Returns per-row errors |
-| `actionGetSubscriptionsOld` | POST | Legacy subscription export by date |
-| `actionGetSubscriptions` | POST | Current subscription export by date. Returns flat `Subscription` rows used for accountant reconciliation |
+| `actionIndex` | POST | Проба здоровья. Вызывает `checkAuth`, затем возвращает успех |
+| `actionAddCashless` | POST | Массовая вставка безналичных платежей. Тело — массив `{inn, payment_1c, amount, currency, date, comment}`. Валидация по строкам (inn непустой, amount > 0, валидная дата). Вставляет `Payment` на строку с `TYPE = TYPE_CASHLESS`. Возвращает ошибки по строкам |
+| `actionGetSubscriptionsOld` | POST | Легаси-экспорт подписок по дате |
+| `actionGetSubscriptions` | POST | Текущий экспорт подписок по дате. Возвращает плоские строки `Subscription`, используемые для сверки бухгалтером |
 
-`checkAuth` reads `login`/`password` from headers or body, looks the user up, calls `UserIdentity` to start a session, and `_sendFailResponse(401, ...)` on miss.
+`checkAuth` читает `login`/`password` из заголовков или тела, ищет пользователя, вызывает `UserIdentity` для запуска сессии, и `_sendFailResponse(401, ...)` при промахе.
 
-### `ClickController`, `PaymeController`, `PaynetController` actions
+### Действия `ClickController`, `PaymeController`, `PaynetController`
 
-Each gateway exposes a single `actionIndex` and dispatches internally. The deep flows live in [payment-gateways](../payment-gateways.md). Summary:
+Каждый шлюз экспонирует один `actionIndex` и диспетчеризует внутри. Глубокие потоки живут в [payment-gateways](../payment-gateways.md). Резюме:
 
-| Controller | What `actionIndex` does |
+| Контроллер | Что делает `actionIndex` |
 |---|---|
-| `ClickController` | Reads `$_REQUEST`. Calls `ClickTransaction::checkSign` against the merchant key. Branches on `data['action']` - prepare creates `ClickTransaction(STATUS=PREPARE)`, confirm flips it to `COMPLETE`, posts a `Payment(TYPE=CLICKONLINE)`, calls `Diler::deleteLicense()`. Sends error codes -1, -2, -4, -5, -6, -8, -9 by JSON-RPC convention |
-| `PaymeController` | Imports `api.helpers.PaymeHelper` and calls `(new PaymeHelper())->run()`. The helper parses JSON-RPC, dispatches `CheckPerformTransaction`, `CreateTransaction`, `PerformTransaction`, `CancelTransaction`, etc. HMAC is verified inside the helper |
-| `PaynetController` | Sets `Content-Type: text/xml`, logs in as `UserIdentity("paynet")`, instantiates `SoapServer(PAYNET_WSDL_URL)` and binds `PaynetService` from `extensions/paynetuz` |
+| `ClickController` | Читает `$_REQUEST`. Вызывает `ClickTransaction::checkSign` против ключа мерчанта. Ветвится по `data['action']` — prepare создаёт `ClickTransaction(STATUS=PREPARE)`, confirm переключает его в `COMPLETE`, постит `Payment(TYPE=CLICKONLINE)`, вызывает `Diler::deleteLicense()`. Отправляет коды ошибок -1, -2, -4, -5, -6, -8, -9 по соглашению JSON-RPC |
+| `PaymeController` | Импортирует `api.helpers.PaymeHelper` и вызывает `(new PaymeHelper())->run()`. Хелпер парсит JSON-RPC, диспетчеризует `CheckPerformTransaction`, `CreateTransaction`, `PerformTransaction`, `CancelTransaction` и т. д. HMAC проверяется внутри хелпера |
+| `PaynetController` | Устанавливает `Content-Type: text/xml`, логинит как `UserIdentity("paynet")`, создаёт `SoapServer(PAYNET_WSDL_URL)` и привязывает `PaynetService` из `extensions/paynetuz` |
 
-### `SmsController` actions
+### Действия `SmsController`
 
-`init()` runs before every action - it logs in as the fixed `sd` user. So every action effectively runs with admin privileges, and there is no per-caller auth. Whoever can reach the URL can call these.
+`init()` запускается перед каждым действием — он логинит как фиксированного пользователя `sd`. Поэтому каждое действие эффективно работает с правами админа, и нет авторизации по вызывающему. Кто может достичь URL — тот может вызывать эти действия.
 
-| Action | Method | What it does |
+| Действие | Метод | Что делает |
 |---|---|---|
-| `actionPackages` | POST | List `SmsPackage` rows joined with currency. Filter by `currency` |
-| `actionCreateTemplate` | POST | Create an `SmsTemplate` for a dealer |
-| `actionCheckingTemplates` | POST | Verify templates against provider catalog |
-| `actionBuySmsPackage` | POST | Sell an SMS package - decrement balance, increment `Diler.SMS_COUNT` |
-| `actionOne` | POST | Send a single SMS now |
-| `actionSend` | POST | Schedule a batch send |
-| `actionSendingForward` | POST | Forward already-sent SMS records to provider for resend |
-| `actionBoughtSmsPackages` | POST | List packages a dealer has bought |
-| `actionCallback` | POST | DLR webhook - provider calls this with delivery status per SMS |
+| `actionPackages` | POST | Список строк `SmsPackage`, объединённых с валютой. Фильтр по `currency` |
+| `actionCreateTemplate` | POST | Создать `SmsTemplate` для дилера |
+| `actionCheckingTemplates` | POST | Проверить шаблоны против каталога провайдера |
+| `actionBuySmsPackage` | POST | Продать SMS-пакет — уменьшить баланс, увеличить `Diler.SMS_COUNT` |
+| `actionOne` | POST | Отправить одну SMS прямо сейчас |
+| `actionSend` | POST | Запланировать пакетную отправку |
+| `actionSendingForward` | POST | Переслать уже отправленные записи SMS провайдеру для повторной отправки |
+| `actionBoughtSmsPackages` | POST | Список купленных дилером пакетов |
+| `actionCallback` | POST | Вебхук DLR — провайдер вызывает это со статусом доставки по SMS |
 
-### `QuestController` actions
+### Действия `QuestController`
 
-| Action | Method | What it does |
+| Действие | Метод | Что делает |
 |---|---|---|
-| `actionIndex` | GET | Returns KPI bundle `{price, idokon, ibox, np, churn, up-sall, net-sale, golden}`. Each calculator is a private method on the controller |
-| `actionDetail` | POST | Drill-down for a specific KPI type. Currently implements `type=net-sale` only |
+| `actionIndex` | GET | Возвращает связку KPI `{price, idokon, ibox, np, churn, up-sall, net-sale, golden}`. Каждый калькулятор — приватный метод контроллера |
+| `actionDetail` | POST | Drill-down для конкретного типа KPI. Сейчас реализован только `type=net-sale` |
 
-Auth is HTTP Basic - the `Authorization: Basic <base64>` header is decoded to `username:token`. `username` matches `User.LOGIN`, `token` matches `User.TOKEN` exactly (no hashing). User must be active.
+Авторизация — HTTP Basic: заголовок `Authorization: Basic <base64>` декодируется в `username:token`. `username` совпадает с `User.LOGIN`, `token` совпадает с `User.TOKEN` точно (без хеширования). Пользователь должен быть активен.
 
-### `InfoController` actions
+### Действия `InfoController`
 
-| Action | Method | What it does |
+| Действие | Метод | Что делает |
 |---|---|---|
-| `actionIndex` | POST | Dealer lookup. Body `{dealer_id, host}`. Falls back to host if `dealer_id` is empty. Returns `{id, host, domain, is_demo, status, db_name, db_status}` plus `{max_id, min_id}` across all dealers |
-| `actionSdToken` | POST | Telegram bot webhook for the "Get Token" bot. Reads `php://input` as Telegram update, dispatches `/start`, `/mychatid`, `Get Token`, contact-share, and dealer-name commands. On success, issues a one-hour SD-token via `Distr::getSdToken` and replies with a deep-link |
-| `actionChangePassword` | POST | Telegram bot webhook for the password-reset bot. Identifies the user by contact-share, generates a fresh 10-char password, writes it to `User.PASSWORD` (md5), replies with the plaintext password in a spoiler. Logs the reply payload to `/log/password/<USER_ID>.txt` |
+| `actionIndex` | POST | Поиск дилера. Тело `{dealer_id, host}`. Откатывается к host'у, если `dealer_id` пустой. Возвращает `{id, host, domain, is_demo, status, db_name, db_status}` плюс `{max_id, min_id}` по всем дилерам |
+| `actionSdToken` | POST | Вебхук Telegram-бота для бота "Get Token". Читает `php://input` как обновление Telegram, диспетчеризует `/start`, `/mychatid`, `Get Token`, поделиться контактом и команды названия дилера. При успехе выдаёт одночасовой SD-токен через `Distr::getSdToken` и отвечает deep-link'ом |
+| `actionChangePassword` | POST | Вебхук Telegram-бота для бота сброса пароля. Идентифицирует пользователя по contact-share, генерирует свежий 10-символьный пароль, пишет его в `User.PASSWORD` (md5), отвечает паролем в открытом виде в спойлере. Логирует payload ответа в `/log/password/<USER_ID>.txt` |
 
-Both Telegram handlers carry hard-coded bot tokens in the controller body - see [security landmines](../security-landmines.md).
+Оба обработчика Telegram несут захардкоженные токены ботов в теле контроллера — см. [security landmines](../security-landmines.md).
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
 ```mermaid
 flowchart LR
-  A[sd-main tenants] -->|TOKEN const| L[LicenseController]
+  A[Тенанты sd-main] -->|константа TOKEN| L[LicenseController]
   A -->|md5 + token| App[AppController]
-  C[Click gateway] -->|checkSign| Cl[ClickController]
-  Pm[Payme gateway] -->|HMAC| Py[PaymeController]
-  Pn[Paynet gateway] -->|SOAP| Pa[PaynetController]
-  C1[1C nightly job] -->|user+pass| C1c[Api1CController]
+  C[Шлюз Click] -->|checkSign| Cl[ClickController]
+  Pm[Шлюз Payme] -->|HMAC| Py[PaymeController]
+  Pn[Шлюз Paynet] -->|SOAP| Pa[PaynetController]
+  C1[Ночная задача 1С] -->|user+pass| C1c[Api1CController]
   Eskiz[Eskiz/Mobizon] -->|DLR| Sm[SmsController]
-  Tg[Telegram bots] -->|chat_id| In[InfoController]
-  Sch[Internal scheduler] -->|Bearer token| Hc[HostController]
-  Hc -->|HTTP Basic billing user| Tn[Every sd-main tenant /api/analytics]
-  Qd[External KPI dashboard] -->|Basic auth| Q[QuestController]
+  Tg[Telegram-боты] -->|chat_id| In[InfoController]
+  Sch[Внутренний планировщик] -->|Bearer token| Hc[HostController]
+  Hc -->|HTTP Basic billing user| Tn[Все тенанты sd-main /api/analytics]
+  Qd[Внешний дашборд KPI] -->|Basic auth| Q[QuestController]
 
   classDef api  fill:#dbeafe,stroke:#1e40af,color:#000
   classDef ext  fill:#fef3c7,stroke:#92400e,color:#000
@@ -192,29 +192,29 @@ flowchart LR
   class A,C,Pm,Pn,C1,Eskiz,Tg,Sch,Tn,Qd ext
 ```
 
-- **`operation` module** is the data writer behind most license calls. `LicenseController::actionBuyPackages` opens a Yii session as `sd` then dispatches via `Subscription`, `Payment`, `Tariff` models. See [operation-payment](../workflows/operation-payment.md).
-- **`Diler::deleteLicense`** is called from Click, Payme, and Paynet handlers on confirm - it forces sd-main to pick up the new balance on next licence-check.
-- **`notification` module's `NotifyCron`** consumes the `notification` table that this module never writes to directly - but `LicenseController::actionBuyPackages` does fire instant notifications.
-- **`Logger::writeLog2`** is the standard request/response log used by `ClickController`, `PaymeController` (indirectly), and `Api1CController` for compliance audits.
+- **Модуль `operation`** — писатель данных за большинством license-вызовов. `LicenseController::actionBuyPackages` открывает Yii-сессию как `sd` и затем диспетчеризует через модели `Subscription`, `Payment`, `Tariff`. См. [operation-payment](../workflows/operation-payment.md).
+- **`Diler::deleteLicense`** вызывается из обработчиков Click, Payme и Paynet при confirm — это заставляет sd-main подобрать новый баланс при следующей проверке лицензии.
+- **`NotifyCron` модуля `notification`** потребляет таблицу `notification`, в которую этот модуль напрямую не пишет — но `LicenseController::actionBuyPackages` отправляет мгновенные уведомления.
+- **`Logger::writeLog2`** — стандартный лог запросов/ответов, используемый `ClickController`, `PaymeController` (косвенно) и `Api1CController` для аудитов соответствия.
 
-## Gotchas
+## Подводные камни
 
-- **`AppController::actionExecute` runs arbitrary SQL.** It accepts `sql` and `token` as POST fields and executes against the billing DB. Token validity is the only gate. Anyone who steals a `User.TOKEN` can dump or mutate the entire billing database. See [security landmines](../security-landmines.md).
-- **`actionGetPrinters` has no auth at all.** Returns the full `d0_printers` table to anyone who can hit the URL. Treat the URL as public.
-- **`LicenseController::TOKEN` is a public-domain constant.** It is embedded in the `LicenseController.php` source file in plain text. Any leak of the repo leaks the token. Rotating it requires updating every sd-main tenant's `LicenseService` config.
-- **`HostController` peak-hour cutoff.** Every action except `actionAuth` returns HTTP 403 between 08:00 and 19:00 server time. Calls scheduled outside that window will succeed; calls scheduled inside it will silently fail with `"This API is not available during peak hours"`.
-- **`HostController::actionActivities` carries a hard-coded HTTP Basic credential** `billing:F0X86tLDJ6OgD6nDZx07SLOzQf5MqgQ8` used to call `/api/analytics` on every tenant. Rotating it means updating sd-main's `analytics` controller auth too.
-- **`SmsController::init` logs the request in as `sd`.** Every action runs with admin privileges. There is no per-action auth. The only gate is reachability of the URL.
-- **`InfoController::actionChangePassword` writes plaintext-derived passwords to disk** at `/log/password/<USER_ID>.txt`. Anyone with shell access can read recent password reset events.
-- **`MaintenanceController.php.absolute` is intentionally inert.** The `.absolute` suffix excludes it from autoload. Renaming it to `.php` activates whatever cleanup logic it carries - check the source before doing that.
-- **Payment-gateway controllers do not throw exceptions.** They swallow errors and return gateway-specific JSON codes. Failures show up in `Logger::writeLog2` output, not in the application log.
+- **`AppController::actionExecute` выполняет произвольный SQL.** Принимает `sql` и `token` как POST-поля и выполняет в БД биллинга. Валидность токена — единственный гейт. Любой, кто украл `User.TOKEN`, может слить или изменить всю БД биллинга. См. [security landmines](../security-landmines.md).
+- **У `actionGetPrinters` вообще нет авторизации.** Возвращает всю таблицу `d0_printers` любому, кто может попасть на URL. Считайте URL публичным.
+- **`LicenseController::TOKEN` — публично-доменная константа.** Она встроена в исходник `LicenseController.php` в открытом виде. Любая утечка репо утекает токен. Поворот требует обновления конфига `LicenseService` каждого тенанта sd-main.
+- **Отсечение пиковых часов в `HostController`.** Каждое действие, кроме `actionAuth`, возвращает HTTP 403 между 08:00 и 19:00 по серверному времени. Вызовы, запланированные вне этого окна, успешны; внутри — тихо упадут с `"This API is not available during peak hours"`.
+- **`HostController::actionActivities` несёт захардкоженный HTTP Basic credential** `billing:F0X86tLDJ6OgD6nDZx07SLOzQf5MqgQ8`, используемый для вызова `/api/analytics` на каждом тенанте. Поворот означает обновление авторизации контроллера `analytics` в sd-main.
+- **`SmsController::init` логинит запрос как `sd`.** Каждое действие работает с правами админа. Авторизации на действие нет. Единственный гейт — доступность URL.
+- **`InfoController::actionChangePassword` пишет производные от открытого текста пароли на диск** в `/log/password/<USER_ID>.txt`. Любой с shell-доступом может прочитать недавние события сброса пароля.
+- **`MaintenanceController.php.absolute` намеренно инертен.** Суффикс `.absolute` исключает его из автозагрузки. Переименование в `.php` активирует любую логику очистки, которую он содержит — проверьте исходник перед этим.
+- **Контроллеры платёжных шлюзов не выбрасывают исключения.** Они проглатывают ошибки и возвращают специфичные для шлюза JSON-коды. Сбои показываются в выводе `Logger::writeLog2`, не в логе приложения.
 
-## See also
+## См. также
 
-- [License push workflow](../workflows/license-push.md) - full `LicenseController` flow
-- [Payment gateways](../payment-gateways.md) - Click, Payme, Paynet deep flows
-- [Operation payment workflow](../workflows/operation-payment.md) - payment lifecycle behind `Payment` writes
-- [Auth and access](../auth-and-access.md) - how `UserIdentity` and `User.TOKEN` are issued
-- [Security landmines](../security-landmines.md) - the SQL exec endpoint, hard-coded tokens, plaintext password log
-- [Notifications](../notifications.md) - the in-app and queued notification system
-- [access module](./access.md) - permission grid that gates the few operations called from these handlers
+- [Workflow license push](../workflows/license-push.md) — полный поток `LicenseController`
+- [Платёжные шлюзы](../payment-gateways.md) — глубокие потоки Click, Payme, Paynet
+- [Workflow платежа operation](../workflows/operation-payment.md) — жизненный цикл платежа за записями `Payment`
+- [Auth and access](../auth-and-access.md) — как выдаются `UserIdentity` и `User.TOKEN`
+- [Security landmines](../security-landmines.md) — эндпоинт SQL exec, захардкоженные токены, лог паролей в открытом виде
+- [Notifications](../notifications.md) — система in-app и очередных уведомлений
+- [модуль access](./access.md) — сетка прав, гейтящая немногие операции, вызываемые из этих обработчиков

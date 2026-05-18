@@ -1,43 +1,43 @@
 ---
 sidebar_position: 4
-title: directory · master data
+title: directory · мастер-данные
 audience: Backend engineers, Tenant admins, Data engineers, QA
-summary: The HQ-owned master-data and dealer-configuration store — 57 controllers and 144 models covering product catalog, pricing, bonuses, discounts, geography, dealer setup and ADT reference data.
+summary: Хранилище мастер-данных и конфигурации дилеров под управлением HQ — 57 контроллеров и 144 модели, охватывающих каталог продуктов, цены, бонусы, скидки, географию, настройку дилера и справочные данные ADT.
 topics: [sd-cs, directory, master-data, catalog, dealer, pricing, bonus, discount, royalty, geography, adt]
 ---
 
-# `directory` module (sd-cs)
+# Модуль `directory` (sd-cs)
 
-`directory` is by far the biggest module in sd-cs: **57 controllers and
-144 ActiveRecord models**. It is the HQ-owned master-data layer — the
-single place where head-office staff configure everything that the
-per-tenant `b_demo` warehouse later reads or that flows back to the
-operational dealers (`d0_fN_*`) through pivot and sync paths.
+`directory` — самый большой модуль в sd-cs: **57 контроллеров и 144
+ActiveRecord-модели**. Это слой мастер-данных под управлением HQ —
+единое место, где сотрудники головного офиса конфигурируют всё, что
+склад `b_demo` каждого тенанта потом читает или что течёт обратно в
+операционных дилеров (`d0_fN_*`) через пути pivot и sync.
 
-If `dashboard`, `report` and `pivot` are *read* surfaces, `directory`
-is the *write* surface. It owns the product catalog, the pricing &
-discount engine, the bonus rules, the dealer / filial registry, the
-geography tree (country / region / territory), classification
-dictionaries (client class, channel, type, ADT brand / pack / segment),
-plans, royalty contracts, knowledge base and Telegram-bot wiring.
+Если `dashboard`, `report` и `pivot` — это поверхности *чтения*, то
+`directory` — поверхность *записи*. Она владеет каталогом продуктов,
+движком цен и скидок, правилами бонусов, реестром дилеров / филиалов,
+деревом географии (страна / регион / территория), классификационными
+словарями (класс клиента, канал, тип, ADT-бренд / упаковка / сегмент),
+планами, контрактами роялти, базой знаний и проводкой Telegram-бота.
 
-## Key responsibilities
+## Ключевые обязанности
 
-| Area | What HQ does here | Primary tables touched |
+| Область | Что HQ делает здесь | Основные затрагиваемые таблицы |
 |------|-------------------|------------------------|
-| **Product catalog** | Define products, categories, groups, brands, segments, units, ADT params | `d0_product`, `d0_product_category`, `d0_product_group`, `d0_adt_*` |
-| **Dealer / filial config** | Register tenants, map them to territories, set product visibility, photo categories, currency | `d0_filial`, `cs_filial_detail`, `d0_filial_product`, `d0_filial_photo_category`, `d0_filial_currency` |
-| **Pricing** | Manage price types (sell / purchase), price lists, markups, old-price archive | `d0_price`, `d0_price_type`, `d0_price_type_filial`, `d0_product_price_markup` |
-| **Bonus / discount** | Configure promo rules, exclusions, dealer overrides, manual discounts | `d0_bonus*`, `d0_skidka*`, `d0_rlp_bonus` |
-| **Royalty** | Per-filial royalty contracts and transaction ledger | `d0_royalty`, `d0_royalty_filial`, `d0_royalty_transaction` |
-| **Geography** | Country / region / territory tree used for filial scoping | `cs_country`, `cs_region`, `cs_territory` |
-| **Classification** | Client class / channel / type / category, photo categories, reject reasons, inventory types | `d0_client_class`, `d0_client_channel`, `d0_client_type`, `d0_reject*`, `d0_inventory_*` |
-| **Planning** | Agent and product plans (monthly targets, KPI templates) | `d0_plan*`, `d0_kpi*` |
-| **Knowledge & comms** | Knowledge-base posts, in-app notifications, Telegram-bot config | `d0_knowledge_*`, `d0_notification`, `d0_telegram_bot*` |
-| **Tara / packaging** | Returnable packaging master + product bindings | `d0_tara` |
-| **ADT (Audit Doctor Team)** | Brand / pack / producer / segment / property / poll dictionaries used by audit | `d0_adt_*` |
+| **Каталог продуктов** | Определить продукты, категории, группы, бренды, сегменты, единицы, ADT-параметры | `d0_product`, `d0_product_category`, `d0_product_group`, `d0_adt_*` |
+| **Настройка дилера / филиала** | Регистрировать тенанты, мапить их на территории, задавать видимость продуктов, категории фото, валюту | `d0_filial`, `cs_filial_detail`, `d0_filial_product`, `d0_filial_photo_category`, `d0_filial_currency` |
+| **Ценообразование** | Управлять типами цен (продажа / закупка), прайс-листами, наценками, архивом старых цен | `d0_price`, `d0_price_type`, `d0_price_type_filial`, `d0_product_price_markup` |
+| **Бонусы / скидки** | Конфигурировать промо-правила, исключения, перекрытия дилера, ручные скидки | `d0_bonus*`, `d0_skidka*`, `d0_rlp_bonus` |
+| **Роялти** | Контракты роялти и журнал транзакций на филиал | `d0_royalty`, `d0_royalty_filial`, `d0_royalty_transaction` |
+| **География** | Дерево страна / регион / территория, используемое для скоупа филиалов | `cs_country`, `cs_region`, `cs_territory` |
+| **Классификация** | Класс / канал / тип / категория клиента, категории фото, причины отказа, типы инвентаря | `d0_client_class`, `d0_client_channel`, `d0_client_type`, `d0_reject*`, `d0_inventory_*` |
+| **Планирование** | Планы агентов и продуктов (месячные таргеты, KPI-шаблоны) | `d0_plan*`, `d0_kpi*` |
+| **Знания и коммс** | Посты базы знаний, in-app уведомления, конфиг Telegram-бота | `d0_knowledge_*`, `d0_notification`, `d0_telegram_bot*` |
+| **Tara / упаковка** | Мастер возвратной тары + привязки продуктов | `d0_tara` |
+| **ADT (Audit Doctor Team)** | Словари бренд / упаковка / производитель / сегмент / свойство / опрос, используемые аудитом | `d0_adt_*` |
 
-## Folder layout
+## Раскладка папок
 
 ```
 protected/modules/directory/
@@ -59,113 +59,115 @@ protected/modules/directory/
 └── models/                      # 144 ActiveRecord classes (grouped below)
 ```
 
-The module imports `pivot.models.*` because most write operations
-need to enqueue a pivot rebuild for the affected filial.
+Модуль импортирует `pivot.models.*`, потому что большинство операций
+записи должны поставить в очередь пересборку пивота для затронутого
+филиала.
 
-## Controllers — grouped by area
+## Контроллеры — сгруппированы по области
 
-The 57 controllers break into eight thematic groups. The 10 most
-action-dense controllers are documented in detail below; the rest are
-listed in the long-form table further down.
+57 контроллеров делятся на восемь тематических групп. 10 наиболее
+насыщенных действиями контроллеров детально документированы ниже;
+остальные перечислены в длинной таблице ниже.
 
-### Top 10 controllers (detailed)
+### Топ-10 контроллеров (детально)
 
-| Controller | Actions | What it owns |
+| Контроллер | Действия | Чем владеет |
 |------------|--------:|--------------|
-| `ProductController` | 10 | The catalog editor. `index`, `getProduct`, `update`, `delete`, `preview`, `import` (XLSX), `uploadPhotos`, `saveUpdates`, `getAttributeLabels`. Loads units, categories, groups, brands, producers, packs, segments, trade directions, custom properties — basically every dictionary needed to describe a SKU. Writes to `d0_product` + `d0_product_values` (custom attribute store). |
-| `DealerController` | 9 | The filial / tenant editor. `index`, `list`, `update`, `delete`, `open`, `updateproduct` (per-filial SKU whitelist), `updatePhotoCategory` (per-filial photo-report mapping), `updateCurrency` (filial → currency binding). The screen joins `Filial` + `FilialDetail` + `Territory` + `FilialProduct` + `FilialCurrency` + `FilialPhotoCategory`. |
-| `SkidkaController` | 8 | Discount-rule editor. `index`, `getSkidka`, `availableSkidka`, `availableExcSkidka`, `updateExclude`, `updateRelation`, `update`, `delete`. Manages `Skidka` + `SkidkaFilial` (dealer-scoping) + `SkidkaExclude` (product/client opt-outs) + `SkidkaRelation` (product bindings). |
-| `BonusController` | 8 | Bonus-rule editor — mirror of `SkidkaController` for buy-X-get-Y promos. Manages `Bonus`, `BonusFilial`, `BonusExclude`, `BonusRelation`, `BonusLimit`. The `availableBonus` and `availableExcBonus` actions return product candidate lists for the rule builder. |
-| `PriceTypeController` | 7 | Price-list editor. `index`, `update`, `getPrices`, `setPrices`, `delete`, `getTemplate` (XLSX template download), `import` (XLSX upload). Supports both sell-side and purchase-side price types via the `TYPE` field. |
-| `TaraController` | 6 | Returnable-packaging master. `index`, `list`, `products` (bound SKUs), `create`, `update`, `updateProducts`. Tara is the returnable-packaging concept (TODO: dedicated concept page). |
-| `PlanProductController` | 6 | Product-level monthly plan grid. `index`, `getData`, `set`, `getProducts`, `getCategories`, `import`. |
-| `NotificationController` | 6 | In-app notifications. `index`, `getData`, `update`, `sendFilial` (fanout to selected filials), `deleteFilial`, `delete`. |
-| `InventoryController` | 6 | Equipment inventory (cooler / shelf assets at clients). `index`, `pivotData`, `reports`, `saveReport`, `deleteReport`, `visitings`. |
-| `PlanController` | 5 | Generic plan grid (agent / category). `index`, `getData`, `set`, `preview`, `import`. |
+| `ProductController` | 10 | Редактор каталога. `index`, `getProduct`, `update`, `delete`, `preview`, `import` (XLSX), `uploadPhotos`, `saveUpdates`, `getAttributeLabels`. Грузит единицы, категории, группы, бренды, производителей, упаковки, сегменты, направления торговли, кастомные свойства — фактически каждый словарь, нужный для описания SKU. Пишет в `d0_product` + `d0_product_values` (хранилище кастомных атрибутов). |
+| `DealerController` | 9 | Редактор филиала / тенанта. `index`, `list`, `update`, `delete`, `open`, `updateproduct` (whitelist SKU на филиал), `updatePhotoCategory` (маппинг фото-отчёта на филиал), `updateCurrency` (привязка филиал → валюта). Экран джойнит `Filial` + `FilialDetail` + `Territory` + `FilialProduct` + `FilialCurrency` + `FilialPhotoCategory`. |
+| `SkidkaController` | 8 | Редактор правил скидок. `index`, `getSkidka`, `availableSkidka`, `availableExcSkidka`, `updateExclude`, `updateRelation`, `update`, `delete`. Управляет `Skidka` + `SkidkaFilial` (скоуп дилера) + `SkidkaExclude` (opt-out по продукту/клиенту) + `SkidkaRelation` (привязки продуктов). |
+| `BonusController` | 8 | Редактор правил бонусов — зеркало `SkidkaController` для промо buy-X-get-Y. Управляет `Bonus`, `BonusFilial`, `BonusExclude`, `BonusRelation`, `BonusLimit`. Действия `availableBonus` и `availableExcBonus` возвращают списки кандидатов-продуктов для конструктора правил. |
+| `PriceTypeController` | 7 | Редактор прайс-листа. `index`, `update`, `getPrices`, `setPrices`, `delete`, `getTemplate` (скачивание XLSX-шаблона), `import` (загрузка XLSX). Поддерживает sell-side и purchase-side типы цен через поле `TYPE`. |
+| `TaraController` | 6 | Мастер возвратной тары. `index`, `list`, `products` (привязанные SKU), `create`, `update`, `updateProducts`. Tara — это концепция возвратной упаковки (TODO: выделенная страница концепции). |
+| `PlanProductController` | 6 | Сетка месячного плана на уровне продукта. `index`, `getData`, `set`, `getProducts`, `getCategories`, `import`. |
+| `NotificationController` | 6 | In-app уведомления. `index`, `getData`, `update`, `sendFilial` (рассылка на выбранные филиалы), `deleteFilial`, `delete`. |
+| `InventoryController` | 6 | Инвентарь оборудования (холодильники / полки у клиентов). `index`, `pivotData`, `reports`, `saveReport`, `deleteReport`, `visitings`. |
+| `PlanController` | 5 | Универсальная сетка плана (агент / категория). `index`, `getData`, `set`, `preview`, `import`. |
 
-### Top 11–15 controllers
+### Топ 11–15 контроллеров
 
-| Controller | Actions | What it owns |
+| Контроллер | Действия | Чем владеет |
 |------------|--------:|--------------|
-| `RegionController` | 5 | Region CRUD + list (geography). |
-| `TerritoryController` | 5 | Territory CRUD + list. |
-| `CountryController` | 5 | Country CRUD + list. |
-| `ProductCompetitorController` | 5 | Competitor-product dictionary (used by audit). |
-| `GroupController` | 5 | Product groups (top-level catalog node). |
-| `AdtParamsController` | 5 | Custom ADT parameters (Property1 / Property2). |
+| `RegionController` | 5 | CRUD региона + список (география). |
+| `TerritoryController` | 5 | CRUD территории + список. |
+| `CountryController` | 5 | CRUD страны + список. |
+| `ProductCompetitorController` | 5 | Словарь продуктов-конкурентов (используется аудитом). |
+| `GroupController` | 5 | Группы продуктов (верхнеуровневый узел каталога). |
+| `AdtParamsController` | 5 | Кастомные ADT-параметры (Property1 / Property2). |
 
-### Long-form controller table (rest)
+### Длинная таблица контроллеров (остальное)
 
-| Controller | Actions | Group | Purpose |
+| Контроллер | Действия | Группа | Назначение |
 |------------|--------:|-------|---------|
-| `ProductCategoryController` | 3 | Catalog | Category CRUD |
-| `ProductSubcategoryController` | 4 | Catalog | Subcategory CRUD |
-| `ProductGroupController` | 3 | Catalog | Group CRUD |
-| `ProductCatGroupController` | 4 | Catalog | Cat→Group bridge |
-| `ProductPropertiesController` | 2 | Catalog | Custom-attribute defs |
-| `AdtBrandController` | 3 | ADT | Brand dictionary |
-| `AdtPackController` | 3 | ADT | Pack dictionary |
-| `AdtProducerController` | 3 | ADT | Producer dictionary |
-| `AdtSegmentController` | 3 | ADT | Segment dictionary |
-| `AdtPropertyController` | 3 | ADT | Property dictionary |
-| `AdtCommentController` | 3 | ADT | Audit comment library |
-| `AdtAuditController` | 4 | ADT | Audit-template editor |
-| `AdtPollController` | 4 | ADT | Audit-poll editor |
-| `ClientCategoryController` | 3 | Client | Category dictionary |
-| `ClientChannelController` | 3 | Client | Channel dictionary |
-| `ClientClassController` | 3 | Client | Class dictionary |
-| `ClientTypeController` | 3 | Client | Type dictionary |
-| `PriceListController` | 3 | Pricing | Read-only price-list browser |
-| `RoyaltyController` | 3 | Pricing | Royalty rates |
-| `RlpBonusController` | 3 | Promo | RLP bonus rules |
-| `SkidkaManualController` | 3 | Promo | Manual / one-off discounts |
-| `RejectController` | 3 | Ops | Reject reasons |
-| `RejectDefectController` | 3 | Ops | Defect-specific rejects |
-| `InventoryTypeController` | 3 | Ops | Inventory equipment types |
-| `InventoryGroupController` | 2 | Ops | Inventory equipment groups |
-| `TaskTypeController` | 3 | Ops | Task types (for KPI / agent tasks) |
-| `KpiTaskTemplateGroupController` | 3 | Ops | KPI-template groupings |
-| `KnowledgePostController` | 4 | Comms | KB articles |
-| `KnowledgeCategoryController` | 3 | Comms | KB categories |
-| `TelegramBotController` | 3 | Comms | Telegram-bot config |
-| `PhotoReportCategoryController` | 3 | Ops | Photo-report categories |
-| `OrderCommentController` | 3 | Ops | Order-level comment templates |
-| `PlanAgentController` | 3 | Planning | Agent-level plan grid |
-| `CurrencyController` | 3 | Geo | Currency master |
-| `UnitController` | 3 | Catalog | Unit-of-measure master |
-| `TradeDirectionController` | 3 | Catalog | Trade-direction dictionary |
-| `ShipperController` | 3 | Catalog | Shipper / carrier master |
-| `ClosedController` | 4 | Ops | Closed-period config (period close) |
-| `ApiController` | 2 | Misc | JSON helper used by inline AJAX |
+| `ProductCategoryController` | 3 | Catalog | CRUD категории |
+| `ProductSubcategoryController` | 4 | Catalog | CRUD подкатегории |
+| `ProductGroupController` | 3 | Catalog | CRUD группы |
+| `ProductCatGroupController` | 4 | Catalog | Мост Cat→Group |
+| `ProductPropertiesController` | 2 | Catalog | Определения кастомных атрибутов |
+| `AdtBrandController` | 3 | ADT | Словарь брендов |
+| `AdtPackController` | 3 | ADT | Словарь упаковок |
+| `AdtProducerController` | 3 | ADT | Словарь производителей |
+| `AdtSegmentController` | 3 | ADT | Словарь сегментов |
+| `AdtPropertyController` | 3 | ADT | Словарь свойств |
+| `AdtCommentController` | 3 | ADT | Библиотека комментариев аудита |
+| `AdtAuditController` | 4 | ADT | Редактор шаблона аудита |
+| `AdtPollController` | 4 | ADT | Редактор опроса аудита |
+| `ClientCategoryController` | 3 | Client | Словарь категорий |
+| `ClientChannelController` | 3 | Client | Словарь каналов |
+| `ClientClassController` | 3 | Client | Словарь классов |
+| `ClientTypeController` | 3 | Client | Словарь типов |
+| `PriceListController` | 3 | Pricing | Browser прайс-листа только для чтения |
+| `RoyaltyController` | 3 | Pricing | Ставки роялти |
+| `RlpBonusController` | 3 | Promo | Правила RLP-бонусов |
+| `SkidkaManualController` | 3 | Promo | Ручные / разовые скидки |
+| `RejectController` | 3 | Ops | Причины отказа |
+| `RejectDefectController` | 3 | Ops | Дефект-специфичные отказы |
+| `InventoryTypeController` | 3 | Ops | Типы оборудования инвентаря |
+| `InventoryGroupController` | 2 | Ops | Группы оборудования инвентаря |
+| `TaskTypeController` | 3 | Ops | Типы задач (для KPI / задач агента) |
+| `KpiTaskTemplateGroupController` | 3 | Ops | Группировки KPI-шаблонов |
+| `KnowledgePostController` | 4 | Comms | Статьи KB |
+| `KnowledgeCategoryController` | 3 | Comms | Категории KB |
+| `TelegramBotController` | 3 | Comms | Конфиг Telegram-бота |
+| `PhotoReportCategoryController` | 3 | Ops | Категории фото-отчёта |
+| `OrderCommentController` | 3 | Ops | Шаблоны комментариев уровня заказа |
+| `PlanAgentController` | 3 | Planning | Сетка плана уровня агента |
+| `CurrencyController` | 3 | Geo | Мастер валюты |
+| `UnitController` | 3 | Catalog | Мастер единиц измерения |
+| `TradeDirectionController` | 3 | Catalog | Словарь направлений торговли |
+| `ShipperController` | 3 | Catalog | Мастер перевозчика / шиппера |
+| `ClosedController` | 4 | Ops | Конфиг закрытия периода (period close) |
+| `ApiController` | 2 | Misc | JSON-хелпер, используемый inline-AJAX |
 
-## Models — grouped by concept
+## Модели — сгруппированы по концепции
 
-The 144 model classes split into roughly 12 concept groups. Each group
-below lists the headline entities; the rest follow the same shape.
+144 класса моделей делятся примерно на 12 концептуальных групп. Каждая
+группа ниже перечисляет головные сущности; остальные следуют той же
+форме.
 
-| Group | Count | Key entities | What it stores |
+| Группа | Кол-во | Ключевые сущности | Что хранит |
 |-------|------:|--------------|----------------|
-| **Product master** | ~22 | `Product`, `ProductCategory`, `ProductSubcategory`, `ProductGroup`, `ProductCatGroup`, `ProductCompetitor`, `ProductUnit`, `ProductValues`, `ProductCaseType`, `ProductPriceMarkup`, `Properties`, `Units`, `Tara` | The core SKU table plus its dictionary fan-out and custom-attribute store |
-| **ADT (audit) reference** | ~16 | `AdtBrand`, `AdtPack`, `AdtProducer`, `AdtSegment`, `AdtProperty`, `AdtProperty1`, `AdtProperty2`, `AdtPoll`, `AdtPollQuestion`, `AdtPollVariant`, `AdtPollResultData`, `AdtAudit`, `AdtAuditBindProducts`, `AdtComment`, `AdtParams` | Reference data used by every audit workflow |
-| **Dealer / filial** | ~12 | `Filial`, `FilialDetail`, `FilialCurrency`, `FilialGroup`, `FilialOrder`, `FilialPhotoCategory`, `FilialProduct`, `Diler`, `UserDiler`, `UserFilial`, `ParentPhotoReport`, `WorkingDays` | Tenant registry + per-tenant config (SKU whitelist, photo categories, currency, working calendar) |
-| **Geography** | ~4 | `Country`, `Region`, `Territory`, `City` | The country→region→territory→city tree |
-| **Pricing** | ~8 | `Price`, `PriceType`, `PriceTypeFilial`, `OldPrice`, `OldPriceType`, `ProductPriceMarkup`, `Currency`, `Exchange`, `ExchangeDetail`, `FilialCurrency` | Sell + purchase price types, archived prices, FX |
-| **Bonus / discount** | ~14 | `Bonus`, `BonusExclude`, `BonusFilial`, `BonusLimit`, `BonusOrder`, `BonusOrderDetail`, `BonusRelation`, `Skidka`, `SkidkaBudget`, `SkidkaExclude`, `SkidkaFilial`, `SkidkaManual`, `SkidkaManualFilial`, `SkidkaOrder`, `SkidkaRelation`, `RlpBonus` | The complete promo engine (rule, scope, exclusions, application history) |
-| **Royalty** | ~3 | `Royalty`, `RoyaltyFilial`, `RoyaltyTransaction` | Per-filial royalty contracts + ledger |
-| **Client classification** | ~9 | `Client`, `ClientCategory`, `ClientChannel`, `ClientClass`, `ClientType`, `ClientFinans`, `ClientTransaction`, `CreatedStores`, `SalesCategory` | The classification dictionaries that field-force apps tag clients with |
-| **Inventory (equipment)** | ~6 | `Inventory`, `InventoryCheck`, `InventoryCheckPhoto`, `InventoryGroup`, `InventoryHistory`, `InventoryType`, `PhotoInventory` | Asset register (coolers / shelves at clients) and audit history |
-| **Planning & KPI** | ~7 | `Plan`, `PlanCategory`, `PlanProduct`, `Planning`, `Kpi`, `KpiTask`, `KpiTaskTemplate`, `KpiTaskTemplateGroup`, `TaskType` | Plan grids, KPI templates |
-| **Stock & sales ops** | ~16 | `Order`, `OrderDetail`, `OrderDetailHistory`, `OrderComment`, `OrderDefect`, `OrderDefectDetail`, `OrderReplace`, `OrderReplaceDetail`, `Store`, `StoreCorrector`, `StoreDetail`, `StoreLog`, `StoreReserve`, `Purchase`, `PurchaseDetail`, `PurchaseRefund`, `PurchaseRefundDetail`, `Consumption`, `ConsumptionChild`, `ConsumptionParent`, `Excretion`, `WarehouseDetail`, `Lot`, `LotDistribution`, `Reject`, `RejectClient`, `RejectDefect` | Operational tables surfaced as models so directory screens can cross-reference SKU → stock / orders / rejects |
-| **Comms & misc** | ~10 | `Notification`, `KnowledgePost`, `KnowledgeCategory`, `KnowledgeBind`, `KnowledgeBindDealer`, `TelegramBot`, `TelegramBotConfig`, `TelegramBotUser`, `TelegramGroup`, `Shipper`, `ShipperTransaction`, `Cashbox`, `PaymentDeliver`, `Group`, `Closed`, `TradeDirection`, `TaskType`, `Visit`, `Visiting`, `PhotoReport`, `Agent`, `Supervayzer`, `Properties` | Notifications, KB, Telegram, plus aliases to ops models reused on directory screens |
+| **Мастер продуктов** | ~22 | `Product`, `ProductCategory`, `ProductSubcategory`, `ProductGroup`, `ProductCatGroup`, `ProductCompetitor`, `ProductUnit`, `ProductValues`, `ProductCaseType`, `ProductPriceMarkup`, `Properties`, `Units`, `Tara` | Ядро SKU-таблицы плюс её словарный fan-out и хранилище кастомных атрибутов |
+| **Справочные ADT (аудит)** | ~16 | `AdtBrand`, `AdtPack`, `AdtProducer`, `AdtSegment`, `AdtProperty`, `AdtProperty1`, `AdtProperty2`, `AdtPoll`, `AdtPollQuestion`, `AdtPollVariant`, `AdtPollResultData`, `AdtAudit`, `AdtAuditBindProducts`, `AdtComment`, `AdtParams` | Справочные данные, используемые каждым аудитным сценарием |
+| **Дилер / филиал** | ~12 | `Filial`, `FilialDetail`, `FilialCurrency`, `FilialGroup`, `FilialOrder`, `FilialPhotoCategory`, `FilialProduct`, `Diler`, `UserDiler`, `UserFilial`, `ParentPhotoReport`, `WorkingDays` | Реестр тенантов + per-tenant конфиг (whitelist SKU, категории фото, валюта, рабочий календарь) |
+| **География** | ~4 | `Country`, `Region`, `Territory`, `City` | Дерево страна→регион→территория→город |
+| **Ценообразование** | ~8 | `Price`, `PriceType`, `PriceTypeFilial`, `OldPrice`, `OldPriceType`, `ProductPriceMarkup`, `Currency`, `Exchange`, `ExchangeDetail`, `FilialCurrency` | Sell + purchase типы цен, архивные цены, FX |
+| **Бонусы / скидки** | ~14 | `Bonus`, `BonusExclude`, `BonusFilial`, `BonusLimit`, `BonusOrder`, `BonusOrderDetail`, `BonusRelation`, `Skidka`, `SkidkaBudget`, `SkidkaExclude`, `SkidkaFilial`, `SkidkaManual`, `SkidkaManualFilial`, `SkidkaOrder`, `SkidkaRelation`, `RlpBonus` | Полный промо-движок (правило, скоуп, исключения, история применения) |
+| **Роялти** | ~3 | `Royalty`, `RoyaltyFilial`, `RoyaltyTransaction` | Контракты роялти на филиал + журнал |
+| **Классификация клиента** | ~9 | `Client`, `ClientCategory`, `ClientChannel`, `ClientClass`, `ClientType`, `ClientFinans`, `ClientTransaction`, `CreatedStores`, `SalesCategory` | Словари классификации, которыми field-force приложения помечают клиентов |
+| **Инвентарь (оборудование)** | ~6 | `Inventory`, `InventoryCheck`, `InventoryCheckPhoto`, `InventoryGroup`, `InventoryHistory`, `InventoryType`, `PhotoInventory` | Реестр активов (холодильники / полки у клиентов) и история аудита |
+| **Планирование и KPI** | ~7 | `Plan`, `PlanCategory`, `PlanProduct`, `Planning`, `Kpi`, `KpiTask`, `KpiTaskTemplate`, `KpiTaskTemplateGroup`, `TaskType` | Сетки плана, KPI-шаблоны |
+| **Сток и продажи (ops)** | ~16 | `Order`, `OrderDetail`, `OrderDetailHistory`, `OrderComment`, `OrderDefect`, `OrderDefectDetail`, `OrderReplace`, `OrderReplaceDetail`, `Store`, `StoreCorrector`, `StoreDetail`, `StoreLog`, `StoreReserve`, `Purchase`, `PurchaseDetail`, `PurchaseRefund`, `PurchaseRefundDetail`, `Consumption`, `ConsumptionChild`, `ConsumptionParent`, `Excretion`, `WarehouseDetail`, `Lot`, `LotDistribution`, `Reject`, `RejectClient`, `RejectDefect` | Операционные таблицы, поверхностно выставленные как модели, чтобы экраны directory могли cross-reference SKU → сток / заказы / отказы |
+| **Коммс и misc** | ~10 | `Notification`, `KnowledgePost`, `KnowledgeCategory`, `KnowledgeBind`, `KnowledgeBindDealer`, `TelegramBot`, `TelegramBotConfig`, `TelegramBotUser`, `TelegramGroup`, `Shipper`, `ShipperTransaction`, `Cashbox`, `PaymentDeliver`, `Group`, `Closed`, `TradeDirection`, `TaskType`, `Visit`, `Visiting`, `PhotoReport`, `Agent`, `Supervayzer`, `Properties` | Уведомления, KB, Telegram, плюс алиасы ops-моделей, переиспользуемых на экранах directory |
 
-> Total adds up to slightly more than 144 because a few models
-> straddle two groups (e.g. `Properties` is both catalog and custom
-> attribute; `Currency` is geo + pricing). The group counts above are
-> the canonical assignment used in the rest of these docs.
+> Итог чуть больше 144, потому что несколько моделей попадают в две
+> группы (напр., `Properties` — и каталог, и кастомный атрибут;
+> `Currency` — geo + ценообразование). Количество групп выше — это
+> каноническое назначение, используемое в остальных доках.
 
-## Notable workflows
+## Заметные сценарии
 
-### Setting up a new dealer (filial)
+### Настройка нового дилера (филиала)
 
 ```mermaid
 sequenceDiagram
@@ -191,13 +193,13 @@ sequenceDiagram
   DC-->>A: 200 ok
 ```
 
-The new filial is immediately visible in `getOwnFilials()` for any HQ
-user whose `cs_user_filial` is updated, and per-filial table-prefix
-rewriting (`setFilial('fN')`) starts working as soon as the schema
-clone job finishes provisioning `d0_fN_*` tables (handled outside
-`directory`).
+Новый филиал немедленно виден в `getOwnFilials()` для любого
+HQ-пользователя, чей `cs_user_filial` обновлён, и переписывание префикса
+таблиц на филиал (`setFilial('fN')`) начинает работать, как только
+задача клонирования схемы заканчивает провижининг таблиц `d0_fN_*`
+(обрабатывается вне `directory`).
 
-### Managing the product catalog at HQ
+### Управление каталогом продуктов на HQ
 
 ```mermaid
 flowchart TD
@@ -221,43 +223,43 @@ flowchart TD
   classDef approval fill:#fef3c7,stroke:#92400e,color:#000
 ```
 
-The catalog is **dealer-global** (lives in `b_demo.d0_product`, not
-inside a filial prefix). Per-filial scoping happens via
-`FilialProduct` — that table picks which SKUs each filial sells.
+Каталог **глобален для дилера** (живёт в `b_demo.d0_product`, не
+внутри префикса филиала). Скоуп на филиал происходит через
+`FilialProduct` — эта таблица выбирает, какие SKU продаёт каждый филиал.
 
-## Cross-module touchpoints
+## Точки соприкосновения с другими модулями
 
-| Direction | What flows | Where it lands |
+| Направление | Что течёт | Куда приземляется |
 |-----------|------------|----------------|
-| **directory → pivot** | Every catalog / pricing / bonus write triggers a pivot rebuild for the affected filial via `pivot.models.*` (imported in `DirectoryModule::init`). | `pivot_config` rows in `cs3_demo`, materialized cubes in `b_demo` |
-| **directory → report** | Reports read the same masters (`d0_product`, `d0_price`, `d0_filial`) by joining through filial-scoped tables. No direct call — shared schema. | `b_demo.d0_*` (read-only from `report`) |
-| **directory → api / api3** | Mobile clients fetch SKU / price / dealer info via the public API; `directory` controllers are the canonical write path. | Same dealer-global tables |
-| **directory ← sd-main** | sd-main writes operational data into `b_demo.d0_fN_*` via `DealerConnection`; some directory screens (e.g. `InventoryController::pivotData`) read those tables back. | Read across via `setFilial('fN')` |
-| **directory ↔ cs (control)** | `Country / Region / Territory` and `FilialDetail` live in `cs3_demo`; everything else lives in `b_demo`. The split is enforced by the `db` vs `dealer` Yii connections. | `cs_*` vs `d0_*` |
+| **directory → pivot** | Каждая запись каталога / цены / бонуса триггерит пересборку пивота для затронутого филиала через `pivot.models.*` (импортируется в `DirectoryModule::init`). | Строки `pivot_config` в `cs3_demo`, материализованные кубы в `b_demo` |
+| **directory → report** | Отчёты читают те же мастера (`d0_product`, `d0_price`, `d0_filial`), джойня через таблицы со скоупом филиала. Прямого вызова нет — общая схема. | `b_demo.d0_*` (только для чтения из `report`) |
+| **directory → api / api3** | Мобильные клиенты получают SKU / цену / инфо о дилере через публичный API; контроллеры `directory` — это канонический путь записи. | Те же глобальные для дилера таблицы |
+| **directory ← sd-main** | sd-main пишет операционные данные в `b_demo.d0_fN_*` через `DealerConnection`; некоторые экраны directory (напр. `InventoryController::pivotData`) читают эти таблицы обратно. | Чтение через `setFilial('fN')` |
+| **directory ↔ cs (control)** | `Country / Region / Territory` и `FilialDetail` живут в `cs3_demo`; всё остальное живёт в `b_demo`. Разделение enforced через Yii-соединения `db` vs `dealer`. | `cs_*` vs `d0_*` |
 
-See [Architecture (verified)](../architecture.md) for the connection
-mechanics and [sd-main integration](../sd-main-integration.md) for the
-cross-DB linkage.
+См. [Архитектура (verified)](../architecture.md) для механики
+соединения и [интеграция sd-main](../sd-main-integration.md) для
+междбазовой связки.
 
-## Gotchas
+## Подводные камни
 
-| # | Gotcha |
+| # | Подводный камень |
 |---|--------|
-| 1 | **Two big sub-engines look alike but are not.** `Bonus*` (buy-X-get-Y) and `Skidka*` (percentage / amount discounts) share the same controller layout — `index`, `getXxx`, `availableXxx`, `availableExcXxx`, `updateRelation`, `updateExclude`, `update`, `delete` — but write to entirely different tables. Always confirm which engine a screen is editing before patching code. |
-| 2 | **Legacy duplicates.** `OldPrice` / `OldPriceType` shadow `Price` / `PriceType` — they hold the pre-cutover price archive and must not be written by new code. Same pattern: `Diler` (legacy spelling) vs `Filial` — `Diler` survives only for old report JOINs. |
-| 3 | **`ProductValues` is the wide-column store.** Custom attributes are not columns on `Product`; they are rows in `d0_product_values` keyed by `MODEL_ID + PROPERTY_ID`. To list a product with attributes, join `Product` + `ProductValues` + `Properties`. Skipping `Properties` loses the attribute name. |
-| 4 | **`FilialProduct` is the per-filial SKU whitelist.** A SKU in `d0_product` is not visible to a filial unless it has a `FilialProduct` row for that filial. Catalog imports that forget this step produce silently-empty product lists in the mobile app. |
-| 5 | **Geography is the only part in `cs3_demo`.** `Country / Region / Territory` use `Yii::app()->db` (control DB); every other model on this page uses `Yii::app()->dealer` (warehouse DB). Mixing them in one JOIN is impossible — fetch both sides and merge in PHP. |
-| 6 | **ADT property fan-out.** ADT has three property tables — `AdtProperty`, `AdtProperty1`, `AdtProperty2` — used as a three-level taxonomy for audit templates. The numbered names are not version suffixes. |
-| 7 | **Models live in `directory.models` but are reused everywhere.** `Order`, `OrderDetail`, `Store`, `Visit`, `Agent`, `Supervayzer`, `Client`, `Cashbox` are all imported here so directory screens can read operational data. They are not owned by this module — operational writes go through sd-main / api3 / agent flows. |
-| 8 | **57 controllers, 1 module — RBAC is per-action.** There is no module-level RBAC gate. Each action does its own `Yii::app()->user->checkAccess('operation.directory.…')` (or relies on `allowedActions` for public AJAX). Adding a new action without an explicit check exposes it to any logged-in HQ user. |
-| 9 | **`DirectoryModule` imports `pivot.models.*`.** Catalog and pricing writes are expected to enqueue pivot rebuilds. If you bypass the model events (raw SQL `INSERT`) you also bypass the pivot fanout — downstream cubes go stale. |
-| 10 | **`Closed` controls period close.** `ClosedController` writes lock-rows that other modules (orders, stock) check before allowing edits. Treat it as a write-only "circuit breaker", not a normal CRUD screen. |
+| 1 | **Два больших суб-движка выглядят похоже, но это не одно.** `Bonus*` (buy-X-get-Y) и `Skidka*` (процентные / суммовые скидки) разделяют одну раскладку контроллера — `index`, `getXxx`, `availableXxx`, `availableExcXxx`, `updateRelation`, `updateExclude`, `update`, `delete` — но пишут в совершенно разные таблицы. Всегда подтверждайте, какой движок редактирует экран, перед патчем кода. |
+| 2 | **Легаси-дубликаты.** `OldPrice` / `OldPriceType` затеняют `Price` / `PriceType` — они держат архив цен до перехода и не должны записываться новым кодом. Тот же паттерн: `Diler` (легаси-написание) vs `Filial` — `Diler` выживает только для старых JOIN-ов отчётов. |
+| 3 | **`ProductValues` — это wide-column хранилище.** Кастомные атрибуты — не колонки `Product`; это строки в `d0_product_values`, ключёванные по `MODEL_ID + PROPERTY_ID`. Чтобы вывести продукт с атрибутами, джойните `Product` + `ProductValues` + `Properties`. Пропуск `Properties` теряет имя атрибута. |
+| 4 | **`FilialProduct` — это whitelist SKU на филиал.** SKU в `d0_product` не виден филиалу, пока у него нет строки `FilialProduct` для этого филиала. Импорты каталога, забывающие этот шаг, производят молча-пустые списки продуктов в мобильном приложении. |
+| 5 | **География — единственная часть в `cs3_demo`.** `Country / Region / Territory` используют `Yii::app()->db` (control DB); каждая другая модель на этой странице использует `Yii::app()->dealer` (warehouse DB). Смешать их в одном JOIN невозможно — забирайте обе стороны и мерджите в PHP. |
+| 6 | **Веерное распределение свойств ADT.** У ADT есть три таблицы свойств — `AdtProperty`, `AdtProperty1`, `AdtProperty2` — используются как трёхуровневая таксономия для шаблонов аудита. Цифровые имена — не суффиксы версий. |
+| 7 | **Модели живут в `directory.models`, но переиспользуются везде.** `Order`, `OrderDetail`, `Store`, `Visit`, `Agent`, `Supervayzer`, `Client`, `Cashbox` — все импортируются сюда, чтобы экраны directory могли читать операционные данные. Они не принадлежат этому модулю — операционные записи идут через sd-main / api3 / agent потоки. |
+| 8 | **57 контроллеров, 1 модуль — RBAC на действие.** Нет модуль-уровневой RBAC-калитки. Каждое действие делает свою `Yii::app()->user->checkAccess('operation.directory.…')` (или полагается на `allowedActions` для публичного AJAX). Добавление нового действия без явной проверки открывает его любому залогиненному HQ-пользователю. |
+| 9 | **`DirectoryModule` импортирует `pivot.models.*`.** Записи каталога и цен ожидают enqueue пересборки пивота. Если обойти события модели (сырой SQL `INSERT`), вы обойдёте и веер pivot — downstream кубы становятся stale. |
+| 10 | **`Closed` контролирует закрытие периода.** `ClosedController` пишет lock-строки, которые другие модули (заказы, сток) проверяют перед разрешением правок. Относитесь к нему как к write-only «прерывателю», не как к обычному CRUD-экрану. |
 
-## Related pages
+## Связанные страницы
 
-- [sd-cs Architecture (verified)](../architecture.md) — two-DB layout, `setFilial()` mechanics
-- [Data schemes](../data-schemes.md) — `d0_*` / `cs_*` schemas in full
-- [sd-main integration](../sd-main-integration.md) — how operational writes land here
-- [Defect vs reject states](../../concepts/defect-vs-reject.md)
-- [Period-close mechanics](../../concepts/period-close.md)
+- [sd-cs Архитектура (verified)](../architecture.md) — двухбазовая раскладка, механика `setFilial()`
+- [Схемы данных](../data-schemes.md) — схемы `d0_*` / `cs_*` целиком
+- [интеграция sd-main](../sd-main-integration.md) — как операционные записи попадают сюда
+- [Состояния defect vs reject](../../concepts/defect-vs-reject.md)
+- [Механика закрытия периода](../../concepts/period-close.md)

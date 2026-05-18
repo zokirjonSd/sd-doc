@@ -22,3 +22,4 @@ Thumbs.db
 
 # Phase 31 — RAG index (regenerated on demand)
 build/rag-index.jsonl
+build/cross-ref-audit.txt

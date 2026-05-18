@@ -1,125 +1,125 @@
 ---
 sidebar_position: 3
-title: sd-main · tenant config
+title: sd-main · конфигурация тенанта
 audience: [admin, integrator, devops]
-summary: Per-tenant reference-data catalog — every table in sd-main whose rows shape runtime pricing, bonuses, discounts, branches, KPIs and visit plans for one dealer (DILER).
+summary: Каталог per-tenant справочных данных — каждая таблица в sd-main, чьи строки формируют runtime ценообразование, бонусы, скидки, филиалы, KPI и планы визитов для одного дилера (DILER).
 topics: [settings, reference-data, pricing, bonuses, kpi, filial, multi-tenant]
 ---
 
-# sd-main per-tenant configuration catalog
+# Каталог per-tenant конфигурации sd-main
 
-This page enumerates the lookup and rule tables that live **inside a tenant database** and steer day-to-day behaviour: pricing, promos, branch layout, KPI calculations, visit schedules. Each tenant (one `DILER`) owns its own copy of these tables — they are not shared across dealers.
+Эта страница перечисляет lookup- и rule-таблицы, живущие **внутри БД тенанта** и управляющие повседневным поведением: ценообразованием, промо, layout филиала, расчётами KPI, расписаниями визитов. Каждый тенант (один `DILER`) владеет собственной копией этих таблиц — они не разделяются между дилерами.
 
-For platform-wide toggles see [Global server toggles](./index.md) and the [Settings module overview](../../modules/settings.md).
+Для platform-wide переключателей см. [Глобальные серверные переключатели](./index.md) и [Обзор модуля Settings](../../modules/settings.md).
 
-## 1. How tenant config is organised
+## 1. Как организована tenant-конфигурация
 
-sd-main stores configuration in three buckets:
+sd-main хранит конфигурацию в трёх ведёрах:
 
-1. **Lookup tables** — flat dictionaries (`Currency`, `Cashbox`, `Channel`, `Region`). One row per option. Edited via classic CRUD screens under per-entity paths such as `/settings/currency`, `/settings/channel` and so on.
-2. **Rule tables** — multi-row JSON-like rules that the order engine evaluates per cart (`Bonus`, `Skidka`, `KpiTaskTemplate`). Each row has a date range, product/client filter and a value.
-3. **Hierarchy tables** — anything tied to `Filial` (branch) inherits the per-branch behaviour mixin (`BaseFilial` / `FilialBehavior`). A row carries a `FILIAL` column and a request only sees rows for the current branch.
+1. **Lookup-таблицы** — плоские словари (`Currency`, `Cashbox`, `Channel`, `Region`). Одна строка на опцию. Редактируются через классические CRUD-экраны по per-entity путям, таким как `/settings/currency`, `/settings/channel` и так далее.
+2. **Rule-таблицы** — multi-row JSON-подобные правила, оцениваемые order-engine’ом per cart (`Bonus`, `Skidka`, `KpiTaskTemplate`). Каждая строка имеет диапазон дат, фильтр product/client и значение.
+3. **Hierarchy-таблицы** — что-либо привязанное к `Filial` (филиалу) наследует per-branch behaviour mixin (`BaseFilial` / `FilialBehavior`). Строка несёт колонку `FILIAL`, и запрос видит только строки для текущего филиала.
 
-All tables include `ACTIVE` (Y or N), `TIMESTAMP_X`, `CREATE_BY`, `UPDATE_BY`, `SYNC` and `TIME` columns so the sd-cs sync pipeline can ship deltas. Soft-delete is the norm — `ACTIVE=N` rather than physical row removal.
+Все таблицы включают колонки `ACTIVE` (Y или N), `TIMESTAMP_X`, `CREATE_BY`, `UPDATE_BY`, `SYNC` и `TIME`, чтобы sync-pipeline sd-cs мог отправлять дельты. Soft-delete — норма — `ACTIVE=N` вместо физического удаления строки.
 
-A typical request path: order create reads `PriceType` plus `Price`, applies `Skidka` and `Bonus`, snapshots the result into `OrderDetail` and the bonus tables (`BonusOrder`, `SkidkaOrder`). Once snapshotted the order does not re-read the rule rows — changes to rules do not retroactively rewrite past orders.
+Типичный путь запроса: order create читает `PriceType` плюс `Price`, применяет `Skidka` и `Bonus`, снимает snapshot результата в `OrderDetail` и таблицы бонусов (`BonusOrder`, `SkidkaOrder`). После snapshot’а заказ не перечитывает rule-строки — изменения правил не переписывают прошлые заказы ретроактивно.
 
-## 2. Price types and prices
+## 2. Типы цен и цены
 
-Drives every product price shown to the agent and every line total written to an order.
+Управляет каждой ценой продукта, показанной агенту, и каждой суммой строки, записанной в заказ.
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
-| `PriceType` | `{{price_type}}` | Header row — one per price list (e.g. "Wholesale UZS", "Retail UZS", "Dealer USD"). |
-| `Price` | `{{price}}` | Per-product price under a given `PRICE_TYPE_ID`. |
-| `OldPriceType` | `{{old_price_type}}` | Historical snapshot used by edit-existing-order flow. |
-| `OldPrice` | `{{old_price}}` | Historical product prices keyed by `OLD_PRICE_TYPE_ID`. |
-| `PriceTypeFilial` | `{{price_type_filial}}` | Maps which price types are visible in which branch. |
+| `PriceType` | `{{price_type}}` | Header-строка — одна на price-лист (например, «Оптовая UZS», «Розничная UZS», «Дилерская USD»). |
+| `Price` | `{{price}}` | Цена per-product под данным `PRICE_TYPE_ID`. |
+| `OldPriceType` | `{{old_price_type}}` | Исторический snapshot, используемый edit-existing-order flow. |
+| `OldPrice` | `{{old_price}}` | Исторические цены продуктов по `OLD_PRICE_TYPE_ID`. |
+| `PriceTypeFilial` | `{{price_type_filial}}` | Маппит, какие типы цен видны в каком филиале. |
 
-**CRUD UI:** `/settings/priceType/admin` (list), `/settings/priceType/update` (header), `/settings/prices/index` (per-product bulk grid). Controllers: `PriceTypeController.php`, `PricesController.php`.
+**CRUD UI:** `/settings/priceType/admin` (список), `/settings/priceType/update` (header), `/settings/prices/index` (per-product bulk grid). Контроллеры: `PriceTypeController.php`, `PricesController.php`.
 
-**RBAC:** `operation.settings.priceType`. Per-product price grid is gated by `operation.settings.price` (legacy) and `operation.settings.changePrice` for the bulk-edit batch endpoint.
+**RBAC:** `operation.settings.priceType`. Per-product price grid защищён `operation.settings.price` (legacy) и `operation.settings.changePrice` для bulk-edit batch endpoint’а.
 
-**Cross-module reads:** order create in `orders/EditController`, `vs/CreateOrderController`, the `api3/CatalogController`, the price markup engine `ProductPriceMarkup`, the `PriceService` component and `Catalog::getPriceList()`.
+**Cross-module reads:** order create в `orders/EditController`, `vs/CreateOrderController`, `api3/CatalogController`, движок наценки `ProductPriceMarkup`, компонент `PriceService` и `Catalog::getPriceList()`.
 
 **Gotchas:**
-- `TYPE=1` is purchase (закуп), `TYPE=2` is sale. Only sale price types are exposed to sales agents.
-- `HAND_EDIT='Y'` means the price type is **manual** — the per-product `Price` table is bypassed and the operator types prices directly on the order line. See `PriceType::isManual()` and `PriceType::getPrices()` (returns empty when manual).
-- `FOR_CLIENT='Y'` restricts the price type to clients that are explicitly linked (used for VIP price lists).
-- `OLD_PRICE_TYPE` is the foreign key into `OldPriceType` — when a price changes, the old value is snapshotted there so editing an old order still sees the price it was created with.
-- `DEALER_PRICE=1` flags the price type as the dealer's procurement price (only one allowed). Guarded by `FilialComponent::isOnlyFilial()` — non-head-office branches cannot create dealer price types.
-- `MIN_PRICE_TYPE_ID` enforces a floor: when a manager prices an order, the line cannot dip below the price stored under the referenced price type.
-- `VALYUTA_ID` overrides `CURRENCY` for display — useful when one tenant runs both UZS and USD price lists on the same currency code.
+- `TYPE=1` — закупка (закуп), `TYPE=2` — продажа. Только sale price-типы экспонируются sales-агентам.
+- `HAND_EDIT='Y'` означает, что price-тип **ручной** — таблица per-product `Price` обходится, и оператор печатает цены прямо на строке заказа. См. `PriceType::isManual()` и `PriceType::getPrices()` (возвращает пусто, когда manual).
+- `FOR_CLIENT='Y'` ограничивает price-тип клиентами, явно привязанными (используется для VIP price-листов).
+- `OLD_PRICE_TYPE` — foreign key в `OldPriceType` — когда цена меняется, старое значение snapshot’ится туда, так что редактирование старого заказа всё ещё видит цену, с которой он был создан.
+- `DEALER_PRICE=1` помечает price-тип как закупочную цену дилера (только одна разрешена). Защищён `FilialComponent::isOnlyFilial()` — не-головные офисы не могут создавать dealer price-типы.
+- `MIN_PRICE_TYPE_ID` навязывает пол: когда менеджер цены заказ, строка не может опуститься ниже цены, хранящейся под referenced price-типом.
+- `VALYUTA_ID` переопределяет `CURRENCY` для отображения — полезно, когда один тенант гоняет UZS и USD price-листы на том же currency-коде.
 
-## 3. Currencies
+## 3. Валюты
 
-Defines payment instruments and FX symbols.
+Определяет инструменты оплаты и FX-символы.
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
-| `Currency` | `{{currency}}` | Payment-method-flavoured currency (cash UZS, bank UZS, cash USD, card UZS, e-wallet). |
-| `FilialCurrency` | `{{filial_currency}}` | FX rate per branch per day for multi-branch tenants. |
+| `Currency` | `{{currency}}` | Payment-method-flavoured валюта (cash UZS, bank UZS, cash USD, card UZS, e-wallet). |
+| `FilialCurrency` | `{{filial_currency}}` | FX-курс per branch per day для multi-branch тенантов. |
 
-**CRUD UI:** `/settings/currency/admin`. Controller: `CurrencyController.php`.
+**CRUD UI:** `/settings/currency/admin`. Контроллер: `CurrencyController.php`.
 
 **RBAC:** `operation.settings.currency`.
 
-**Cross-module reads:** every finance flow (`clients/FinansController`, `clients/ComputationController`), the cashbox screens, order create (to map a chosen payment method to a price type), the sd-billing reconciliation.
+**Cross-module reads:** каждый finance-flow (`clients/FinansController`, `clients/ComputationController`), экраны кассы, order create (чтобы заmapпить выбранный payment method в price-тип), reconciliation в sd-billing.
 
 **Gotchas:**
-- `TYPE=1` is cash (`Наличный`), `TYPE=2` is non-cash (`Безналичный`). Drives the "valid cashboxes" filter and the bank-statement integration target.
-- A `Currency` row is more like a **payment method** than a true ISO currency — you typically have `UZS cash`, `UZS bank`, `USD cash` as three rows even though only two ISO codes are involved.
-- `CSS_CLASS` and `TITLE` show up directly in the agent UI on payment buttons.
-- **Dealer-currency match constraint:** when a dealer is created the system pins their `CURRENCY_ID` to one of these rows. Every `PriceType` for that dealer must reference a `Currency` whose ISO `CODE` matches. Mixing UZS and USD price types under one dealer that is pinned to UZS will throw at order save.
-- Edits are also gated by `FilialComponent::isOnlyFilial()` — only the head-office branch may add or rename currencies.
+- `TYPE=1` — наличные (`Наличный`), `TYPE=2` — безналичные (`Безналичный`). Управляет фильтром «valid cashboxes» и target’ом bank-statement интеграции.
+- Строка `Currency` больше похожа на **payment method**, чем на настоящую ISO-валюту — обычно у вас `UZS cash`, `UZS bank`, `USD cash` как три строки, хотя только два ISO-кода вовлечены.
+- `CSS_CLASS` и `TITLE` показываются прямо в UI агента на кнопках оплаты.
+- **Dealer-currency match constraint:** когда создаётся дилер, система привязывает его `CURRENCY_ID` к одной из этих строк. Каждый `PriceType` для этого дилера должен ссылаться на `Currency`, чей ISO `CODE` совпадает. Микс UZS и USD price-типов под одним дилером, привязанным к UZS, бросит при сохранении заказа.
+- Правки также защищены `FilialComponent::isOnlyFilial()` — только головной офис может добавлять или переименовывать валюты.
 
-## 4. Cashboxes
+## 4. Кассы
 
-Cash drawers and bank accounts that receive payments.
+Кассовые ящики и банковские счета, принимающие платежи.
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
-| `Cashbox` | `{{cashbox}}` | One row per till or account. |
-| `CashboxDisplacement` | `{{cashbox_displacement}}` | Inter-cashbox transfers (paired entries). |
+| `Cashbox` | `{{cashbox}}` | Одна строка на кассу или счёт. |
+| `CashboxDisplacement` | `{{cashbox_displacement}}` | Inter-cashbox transfers (парные записи). |
 
-**CRUD UI:** built into the finance module (no dedicated `CashboxController` in settings — managed under `finans/cashboxDisplacement` and the `Cashbox` model is edited via embedded admin grids in `clients/FinansController`).
+**CRUD UI:** встроен в модуль finance (нет отдельного `CashboxController` в settings — управляется под `finans/cashboxDisplacement`, и модель `Cashbox` редактируется через встроенные admin-гриды в `clients/FinansController`).
 
-**RBAC:** finance role gates (role `6` is the kassir role). No standalone `operation.settings.cashbox` — visibility is filtered by the `KASSIR` column instead.
+**RBAC:** finance role-gates (роль `6` — kassir-роль). Нет standalone `operation.settings.cashbox` — видимость фильтруется колонкой `KASSIR`.
 
-**Cross-module reads:** `clients/FinansController`, `clients/ShipperFinansController`, `clients/computation/*` views — they all call `Report::getSpravochnik('Cashbox', ['KASSIR' => ['IN' => [userId, '']]])` to filter the dropdown.
+**Cross-module reads:** `clients/FinansController`, `clients/ShipperFinansController`, `clients/computation/*` view’ы — все они вызывают `Report::getSpravochnik('Cashbox', ['KASSIR' => ['IN' => [userId, '']]])`, чтобы отфильтровать dropdown.
 
 **Gotchas:**
-- `KASSIR` carries a `USER_ID` (or comma-list). An empty string means "any kassir". A row whose `KASSIR=42` is invisible to every user except `USER_ID=42` — this is the cashbox-per-cashier UX.
-- The `ACCESS_CASHBOX` user flag (set on the `User` row) is an override: a user with `ACCESS_CASHBOX=Y` sees every cashbox regardless of the `KASSIR` filter. Use it for finance managers who reconcile across cashiers.
-- `CURRENCY` on a cashbox must match the currency of the transactions written to it. Period-close blocks mismatches.
-- A cashbox is a `BaseFilial` model — each branch sees only its own rows.
+- `KASSIR` несёт `USER_ID` (или comma-list). Пустая строка означает «любой kassir». Строка, чей `KASSIR=42`, невидима каждому пользователю, кроме `USER_ID=42` — это UX cashbox-per-cashier.
+- Флаг `ACCESS_CASHBOX` на строке `User` — override: пользователь с `ACCESS_CASHBOX=Y` видит каждую кассу независимо от фильтра `KASSIR`. Используйте для finance-менеджеров, сверяющих между кассирами.
+- `CURRENCY` на кассе должен совпадать с валютой транзакций, записываемых в неё. Period-close блокирует mismatch’и.
+- Касса — `BaseFilial` модель — каждый филиал видит только свои строки.
 
-## 5. Bonus rules (buy-X-get-Y promo engine)
+## 5. Правила бонусов (buy-X-get-Y promo engine)
 
-The largest rule engine in sd-main. One `Bonus` row defines a promo; satellites describe scope and exclusions.
+Самый большой rule-engine в sd-main. Одна строка `Bonus` определяет промо; саттелиты описывают scope и исключения.
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
-| `Bonus` | `{{bonus}}` | Promo header — type, trigger value, gift product list, date window. |
-| `BonusRelation` | `{{bonus_relation}}` | "Buy X also counts toward bonus Y" cross-product references. |
-| `BonusExclude` | `{{bonus_exclude}}` | Per-bonus client or product exclusion list. |
-| `BonusLimit` | `{{bonus_limit}}` | Quota: max gift per client / per date / per agent. |
-| `BonusFilial` | `{{bonus_filial}}` | Branch scoping for multi-branch tenants. |
-| `BonusAgent` | `{{bonus_agent}}` | Restrict promo to a list of agents. |
-| `BonusCity` | `{{bonus_city}}` | Restrict promo to a list of cities. |
-| `BonusOrder`, `BonusOrderDetail`, `BonusOrderHistory` | snapshots | Materialised per-order results — written once when the cart is saved. |
+| `Bonus` | `{{bonus}}` | Promo header — тип, trigger-значение, gift product list, диапазон дат. |
+| `BonusRelation` | `{{bonus_relation}}` | «Buy X также засчитывается в bonus Y» — cross-product ссылки. |
+| `BonusExclude` | `{{bonus_exclude}}` | Per-bonus client или product exclusion list. |
+| `BonusLimit` | `{{bonus_limit}}` | Квота: max gift per client / per date / per agent. |
+| `BonusFilial` | `{{bonus_filial}}` | Branch-scoping для multi-branch тенантов. |
+| `BonusAgent` | `{{bonus_agent}}` | Ограничить промо списком агентов. |
+| `BonusCity` | `{{bonus_city}}` | Ограничить промо списком городов. |
+| `BonusOrder`, `BonusOrderDetail`, `BonusOrderHistory` | snapshots | Materialised per-order результаты — записываются один раз при сохранении корзины. |
 
-**CRUD UI:** `/settings/bonus/admin`. Controller: `BonusController.php`.
+**CRUD UI:** `/settings/bonus/admin`. Контроллер: `BonusController.php`.
 
 **RBAC:** `operation.settings.bonus`.
 
-**Cross-module reads:** order create (`orders/EditController::checkBonus`, `vs/CreateOrderController`), the mobile API `api3` and `api4` order endpoints, the bonus report under `report/Bonus*Controller`.
+**Cross-module reads:** order create (`orders/EditController::checkBonus`, `vs/CreateOrderController`), мобильный API `api3` и `api4` order endpoints, bonus-отчёт под `report/Bonus*Controller`.
 
-**`BONUS_TYPE` reference (literal values in `Bonus::$bonusTypes`):**
+**Справка `BONUS_TYPE` (литеральные значения в `Bonus::$bonusTypes`):**
 
-1. quantity-based — sum quantity of trigger products
-2. order-sum-based — sum sale value
-3. volume-based — sum litres / kg
+1. quantity-based — сумма количества trigger-продуктов
+2. order-sum-based — сумма sale-value
+3. volume-based — сумма литры / кг
 4. MML products (min per SKU)
 5. MML products (max per SKU)
 6. MML products (total)
@@ -130,105 +130,105 @@ The largest rule engine in sd-main. One `Bonus` row defines a promo; satellites 
 11. block bonus (total) — sum across cases
 
 **Gotchas:**
-- `BONUS_PRODUCTS` is a comma-list of gift-product IDs — when several are listed the agent chooses one at checkout (or the engine auto-picks the cheapest, controlled by `MANUAL`).
-- `IS_PUBLIC='Y'` means every client sees the promo; `IS_PUBLIC='N'` restricts to the clients listed in `BonusExclude` with the include flag flipped (semantic is "the exclude table acts as include-list when `IS_PUBLIC=N`" — a historical oddity).
-- `ONLY_ONE_TIME=1` caps the promo to one trigger per order even if quantities allow several.
-- `MAX_BONUS` caps the gift count per single order.
-- `DATE_FROM` / `DATE_TO` are inclusive; orders with a `DATE` outside the window do not trigger.
-- `MANUAL=Y` skips automatic gift selection — the engine surfaces the gift list and the agent picks manually. Used for "buy two beers get a free glass — choose colour".
-- `BogO` flag exists for the legacy buy-one-get-one shortcut.
-- `PARENT` chains bonuses (gift of one bonus becomes trigger of another).
+- `BONUS_PRODUCTS` — comma-list ID gift-продуктов — когда перечислено несколько, агент выбирает один на checkout (или engine авто-подбирает самый дешёвый, управляется `MANUAL`).
+- `IS_PUBLIC='Y'` означает, что каждый клиент видит промо; `IS_PUBLIC='N'` ограничивает клиентами, перечисленными в `BonusExclude` с инвертированным include-флагом (семантика — «exclude-таблица действует как include-list, когда `IS_PUBLIC=N`» — историческая странность).
+- `ONLY_ONE_TIME=1` ограничивает промо одним trigger’ом на заказ, даже если количеств хватает на несколько.
+- `MAX_BONUS` ограничивает количество gift’ов на один заказ.
+- `DATE_FROM` / `DATE_TO` инклюзивны; заказы с `DATE` вне окна не триггерятся.
+- `MANUAL=Y` пропускает автоматический gift-подбор — engine выводит gift-list, и агент выбирает вручную. Используется для «купите два пива, получите бесплатный стакан — выберите цвет».
+- Флаг `BogO` существует для legacy buy-one-get-one shortcut.
+- `PARENT` цепочкой связывает бонусы (gift одного бонуса становится trigger’ом другого).
 
-## 6. Discount rules (Skidka)
+## 6. Правила скидок (Skidka)
 
-Sister engine to bonus — same shape, but the outcome is a price reduction instead of a gift.
+Sister-движок bonus’а — та же форма, но результат — снижение цены, а не gift.
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
-| `Skidka` | `{{skidka}}` | Discount header. |
-| `SkidkaRelation` | `{{skidka_relation}}` | Cross-product trigger map. |
-| `SkidkaExclude` | `{{skidka_exclude}}` | Excluded products or clients. |
+| `Skidka` | `{{skidka}}` | Header скидки. |
+| `SkidkaRelation` | `{{skidka_relation}}` | Cross-product trigger-карта. |
+| `SkidkaExclude` | `{{skidka_exclude}}` | Исключённые продукты или клиенты. |
 | `SkidkaBudget` | `{{skidka_budget}}` | Per-promo budget envelope. |
-| `SkidkaFilial`, `SkidkaAgent`, `SkidkaStore` | scoping | Restrict to branches, agents or warehouses. |
-| `SkidkaManual`, `SkidkaManualAgent`, `SkidkaManualFilial` | manager-grant | Discounts a supervisor grants to a specific client. |
-| `SkidkaOrder` | snapshot | Materialised per-order discount lines. |
+| `SkidkaFilial`, `SkidkaAgent`, `SkidkaStore` | scoping | Ограничить филиалами, агентами или складами. |
+| `SkidkaManual`, `SkidkaManualAgent`, `SkidkaManualFilial` | manager-grant | Скидки, которые супервайзер выдаёт конкретному клиенту. |
+| `SkidkaOrder` | snapshot | Materialised per-order строки скидок. |
 
-**CRUD UI:** `/settings/skidka/admin` (rule-based), `/settings/skidkaManual/admin` (manual grants). Controllers: `SkidkaController.php`, `SkidkaManualController.php`.
+**CRUD UI:** `/settings/skidka/admin` (rule-based), `/settings/skidkaManual/admin` (manual grants). Контроллеры: `SkidkaController.php`, `SkidkaManualController.php`.
 
-**RBAC:** `operation.settings.skidka` and `operation.settings.skidkaManual`.
+**RBAC:** `operation.settings.skidka` и `operation.settings.skidkaManual`.
 
-**Cross-module reads:** order create flows, the discount audit report, the cashbox reconciler.
+**Cross-module reads:** order create flows, discount-audit-отчёт, cashbox-reconciler.
 
-**`SKIDKA_TYPE` reference (literal values in `Skidka::$skidka`):**
+**Справка `SKIDKA_TYPE` (литеральные значения в `Skidka::$skidka`):**
 
 1. quantity-based
 2. order-sum-based
 3. volume-based
 4 / 14 / 6. MML product (min count / min sum / total count)
 7 / 9. MML category (min / total)
-10. kit discount
+10. kit-discount
 
 **Gotchas:**
-- `SKIDKA` is either an absolute amount or a percentage depending on the row's `CALC_TYPE`.
-- `BUDGET` is enforced cumulatively — once `SkidkaBudget.SPENT` exceeds `BUDGET` the discount stops triggering.
-- `MIN_SKU` enforces a unique-SKU floor (the cart must contain at least N distinct products for a kit discount to trigger).
-- `NUM_CATEGORIES` is the category-floor counterpart for category-based MML rules.
-- `IS_PUBLIC` semantics mirror `Bonus` (see above).
-- Manager-granted manual discounts on `SkidkaManual` bypass the rule table entirely — they are applied directly to a single client's next N orders and never auto-expire by date.
+- `SKIDKA` — либо абсолютная сумма, либо процент, в зависимости от `CALC_TYPE` строки.
+- `BUDGET` навязывается кумулятивно — как только `SkidkaBudget.SPENT` превышает `BUDGET`, скидка перестаёт триггериться.
+- `MIN_SKU` навязывает unique-SKU floor (корзина должна содержать как минимум N различных продуктов, чтобы kit-скидка сработала).
+- `NUM_CATEGORIES` — counterpart category-floor для category-based MML rules.
+- Семантика `IS_PUBLIC` зеркалит `Bonus` (см. выше).
+- Manager-выданные manual-скидки на `SkidkaManual` полностью обходят rule-таблицу — они применяются прямо к следующим N заказам одного клиента и никогда не истекают по дате автоматически.
 
-## 7. Trade types, channels and outlets
+## 7. Типы торговли, каналы и торговые точки
 
-Lookups that classify clients and route products.
+Lookup’ы, классифицирующие клиентов и роутингующие продукты.
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
-| `TradeDirection` | `{{trade_direction}}` | Catalog grouping for the product tree (e.g. food, beverage, household). Used to split price lists by line of business. |
-| `ClientChannel` | `{{client_channel}}` | Channel-of-trade classification (HoReCa, traditional, modern, B2B). Drives MML and bonus filtering. |
-| `ClientCategory` | `{{client_category}}` | Free-form category tag stack — used in pricing rules and segmentation reports. |
-| `ClientClass` | `{{client_class}}` | Class (A / B / C). Used in the AKB segmentation report. |
-| `ClientType` | `{{client_type}}` | Type (juridical, individual). |
-| `OutletPlan`, `OutletFact` | `{{outlet_plan}}`, `{{outlet_fact}}` | Per-outlet target vs. actual sales for the period. |
+| `TradeDirection` | `{{trade_direction}}` | Catalog-группировка для product-дерева (например, food, beverage, household). Используется для разбивки price-листов по line of business. |
+| `ClientChannel` | `{{client_channel}}` | Channel-of-trade классификация (HoReCa, traditional, modern, B2B). Управляет MML и bonus-фильтрацией. |
+| `ClientCategory` | `{{client_category}}` | Free-form category tag-стек — используется в pricing-правилах и segmentation-отчётах. |
+| `ClientClass` | `{{client_class}}` | Класс (A / B / C). Используется в AKB segmentation-отчёте. |
+| `ClientType` | `{{client_type}}` | Тип (юридическое, физическое). |
+| `OutletPlan`, `OutletFact` | `{{outlet_plan}}`, `{{outlet_fact}}` | Per-outlet target vs. actual sales за период. |
 
-**CRUD UI:** `/settings/tradeDirection`, `/settings/channel`, `/settings/clientCategory`, `/settings/clientClass`, `/settings/clientType`. Controllers: `TradeDirectionController.php`, `ChannelController.php`, `ClientCategoryController.php`, `ClientClassController.php`, `ClientTypeController.php`.
+**CRUD UI:** `/settings/tradeDirection`, `/settings/channel`, `/settings/clientCategory`, `/settings/clientClass`, `/settings/clientType`. Контроллеры: `TradeDirectionController.php`, `ChannelController.php`, `ClientCategoryController.php`, `ClientClassController.php`, `ClientTypeController.php`.
 
 **RBAC:** `operation.settings.tradeDirection`, `operation.settings.channel`, `operation.settings.clientCategory`, `operation.settings.clientClass`, `operation.settings.clientType`.
 
-**Cross-module reads:** every report that segments by channel/category, `Bonus` and `Skidka` rule matchers, the planning module's outlet target screens.
+**Cross-module reads:** каждый отчёт, сегментирующий по channel/category, matchers `Bonus` и `Skidka` правил, экраны outlet-target модуля планирования.
 
 **Gotchas:**
-- `TradeDirection` IDs are referenced from `Product.TRADE_ID` — moving products between trade directions silently changes which catalog page shows them on the mobile app.
-- `ClientChannel` is also referenced by bonus/skidka rules as a CSV string in `CLIENT_CHANNEL`. Renaming the ID column is therefore destructive — always add a new row and re-link rather than mutating an ID.
-- `ClientCategory` and `ClientClass` are independent — a single client carries both. Reports often join them.
+- ID `TradeDirection` ссылаются из `Product.TRADE_ID` — перемещение продуктов между trade-directions молча меняет, какая catalog-страница их показывает в мобильном приложении.
+- `ClientChannel` также ссылается bonus/skidka правилами как CSV-строка в `CLIENT_CHANNEL`. Переименование колонки ID — деструктивно — всегда добавляйте новую строку и пере-связывайте, а не мутируйте ID.
+- `ClientCategory` и `ClientClass` независимы — единый клиент несёт оба. Отчёты часто их джойнят.
 
-## 8. Filial (branch) and geographic hierarchy
+## 8. Филиал (branch) и географическая иерархия
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
-| `Filial` | `{{filial}}` | The branch row itself: `id`, `domain`, `is_main`, `prefix`, `xml_id`. |
-| `FilialDetail` | `{{filial_detail}}` | Address, contact and tax-ID fields per branch. |
-| `Region` | `{{region}}` | Region table — top-level geographic node. |
-| `City` | `{{city}}` | City table; foreign-key into `Region`. |
-| `StructureFilial` | `{{structure_filial}}` | Hierarchical tree wiring a branch into a parent branch (head office, satellite). |
-| `ProductFilial`, `FilialProduct` | per-branch product enable/disable | One row per (branch, product) where the product is available. |
+| `Filial` | `{{filial}}` | Сама строка филиала: `id`, `domain`, `is_main`, `prefix`, `xml_id`. |
+| `FilialDetail` | `{{filial_detail}}` | Address-, contact- и tax-ID поля per branch. |
+| `Region` | `{{region}}` | Region-таблица — топовый географический узел. |
+| `City` | `{{city}}` | Город; foreign-key в `Region`. |
+| `StructureFilial` | `{{structure_filial}}` | Иерархическое дерево, привязывающее филиал к родительскому филиалу (head office, satellite). |
+| `ProductFilial`, `FilialProduct` | per-branch product enable/disable | Одна строка per (branch, product), где product доступен. |
 | `RoyaltyFilial` | `{{royalty_filial}}` | Inter-branch royalty share rate. |
 
-**CRUD UI:** branch management is in the `staff` or `filial` admin module (not a settings sub-page); city and region under `/settings/city`, `/settings/region`. Controllers: `RegionController.php`, `CityController.php`.
+**CRUD UI:** управление филиалами — в `staff` или `filial` admin-модуле (не settings sub-page); city и region под `/settings/city`, `/settings/region`. Контроллеры: `RegionController.php`, `CityController.php`.
 
-**RBAC:** `operation.settings.region`, `operation.settings.city`. Editing `Filial` requires being on the head-office branch (`FilialComponent::isOnlyFilial()`).
+**RBAC:** `operation.settings.region`, `operation.settings.city`. Редактирование `Filial` требует быть на головном филиале (`FilialComponent::isOnlyFilial()`).
 
-**Cross-module reads:** **every** filial-aware model. `FilialBehavior` injects a `WHERE FILIAL=:current` clause into every read on tables that opt in. `FilialComponent::current()` resolves the active branch from the request domain (`sales.acme.uz` vs `tashkent.acme.uz`).
+**Cross-module reads:** **каждая** filial-aware модель. `FilialBehavior` инжектит `WHERE FILIAL=:current` в каждое чтение таблиц, opt-in’нувшихся. `FilialComponent::current()` разрешает активный филиал из request-domain (`sales.acme.uz` vs `tashkent.acme.uz`).
 
 **Gotchas:**
-- `is_main=1` marks the head office. Many edit operations are restricted to this branch (currencies, dealer price types, dealer creation).
-- `domain` is the subdomain used to discriminate which branch a request belongs to. Misconfiguring DNS leaks rows across branches.
-- `prefix` is used in `XML_ID` generation and the sd-cs replication keys — never edit a live branch's prefix.
-- City and region are referenced by clients (`Client.REGION`, `Client.CITY`), bonuses (`BonusCity`), territories (`Territory`) and the route-planning module. Removing a region with linked clients silently breaks reports.
+- `is_main=1` маркирует головной офис. Многие edit-операции ограничены этим филиалом (валюты, dealer price-типы, создание дилера).
+- `domain` — субдомен, используемый для дискриминации, к какому филиалу принадлежит запрос. Misconfigured DNS течёт строки между филиалами.
+- `prefix` используется в генерации `XML_ID` и replication-ключах sd-cs — никогда не редактируйте префикс live-филиала.
+- City и region ссылаются клиентами (`Client.REGION`, `Client.CITY`), бонусами (`BonusCity`), территориями (`Territory`) и route-planning модулем. Удаление региона с linked-клиентами молча ломает отчёты.
 
-## 9. Order substatuses
+## 9. Подстатусы заказов
 
-Free-form sub-state tags that augment the seven canonical order statuses.
+Free-form sub-state теги, дополняющие семь канонических статусов заказа.
 
-**Storage:** `upload/status_config.txt` (JSON file under the web root). Read at runtime via `ServerSettings::substatuses()` which caches it for the request:
+**Хранение:** `upload/status_config.txt` (JSON файл под webroot). Читается в runtime через `ServerSettings::substatuses()`, кэширующий его для запроса:
 
 ```php
 // protected/models/ServerSettings.php
@@ -244,157 +244,157 @@ public static function substatuses(): array {
 }
 ```
 
-**CRUD UI:** `/settings/params/index` — the dynamic-params screen exposes a JSON editor backed by `GetSubstatusesAction` and `SaveDynamicParamAction`.
+**CRUD UI:** `/settings/params/index` — экран dynamic-params экспонирует JSON editor, backed by `GetSubstatusesAction` и `SaveDynamicParamAction`.
 
 **RBAC:** `operation.settings.params`.
 
-**Cross-module reads:** `orders/EditController`, `orders/OrdersController`, the `order-status.php` view layout, the sale-detail report.
+**Cross-module reads:** `orders/EditController`, `orders/OrdersController`, layout view `order-status.php`, sale-detail отчёт.
 
 **Gotchas:**
-- It is a file, not a table — sd-cs sync skips it. Each tenant maintains its own copy and a fresh tenant ships with an empty array.
-- Adding a substatus requires the parent status to exist already — the JSON shape is keyed by parent `STATUS` ID with an array of label strings (see the code block above and the literal `upload/status_config.txt` sample shipped with each tenant).
-- The mobile app caches the list per session — a substatus rename takes effect only after the agent re-syncs.
-- Substatus changes do not trigger status hooks (no royalty calc, no notification fan-out). They are purely a UI label.
+- Это файл, не таблица — sync sd-cs его пропускает. Каждый тенант поддерживает свою копию, и свежий тенант поставляется с пустым массивом.
+- Добавление подстатуса требует существования родительского статуса — JSON-форма ключуется родительским ID `STATUS` с массивом label-строк (см. блок кода выше и литеральный sample `upload/status_config.txt`, поставляемый с каждым тенантом).
+- Мобильное приложение кэширует список per session — переименование substatus вступает в силу только после re-sync’а агента.
+- Изменения подстатуса не триггерят status-hooks (нет royalty-calc, нет notification fan-out). Они — чисто UI-метка.
 
-## 10. Tax and VAT settings
+## 10. Налоговые и VAT настройки
 
-sd-main does not maintain a dedicated tax-rate dictionary table. Instead VAT is stored **per product** and the client tax-ID is stored on the client.
+sd-main не поддерживает отдельную dictionary-таблицу tax-rate. Вместо этого VAT хранится **per product**, и tax-ID клиента хранится на клиенте.
 
-| Column | Lives on | Meaning |
+| Колонка | Живёт на | Смысл |
 | --- | --- | --- |
-| `Product.VAT_RATE` | `{{product}}` | Percentage VAT rate for this SKU. NULL means VAT-exempt. |
-| `Product.EXCISE_RATE`, `Product.EXCISE_RATE_TYPE` | `{{product}}` | Excise duty rate and "percent vs. absolute" flag. |
-| `Product.IKPU`, `Product.IKPU_PACK_CODE`, `Product.IKPU_UNIT_CODE` | `{{product}}` | Uzbek fiscal classifier (IKPU / MXIK). |
-| `Product.ETTN_CODE`, `Product.GTIN` | `{{product}}` | E-waybill and global trade item number. |
-| `Client.CODE_NDS` | `{{client}}` | The client's NDS (VAT) registration ID. |
+| `Product.VAT_RATE` | `{{product}}` | Процент VAT для этого SKU. NULL означает VAT-exempt. |
+| `Product.EXCISE_RATE`, `Product.EXCISE_RATE_TYPE` | `{{product}}` | Excise duty rate и флаг «percent vs. absolute». |
+| `Product.IKPU`, `Product.IKPU_PACK_CODE`, `Product.IKPU_UNIT_CODE` | `{{product}}` | Узбекский fiscal-классификатор (IKPU / MXIK). |
+| `Product.ETTN_CODE`, `Product.GTIN` | `{{product}}` | E-waybill и global trade item number. |
+| `Client.CODE_NDS` | `{{client}}` | NDS (VAT) registration ID клиента. |
 
-**CRUD UI:** product card under `/settings/product/update` — fields surface in the "Fiscal" tab. Controller action: `settings/SaveProductAction`.
+**CRUD UI:** карта продукта под `/settings/product/update` — поля surface в таб «Fiscal». Controller action: `settings/SaveProductAction`.
 
 **RBAC:** `operation.settings.product`.
 
-**Cross-module reads:** the OFD (fiscal-data operator) integration writes receipts using `Product.VAT_RATE`; the e-waybill exporter reads `ETTN_CODE` and `IKPU`; `api4/PaymeGoCheckAction` and `PaymeGoPayAction` echo VAT into the Payme payload.
+**Cross-module reads:** OFD (fiscal-data operator) интеграция пишет квитанции, используя `Product.VAT_RATE`; e-waybill экспортёр читает `ETTN_CODE` и `IKPU`; `api4/PaymeGoCheckAction` и `PaymeGoPayAction` echo VAT в payload Payme.
 
 **Gotchas:**
-- `VAT_RATE` is a decimal column — an empty string written from the UI is rejected (see `application.log` errors). Always coerce to `null` or a numeric.
-- A tenant that flips from VAT-registered to non-registered must zero out every product's `VAT_RATE`; the OFD integration will otherwise emit a tax line.
-- `Client.CODE_NDS` is informational only — it does not drive whether an order is VAT-bearing.
+- `VAT_RATE` — decimal-колонка — пустая строка, записанная из UI, отклоняется (см. `application.log` errors). Всегда приводите к `null` или числу.
+- Тенант, переключающийся с VAT-registered на non-registered, должен обнулить `VAT_RATE` каждого продукта; OFD-интеграция иначе эмитит tax-строку.
+- `Client.CODE_NDS` — informational only — не управляет, является ли заказ VAT-bearing.
 
 ## 11. MML — Must-Match List
 
-The per-channel mandatory-product list. sd-main does not ship a dedicated `Mml*` model in 2026 — MML is encoded as a flag on the product plus a category attribute, then evaluated by bonus and skidka types 4-9.
+Per-channel mandatory-product list. sd-main не поставляет выделенную `Mml*` модель в 2026 — MML кодируется как флаг на продукте плюс category-атрибут, затем оценивается bonus и skidka типами 4–9.
 
-| Column | Lives on | Meaning |
+| Колонка | Живёт на | Смысл |
 | --- | --- | --- |
-| `Product.IS_MML` | `{{product}}` | Y/N flag — this SKU is part of the MML basket. |
-| `Product.POWER_SKU` | `{{product}}` | High-priority SKU within the MML basket. |
-| `Bonus.BONUS_TYPE in (4..9)` | rule | MML-evaluating bonus shapes. |
-| `Skidka.SKIDKA_TYPE in (4, 6, 7, 9, 14)` | rule | MML-evaluating discount shapes. |
+| `Product.IS_MML` | `{{product}}` | Y/N флаг — этот SKU часть MML-корзины. |
+| `Product.POWER_SKU` | `{{product}}` | High-priority SKU внутри MML-корзины. |
+| `Bonus.BONUS_TYPE in (4..9)` | rule | MML-evaluating bonus-формы. |
+| `Skidka.SKIDKA_TYPE in (4, 6, 7, 9, 14)` | rule | MML-evaluating discount-формы. |
 
-**CRUD UI:** product card flag (`/settings/product/update`); rule rows under `/settings/bonus/admin` and `/settings/skidka/admin`.
+**CRUD UI:** флаг карты продукта (`/settings/product/update`); rule-строки под `/settings/bonus/admin` и `/settings/skidka/admin`.
 
-**RBAC:** same as Section 5 and Section 6.
+**RBAC:** то же, что Раздел 5 и Раздел 6.
 
-**Cross-module reads:** the store-check audit module (`audit/StorecheckController` and `adt/StoreCheckController`) — it lists MML SKUs the agent must verify on shelf. The webapp catalogue (`onlineOrder/WebappBotController`) groups MML at the top.
+**Cross-module reads:** модуль store-check audit (`audit/StorecheckController` и `adt/StoreCheckController`) — он перечисляет MML SKU, которые агент должен проверить на полке. Webapp catalogue (`onlineOrder/WebappBotController`) группирует MML наверху.
 
 **Gotchas:**
-- An MML rule type 4 (min count) **blocks the bonus** when the basket holds fewer than `VALUE` MML units. Use with care — it is "all or nothing".
-- MML category rules (7, 9) read the category from `Product.PRODUCT_CAT_ID` not the dedicated category tag. Re-categorising a product invalidates audit history.
-- The mobile-app sync does not push the MML list as a separate dictionary; it reconstructs it on the fly by filtering `Product.IS_MML='Y'`.
+- Правило MML type 4 (min count) **блокирует бонус**, когда корзина содержит меньше `VALUE` MML-единиц. Используйте с осторожностью — это «всё или ничего».
+- MML category правила (7, 9) читают категорию из `Product.PRODUCT_CAT_ID`, не из выделенного category-тега. Перекатегоризация продукта инвалидирует audit-историю.
+- Mobile-app sync не пушит MML-список как отдельный dictionary; он реконструирует его на лету, фильтруя `Product.IS_MML='Y'`.
 
-## 12. KPI templates
+## 12. KPI-шаблоны
 
-Reusable formula templates for the bonus-pool calculation.
+Reusable formula-шаблоны для расчёта бонус-пула.
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
-| `KpiTaskTemplate` | `{{kpi_task_template}}` | One formula row — metric, weight, target, payout curve. |
-| `KpiTaskTemplateGroup` | `{{kpi_task_template_group}}` | Bundle of templates assigned to a role or agent pool. |
-| `KpiTask` | `{{kpi_task}}` | Per-agent per-period instance of a template (created when a period opens). |
-| `Kpi`, `KpiGroup`, `KpiGroupLink` | legacy KPI tables | Older flat KPI tables — being phased out in favour of the template engine. |
-| `ExpeditorKpiSetup`, `ExpeditorKpiJob` | expeditor variant | Separate KPI configuration for delivery drivers (paid per drop). |
+| `KpiTaskTemplate` | `{{kpi_task_template}}` | Одна formula-строка — metric, weight, target, payout-curve. |
+| `KpiTaskTemplateGroup` | `{{kpi_task_template_group}}` | Bundle шаблонов, назначенных роли или agent-pool. |
+| `KpiTask` | `{{kpi_task}}` | Per-agent per-period instance шаблона (создаётся при открытии периода). |
+| `Kpi`, `KpiGroup`, `KpiGroupLink` | legacy KPI таблицы | Старые плоские KPI таблицы — выводятся из эксплуатации в пользу template-engine. |
+| `ExpeditorKpiSetup`, `ExpeditorKpiJob` | expeditor-вариант | Отдельная KPI конфигурация для delivery-водителей (paid per drop). |
 
-**CRUD UI:** `/settings/kpi*` admin pages. The template designer is a SPA living under `modules/settings/views/kpi*`.
+**CRUD UI:** admin-страницы `/settings/kpi*`. Template-designer — SPA, живущий под `modules/settings/views/kpi*`.
 
 **RBAC:** `operation.settings.kpi`.
 
-**Cross-module reads:** the dashboard `kpi/*` controllers, the period-close batch job (period close instantiates a `KpiTask` from every active template), the payroll exporter.
+**Cross-module reads:** dashboard `kpi/*` контроллеры, period-close batch job (period close инстанциирует `KpiTask` из каждого active-шаблона), payroll-экспортёр.
 
 **Gotchas:**
-- Templates are versioned by `TIMESTAMP_X` — editing a template after the period opens does not retroactively change running `KpiTask` rows.
-- The bonus pool formula is encoded as a JSON `formula` field on the template (parsed by the KPI evaluator). Mis-quoted JSON silently zeroes out an agent's payout.
-- A template can target a "role + branch + city" intersection — leaving a column blank means "all values match", which is often unintended.
-- The expeditor KPI is a separate stack (`ExpeditorKpiSetup`) because delivery drivers do not have per-period targets — they are paid per drop.
+- Шаблоны версионируются `TIMESTAMP_X` — редактирование шаблона после открытия периода не меняет running `KpiTask` строки ретроактивно.
+- Bonus-pool formula закодирована как JSON-поле `formula` на шаблоне (parsed by KPI-evaluator). Mis-quoted JSON молча обнуляет payout агента.
+- Шаблон может таргетировать «role + branch + city» intersection — оставление колонки пустой означает «все значения совпадают», что часто непреднамеренно.
+- Expeditor KPI — отдельный стек (`ExpeditorKpiSetup`), потому что delivery-водители не имеют per-period targets — они получают paid per drop.
 
-## 13. Visit plan
+## 13. План визитов
 
-Weekly visit schedules — which agent visits which client on which weekday.
+Недельные visit-расписания — какой агент посещает какого клиента в какой день недели.
 
-| Model | Table | Purpose |
+| Модель | Таблица | Назначение |
 | --- | --- | --- |
 | `Plan` | `{{plan}}` | Header — name, month, year, completion target. |
 | `PlanProduct` | `{{plan_product}}` | Product-mix target per plan (push these SKUs first). |
-| `AgentPlan` | `{{agent_plan}}` | Per-agent weekly recurrence — which clients on which weekday. |
+| `AgentPlan` | `{{agent_plan}}` | Per-agent weekly recurrence — какие клиенты в какие weekday. |
 | `OutletPlan` | `{{outlet_plan}}` | Per-outlet monthly target volume (sales target). |
-| `OutletFact` | `{{outlet_fact}}` | Actual sales — populated by the order processor at period close. |
-| `DoPlanning` (obsolete) | — | Legacy planning model, kept only for read-only history. |
+| `OutletFact` | `{{outlet_fact}}` | Actual sales — populated by order-processor at period close. |
+| `DoPlanning` (obsolete) | — | Legacy planning-модель, сохранена только для read-only истории. |
 
-**CRUD UI:** `/planning/plan` and `/planning/outlet`. (Legacy `/settings/plan` is `.obsolete`.) Controllers: `planning/OutletController`, route-planning screens.
+**CRUD UI:** `/planning/plan` и `/planning/outlet`. (Legacy `/settings/plan` — `.obsolete`.) Контроллеры: `planning/OutletController`, route-planning экраны.
 
 **RBAC:** `operation.planning.plan`, `operation.planning.outlet`.
 
-**Cross-module reads:** the GPS module compares the agent's actual route against the plan; the daily-report engine flags missed visits; the manager dashboard shows fact-vs-plan deltas.
+**Cross-module reads:** GPS-модуль сравнивает фактический маршрут агента с планом; daily-report engine помечает пропущенные визиты; manager dashboard показывает fact-vs-plan дельты.
 
 **Gotchas:**
-- `Plan.PLAN` is a comma-list of client IDs scheduled for the period. Editing a live plan mid-month renumbers visit-sequence indices the mobile app caches.
-- `AgentPlan` carries weekday flags as a bitfield string — bit 1 is Monday, bit 7 is Sunday. The mobile app expects exactly seven characters; shorter strings are treated as "no plan" and the client list disappears from the agent's screen.
-- `OutletPlan` is set at the start of the month and frozen on period-close. Changing it mid-month corrupts the dashboard's fact-vs-plan ratio.
+- `Plan.PLAN` — comma-list ID клиентов, scheduled для периода. Редактирование live-плана mid-month перенумеровывает visit-sequence индексы, которые мобильное приложение кэширует.
+- `AgentPlan` несёт weekday-флаги как bitfield-строку — bit 1 — понедельник, bit 7 — воскресенье. Мобильное приложение ожидает ровно семь символов; более короткие строки трактуются как «no plan», и client-list исчезает из экрана агента.
+- `OutletPlan` ставится в начале месяца и замораживается на period-close. Изменение его mid-month портит fact-vs-plan ratio dashboard’а.
 
-## 13a. Bonus vs Skidka — when to use which
+## 13a. Bonus vs Skidka — когда использовать что
 
-Both engines look near-identical on disk. The rule of thumb sd-main operators use in practice:
+Оба движка выглядят почти одинаково на диске. Rule of thumb, который операторы sd-main используют на практике:
 
-- Pick **Bonus** when the trigger consumes inventory: "buy 10 bottles, get 1 free". The free unit goes onto the order as a zero-priced line and is decremented from stock.
-- Pick **Skidka** when nothing is gifted, only money: "buy 10 bottles, get 5 percent off". The discount is applied to the existing line — no extra stock movement.
-- Pick **Skidka type 10** (kit) over **Bonus type 10** (block) when the multi-product trigger does not gift a separate SKU.
-- A manager who wants to override pricing for one client (e.g. a strategic deal) should use `SkidkaManual` — not edit `Skidka` — so the override does not leak into other clients.
+- Выбирайте **Bonus**, когда trigger потребляет инвентарь: «купите 10 бутылок, получите 1 бесплатно». Бесплатная единица идёт на заказ как zero-priced строка и списывается со стока.
+- Выбирайте **Skidka**, когда ничего не дарится, только деньги: «купите 10 бутылок, получите 5% скидки». Скидка применяется к существующей строке — нет extra stock movement.
+- Выбирайте **Skidka type 10** (kit) над **Bonus type 10** (block), когда multi-product trigger не дарит отдельный SKU.
+- Менеджер, желающий переопределить ценообразование для одного клиента (например, стратегическая сделка), должен использовать `SkidkaManual` — не редактировать `Skidka` — чтобы override не утекал на других клиентов.
 
-The materialised tables `BonusOrder` and `SkidkaOrder` carry an audit trail of which rule fired and what the engine computed. They are the first place to look when an agent complains about a "missing gift" or "wrong discount".
+Materialised таблицы `BonusOrder` и `SkidkaOrder` несут audit-trail того, какое правило сработало и что движок посчитал. Это первое место, куда смотреть, когда агент жалуется на «отсутствующий gift» или «неправильную скидку».
 
-## 14. Migration tips (Excel and fresh-tenant seed)
+## 14. Советы по миграции (Excel и seed свежего тенанта)
 
-When you bulk-load these tables (Excel import, `Smartup` sync, or `Smartup5x` from a sister tenant) keep this order:
+Когда вы массово грузите эти таблицы (Excel-импорт, `Smartup` sync или `Smartup5x` из sister-тенанта), сохраняйте этот порядок:
 
-1. **Filial first.** Create the branch row and its `FilialDetail` before anything else. Bad branch wiring corrupts every subsequent insert because `FilialBehavior` filters reads by the active branch.
-2. **Region then City then Territory.** Foreign-key chain. Cities reference regions; clients reference cities.
-3. **Currency, then PriceType, then Price.** PriceType requires a currency; Price requires a price type and a product.
-4. **TradeDirection then Product.** Products reference a trade direction.
-5. **ClientCategory, ClientClass, ClientChannel, ClientType.** All four must exist before clients are imported (clients reference all four).
-6. **Cashbox before Currency edits and before any finance import.** Cashbox creation is gated by currency.
-7. **Bonus and Skidka last.** Both reference product, client, currency, channel and city — they must be imported after every lookup is in place.
-8. **KPI templates and Visit plans last of all.** They reference agents (users) and clients which should already be loaded.
+1. **Filial first.** Создайте строку филиала и его `FilialDetail` перед всем остальным. Плохая привязка филиала портит каждую последующую вставку, потому что `FilialBehavior` фильтрует чтения по активному филиалу.
+2. **Region затем City затем Territory.** Foreign-key цепочка. Cities ссылаются на regions; clients ссылаются на cities.
+3. **Currency, затем PriceType, затем Price.** PriceType требует currency; Price требует price-тип и продукт.
+4. **TradeDirection затем Product.** Products ссылаются на trade-direction.
+5. **ClientCategory, ClientClass, ClientChannel, ClientType.** Все четыре должны существовать до импорта клиентов (клиенты ссылаются на все четыре).
+6. **Cashbox перед правками Currency и перед любым finance-импортом.** Создание cashbox’а защищено currency.
+7. **Bonus и Skidka последними.** Оба ссылаются на product, client, currency, channel и city — их надо импортировать после того, как каждый lookup на месте.
+8. **KPI-шаблоны и Visit plans в самом конце.** Они ссылаются на агентов (users) и клиентов, которые должны уже быть загружены.
 
-Recommended sanity checks after a bulk load:
+Рекомендуемые sanity-проверки после массовой загрузки:
 
-- Run `Catalog::warmupAll()` to rebuild the cached product list — without this the mobile app sees stale price types.
-- Re-run `FilialComponent::invalidateCache()` after any `Filial` insert so the domain-to-branch resolver picks up the new row.
-- Open `/settings/priceType/admin` and confirm every active price type has at least one row in `Price` — empty price types silently fall back to manual mode in the mobile UI.
-- Run a dry order from the admin panel and confirm `Bonus`, `Skidka` and `MML` shapes evaluate as expected. Materialised tables (`BonusOrder`, `SkidkaOrder`) reveal which rules fired.
-- Sync a single agent device against the tenant and confirm `status_config.txt` substatuses load — a missing file silently disables the substatus dropdown rather than throwing.
-- Open the period-close screen and confirm one `KpiTask` row per agent per active template was generated.
+- Запустите `Catalog::warmupAll()`, чтобы перестроить cached product-list — без этого мобильное приложение видит устаревшие price-типы.
+- Запустите `FilialComponent::invalidateCache()` после любой вставки `Filial`, чтобы domain-to-branch resolver подхватил новую строку.
+- Откройте `/settings/priceType/admin` и подтвердите, что каждый active price-тип имеет хотя бы одну строку в `Price` — пустые price-типы молча falls back в manual mode в мобильном UI.
+- Прогоните dry-заказ из admin-панели и подтвердите, что формы `Bonus`, `Skidka` и `MML` оцениваются как ожидается. Materialised-таблицы (`BonusOrder`, `SkidkaOrder`) показывают, какие правила сработали.
+- Sync’ните одно устройство агента с тенантом и подтвердите, что substatuses `status_config.txt` загружаются — missing-файл молча отключает substatus-dropdown, а не бросает.
+- Откройте экран period-close и подтвердите, что одна строка `KpiTask` per agent per active-template сгенерирована.
 
-Finally — when **seeding a new tenant** prefer cloning a known-good template tenant via the `Smartup5x` cross-tenant copier rather than crafting these tables by hand. The copier preserves all foreign-key references and re-prefixes `XML_ID` columns automatically. Hand-built tenants typically miss the `BonusOrder` / `SkidkaOrder` materialised tables which the runtime expects to exist (empty is fine, missing is not).
+Наконец — при **seeding нового тенанта** предпочитайте клонирование known-good template-тенанта через `Smartup5x` cross-tenant copier, а не построение этих таблиц вручную. Copier сохраняет все foreign-key references и автоматически re-prefix’ит колонки `XML_ID`. Hand-built тенанты обычно не имеют materialised-таблиц `BonusOrder` / `SkidkaOrder`, которые runtime ожидает существующими (empty fine, missing — нет).
 
-## 15. Quick-reference table — controllers and access strings
+## 15. Quick-reference — контроллеры и access-строки
 
-| Group | Controller | Admin URL | Access string |
+| Группа | Контроллер | Admin URL | Access-строка |
 | --- | --- | --- | --- |
-| Price types | `PriceTypeController` | `/settings/priceType/admin` | `operation.settings.priceType` |
+| Price-типы | `PriceTypeController` | `/settings/priceType/admin` | `operation.settings.priceType` |
 | Prices (per product) | `PricesController` | `/settings/prices/index` | `operation.settings.price`, `operation.settings.changePrice` |
-| Currencies | `CurrencyController` | `/settings/currency/admin` | `operation.settings.currency` |
-| Cashboxes | (embedded in `clients/FinansController`) | `/clients/finans/*` | role-gated by `KASSIR`, `ACCESS_CASHBOX` flag |
-| Bonuses | `BonusController` | `/settings/bonus/admin` | `operation.settings.bonus` |
-| Discounts (rule) | `SkidkaController` | `/settings/skidka/admin` | `operation.settings.skidka` |
-| Discounts (manual) | `SkidkaManualController` | `/settings/skidkaManual/admin` | `operation.settings.skidkaManual` |
+| Валюты | `CurrencyController` | `/settings/currency/admin` | `operation.settings.currency` |
+| Кассы | (встроены в `clients/FinansController`) | `/clients/finans/*` | role-gated by `KASSIR`, флаг `ACCESS_CASHBOX` |
+| Бонусы | `BonusController` | `/settings/bonus/admin` | `operation.settings.bonus` |
+| Скидки (rule) | `SkidkaController` | `/settings/skidka/admin` | `operation.settings.skidka` |
+| Скидки (manual) | `SkidkaManualController` | `/settings/skidkaManual/admin` | `operation.settings.skidkaManual` |
 | Trade direction | `TradeDirectionController` | `/settings/tradeDirection/admin` | `operation.settings.tradeDirection` |
 | Client channel | `ChannelController` | `/settings/channel/admin` | `operation.settings.channel` |
 | Client category | `ClientCategoryController` | `/settings/clientCategory/admin` | `operation.settings.clientCategory` |
@@ -402,17 +402,17 @@ Finally — when **seeding a new tenant** prefer cloning a known-good template t
 | Client type | `ClientTypeController` | `/settings/clientType/admin` | `operation.settings.clientType` |
 | Region | `RegionController` | `/settings/region/admin` | `operation.settings.region` |
 | City | `CityController` | `/settings/city/admin` | `operation.settings.city` |
-| Filial | filial admin (staff module) | `/staff/filial/*` | head-office branch only |
+| Filial | filial admin (staff модуль) | `/staff/filial/*` | только головной филиал |
 | Substatuses | `ParamsController` (params SPA) | `/settings/params/index` | `operation.settings.params` |
-| Product (VAT, IKPU) | `ProductController` and `ViewController` | `/settings/product/update` | `operation.settings.product` |
-| Bonus / Skidka (MML) | `BonusController`, `SkidkaController` | as above | as above |
-| KPI templates | `kpi/*` controllers | `/settings/kpi/*` | `operation.settings.kpi` |
-| Visit plan | `planning/OutletController` (and route planner) | `/planning/outlet/*` | `operation.planning.plan`, `operation.planning.outlet` |
+| Product (VAT, IKPU) | `ProductController` и `ViewController` | `/settings/product/update` | `operation.settings.product` |
+| Bonus / Skidka (MML) | `BonusController`, `SkidkaController` | как выше | как выше |
+| KPI-шаблоны | `kpi/*` контроллеры | `/settings/kpi/*` | `operation.settings.kpi` |
+| Visit plan | `planning/OutletController` (и route planner) | `/planning/outlet/*` | `operation.planning.plan`, `operation.planning.outlet` |
 
-## Related references
+## Связанные ссылки
 
-- [Settings module overview](../../modules/settings.md)
-- [Global server toggles](./index.md)
-- [Filial concept](../../concepts/filial.md)
-- [Period close mechanics](../../concepts/period-close.md)
-- [KPI period close mechanics](../../concepts/period-close.md)
+- [Обзор модуля Settings](../../modules/settings.md)
+- [Глобальные серверные переключатели](./index.md)
+- [Концепция филиала](../../concepts/filial.md)
+- [Механика закрытия периода](../../concepts/period-close.md)
+- [Механика KPI period-close](../../concepts/period-close.md)

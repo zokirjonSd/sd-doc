@@ -1,38 +1,39 @@
 ---
 sidebar_position: 3
-title: user module
+title: user moduli
 audience: [engineering, hq-admin, security]
-summary: HQ user management, login, RBAC role/permission editor, and the cs_user-to-d0_user write-through that keeps dealer logins in sync with HQ.
+summary: HQ foydalanuvchilarni boshqarish, login, RBAC rol/ruxsat muharriri va diler loginlarini HQ bilan sinxronlashtirib turuvchi cs_user-dan-d0_user write-through.
 topics: [sd-cs, user, auth, rbac, access-control]
 ---
 
-# sd-cs `user` module
+# sd-cs `user` moduli
 
-The `user` module owns identity and access control on the HQ side. It
-manages the `cs_user` table, handles login, exposes a role-and-permission
-editor wired to `AccessManager`, and - critically - keeps every dealer's
-`d0_user` row in sync with the HQ user record so the same operator can
-log into both surfaces with one credential.
+`user` moduli HQ tomonida identifikatsiya va kirishni boshqarishga egalik
+qiladi. U `cs_user` jadvalini boshqaradi, loginni hal qiladi, `AccessManager`
+ga ulangan rol-va-ruxsat muharririni ko'rsatadi va — eng muhimi — har bir
+operator HQ va diler tomonidagi yuzalarga bitta credential bilan login
+qila olishi uchun har dilerning `d0_user` qatorini HQ foydalanuvchi yozuvi
+bilan sinxron saqlaydi.
 
-Four controllers, fourteen actions total. The login path is conventional
-Yii cookie-session auth; everything else is gated by `AccessManager`
-permission strings.
+To'rt kontroller, jami o'n to'rt amal. Login yo'li — odatiy Yii
+cookie-sessiya autentifikatsiyasi; qolgan hammasi `AccessManager` ruxsat
+satrlari bilan darvozalangan.
 
-## Key features
+## Asosiy xususiyatlar
 
-| Feature | What it does | Owner role(s) |
+| Xususiyat | Nima qiladi | Egasining rol(lar)i |
 |---|---|---|
-| Cookie-session login | LoginForm + UserIdentity; supports remember-me up to 60 days | any |
-| HQ user CRUD | List, create, update, delete users (`cs_user`) plus dealer-side mirror write-through | admin |
-| Dealer fan-out | Every update propagates name/phone/active to every dealer's `d0_user` row (matched by `cs3_<login>`) | admin |
-| Filial assignment | Many-to-many user-to-filial via `cs_user_filial`; per-user product allow-list via `cs_user_product` | admin |
-| Per-user permission override | `AccessUser` records can grant or revoke specific permissions on top of the role default | admin |
-| Role permission editor | UI-driven matrix of role + permission key; persists into `cs_access_role` | admin |
-| Profile self-edit | Any logged-in user can update their own name, phone, and password | any |
-| V2 / Vue 3 layout entry | Optional Vue 3 SPA entry alongside the legacy server-rendered list | admin |
-| Cron view stub | `CroneController::index` renders a view used by a scheduled diagnostic job | system |
+| Cookie-sessiya logini | LoginForm + UserIdentity; 60 kungacha remember-me ni qo'llab-quvvatlaydi | har qanday |
+| HQ user CRUD | Foydalanuvchilarni ro'yxatlash, yaratish, yangilash, o'chirish (`cs_user`) plyus diler tomonidagi ko'zguga write-through | admin |
+| Dilerlar bo'yicha yelpig'ich | Har yangilanish ism/telefon/faollikni har dilerning `d0_user` qatoriga tarqatadi (`cs3_<login>` orqali mos keltiriladi) | admin |
+| Filial tayinlash | `cs_user_filial` orqali ko'p-ko'p user-filial; foydalanuvchi bo'yicha mahsulot allow-list `cs_user_product` orqali | admin |
+| Foydalanuvchi bo'yicha ruxsat ustidan yozish | `AccessUser` yozuvlari rol standarti ustiga muayyan ruxsatlarni berishi yoki bekor qilishi mumkin | admin |
+| Rol ruxsati muharriri | Rol + ruxsat kaliti UI matritsasi; `cs_access_role` ga saqlanadi | admin |
+| Profil o'z-o'zini tahrirlash | Har login qilgan foydalanuvchi o'z ismi, telefon, parolini yangilay oladi | har qanday |
+| V2 / Vue 3 layout kirish | Legacy server-rendered ro'yxat yonida ixtiyoriy Vue 3 SPA kirish | admin |
+| Cron view stub | `CroneController::index` rejalashtirilgan diagnostik ish tomonidan ishlatiladigan view ni render qiladi | system |
 
-## Folder
+## Papka
 
 ```
 protected/modules/user/
@@ -58,58 +59,58 @@ protected/modules/user/
     crone/
 ```
 
-## Controllers
+## Kontrollerlar
 
-| Controller | Purpose | Actions | Auth |
+| Kontroller | Maqsadi | Amallar | Auth |
 |---|---|---|---|
-| `LoginController` | Login form + test stub | `index` (handles login form GET/POST), `actionTest` (dumps `Yii::app()->user`) | guest-allowed (`checkIsGuest = false`); login posts redirect when already authenticated |
-| `DefaultController` | HQ user CRUD + permission management | `v2`, `list`, `index`, `update`, `getAccess`, `setAccess`, `delete`, `profile` | `AccessManager::hasAccess('user.default.*')` except `profile` (any session) and `delete`/`setAccess` (admin-only via `Yii::app()->user->isAdmin()`); `$allowedActions = ['profile', 'v2', 'list', 'update']` permits anonymous-route framework access for AJAX |
-| `RoleController` | Role permission matrix editor | `index` (render view), `list` (AJAX payload), `update` (persist `AccessRole` rows) | `$allowedActions = ['list']`; `update` typically gated upstream to admin |
-| `CroneController` | Renders the view used by a recurring diagnostic page | `index` | None (intended to be called by an internal scheduler that runs an authenticated curl) |
+| `LoginController` | Login shakli + test stub | `index` (login shaklini GET/POST hal qiladi), `actionTest` (`Yii::app()->user` ni dump qiladi) | mehmonga ruxsat (`checkIsGuest = false`); login POST allaqachon autentifikatsiya qilingan bo'lsa redirekt qiladi |
+| `DefaultController` | HQ user CRUD + ruxsat boshqaruvi | `v2`, `list`, `index`, `update`, `getAccess`, `setAccess`, `delete`, `profile` | `AccessManager::hasAccess('user.default.*')`, `profile` (har sessiya) va `delete`/`setAccess` (faqat admin orqali `Yii::app()->user->isAdmin()`) bundan mustasno; `$allowedActions = ['profile', 'v2', 'list', 'update']` AJAX uchun anonim-marshrut framework kirishiga ruxsat beradi |
+| `RoleController` | Rol ruxsat matritsasi muharriri | `index` (view render), `list` (AJAX payload), `update` (`AccessRole` qatorlarini saqlaydi) | `$allowedActions = ['list']`; `update` odatda yuqorida admin ga darvozalangan |
+| `CroneController` | Takroriy diagnostik sahifa tomonidan ishlatiladigan view ni render qiladi | `index` | Yo'q (autentifikatsiyalangan curl ishga tushiruvchi ichki rejalashtiruvchi tomonidan chaqirilishi kerak) |
 
-### `LoginController` actions
+### `LoginController` amallari
 
-| Action | Method | What it does |
+| Amal | Metod | Nima qiladi |
 |---|---|---|
-| `actionIndex` | GET, POST | GET renders the login form. POST validates `LoginForm`, runs `UserIdentity::authenticate`, sets remember-me duration (60 days if `rememberMe`), redirects to `/site/index`. Returns `Yii::app()->ajax->success/failure` for XHR clients |
-| `actionTest` | GET | Prints `Yii::app()->user` for diagnostics. Should not be enabled in production |
+| `actionIndex` | GET, POST | GET login shaklini render qiladi. POST `LoginForm` ni tasdiqlaydi, `UserIdentity::authenticate` ni ishga tushiradi, remember-me davomiyligini o'rnatadi (`rememberMe` bo'lsa 60 kun), `/site/index` ga redirekt qiladi. XHR mijozlar uchun `Yii::app()->ajax->success/failure` ni qaytaradi |
+| `actionTest` | GET | Diagnostika uchun `Yii::app()->user` ni chop etadi. Ishlab chiqarishda yoqilmasligi kerak |
 
-Notes:
-- `checkIsGuest = false` keeps the framework from forcing a redirect to
-  login for guests on this controller.
-- `checkAccess = false` skips `AccessManager` for the whole controller.
-- The remember-me duration is `3600 * 24 * 60` seconds.
+Eslatmalar:
+- `checkIsGuest = false` frameworkni bu kontrollerda mehmonlar uchun
+  login ga redirektni majburlashdan saqlaydi.
+- `checkAccess = false` butun kontroller uchun `AccessManager` ni o'tkazib yuboradi.
+- Remember-me davomiyligi `3600 * 24 * 60` soniya.
 
-### `DefaultController` actions
+### `DefaultController` amallari
 
-| Action | Method | Permission gate | What it does |
+| Amal | Metod | Ruxsat darvozasi | Nima qiladi |
 |---|---|---|---|
-| `actionV2` | GET | `user.default.index` | Renders the Vue 3 SPA shell (`//frontend/pages/user/index`) under the `vue3-layout` |
-| `actionList` | XHR (POST/GET) | `user.default.index` | Returns the JSON payload for the SPA - users joined with filial, role, products, settings |
-| `actionIndex` | GET | (none enforced - reachable via `allowedActions`) | Legacy server-rendered list view |
-| `actionUpdate` | POST | `user.default.create` if no `id`, else `user.default.update` | Insert or update one user. Writes `cs_user`, replaces `cs_user_filial`, syncs `cs_user_product` deltas, then propagates `name`, `phone`, `active` to every dealer's `d0_user` row keyed by `cs3_<login>`. Wrapped in a transaction |
-| `actionGetAccess` | XHR | (none explicit; relies on session) | Computes effective permission set for a user as `role_defaults UNION user_grants MINUS user_revokes` |
-| `actionSetAccess` | XHR | `Yii::app()->user->isAdmin()` | Persists per-user overrides into `cs_access_user`. Iterates `AccessManager::$accesses` to ensure every permission key has a row |
-| `actionDelete` | XHR | `Yii::app()->user->isAdmin()` | Deletes a user. Refuses to delete `ROLE_ADMIN` accounts |
-| `actionProfile` | XHR | (any logged-in user) | Updates own `name`, `phone`, `password` via `Yii::app()->user->profile` |
+| `actionV2` | GET | `user.default.index` | `vue3-layout` ostida Vue 3 SPA qobig'ini (`//frontend/pages/user/index`) render qiladi |
+| `actionList` | XHR (POST/GET) | `user.default.index` | SPA uchun JSON payloadni qaytaradi — filial, rol, mahsulotlar, sozlamalar bilan join qilingan foydalanuvchilar |
+| `actionIndex` | GET | (majburlanmagan — `allowedActions` orqali ochiq) | Legacy server-rendered ro'yxat view |
+| `actionUpdate` | POST | `id` yo'q bo'lsa `user.default.create`, aks holda `user.default.update` | Bitta foydalanuvchini qo'shish yoki yangilash. `cs_user` ga yozadi, `cs_user_filial` ni almashtiradi, `cs_user_product` deltalarini sinxronlaydi, keyin `name`, `phone`, `active` ni har dilerning `d0_user` qatoriga `cs3_<login>` bo'yicha tarqatadi. Tranzaksiyaga o'rab olingan |
+| `actionGetAccess` | XHR | (aniq emas; sessiyaga tayanadi) | Foydalanuvchining samarali ruxsat to'plamini `role_defaults UNION user_grants MINUS user_revokes` sifatida hisoblaydi |
+| `actionSetAccess` | XHR | `Yii::app()->user->isAdmin()` | Foydalanuvchi bo'yicha ustidan yozishlarni `cs_access_user` ga saqlaydi. Har ruxsat kalitida qator bo'lishi uchun `AccessManager::$accesses` ni aylantirib chiqadi |
+| `actionDelete` | XHR | `Yii::app()->user->isAdmin()` | Foydalanuvchini o'chiradi. `ROLE_ADMIN` akkauntlarini o'chirishdan bosh tortadi |
+| `actionProfile` | XHR | (har login qilgan foydalanuvchi) | O'zining `name`, `phone`, `password` ni `Yii::app()->user->profile` orqali yangilaydi |
 
-### `RoleController` actions
+### `RoleController` amallari
 
-| Action | Method | What it does |
+| Amal | Metod | Nima qiladi |
 |---|---|---|
-| `actionIndex` | GET | Renders the role x permission matrix view |
-| `actionList` | XHR | Returns the matrix data: roles, full permission tree (grouped by `module.controller`), and current per-role grants. Filters out tenant-specific keys (e.g. `report.nmedov.index` is hidden unless the host matches a tenant whitelist) |
-| `actionUpdate` | XHR | Persists the matrix. For every role, sets `cs_access_role.access` to 1 or 0 for each known permission key |
+| `actionIndex` | GET | Rol x ruxsat matritsasi view ni render qiladi |
+| `actionList` | XHR | Matritsa ma'lumotlarini qaytaradi: rollar, to'liq ruxsat daraxti (`module.controller` bo'yicha guruhlangan) va joriy har-rol grantlari. Tenantga xos kalitlarni filtr qiladi (masalan, `report.nmedov.index` xost tenant whitelist ga mos kelmaguncha yashirin) |
+| `actionUpdate` | XHR | Matritsani saqlaydi. Har rol uchun har ma'lum ruxsat kaliti uchun `cs_access_role.access` ni 1 yoki 0 ga qo'yadi |
 
-### `CroneController` actions
+### `CroneController` amallari
 
-| Action | What it does |
+| Amal | Nima qiladi |
 |---|---|
-| `actionIndex` | Renders `crone/index` - a stub view used by a scheduled job to render system status into a fetchable page |
+| `actionIndex` | `crone/index` ni render qiladi — rejalashtirilgan ish tomonidan tizim statusini olinishi mumkin bo'lgan sahifaga render qilish uchun ishlatiladigan stub view |
 
-## Notable workflows
+## Diqqatga sazovor jarayonlar
 
-### HQ user save propagating to every dealer
+### HQ foydalanuvchi saqlashning har dilerga tarqalishi
 
 ```mermaid
 sequenceDiagram
@@ -133,11 +134,12 @@ sequenceDiagram
   CS-->>UI: { id, name, login, dealer_id, ... }
 ```
 
-The match key on the dealer side is `LOGIN = "cs3_<login>"` - any HQ user
-who needs dealer-side access must already have a `d0_user` row with that
-prefixed login, created during onboarding.
+Diler tomonidagi mos kelish kaliti — `LOGIN = "cs3_<login>"` — diler
+tomonida kirish kerak bo'lgan har HQ foydalanuvchi onboarding davomida
+yaratilgan shu prefiksli loginga ega `d0_user` qatoriga allaqachon ega
+bo'lishi kerak.
 
-### Permission resolution at request time
+### So'rov vaqtidagi ruxsat aniqlanishi
 
 ```mermaid
 flowchart LR
@@ -158,58 +160,60 @@ flowchart LR
   class X reject
 ```
 
-## Cross-module touchpoints
+## Modullararo aloqalar
 
-- **Every other sd-cs module** calls
+- **Har boshqa sd-cs moduli** o'z amal handlerlarida
   `Yii::app()->accessManager->hasAccess('<module>.<controller>.<action>')`
-  in its action handlers. The permission strings the editor manipulates
-  are precisely the keys those modules check.
-- **`api3/ManagerController`** authenticates mobile callers against
-  `cs_user.phone` and reuses `UserIdentity` to start a Yii session on
-  behalf of the manager - see [api3 module](./api3.md).
-- **`api/V2Controller`** does its own bcrypt/md5 verification against
-  `cs_user.hash` + `cs_user.dealer_password`, bypassing `UserIdentity`.
-  Both flows are documented in [api module](./api.md).
-- **dealer `d0_user` table** is written from `actionUpdate`. The write
-  uses the canonical `setFilial(prefix)` + `Yii::app()->dealer` pattern.
-  See [sd-cs - sd-main integration](../sd-main-integration.md).
-- **`cs_user_product`** restricts which catalog products a user sees in
-  reports - referenced from the `report` module.
+  ni chaqiradi. Muharrir o'zgartiradigan ruxsat satrlari — aynan bu
+  modullar tekshiradigan kalitlar.
+- **`api3/ManagerController`** mobil chaqiruvchilarni `cs_user.phone` ga
+  qarshi autentifikatsiya qiladi va menejer nomidan Yii sessiyani
+  boshlash uchun `UserIdentity` ni qayta ishlatadi — [api3 moduli](./api3.md)
+  ga qarang.
+- **`api/V2Controller`** o'zining bcrypt/md5 verifikatsiyasini
+  `cs_user.hash` + `cs_user.dealer_password` ga qarshi qiladi,
+  `UserIdentity` ni chetlab o'tadi. Ikkala oqim [api moduli](./api.md)
+  da hujjatlashtirilgan.
+- **diler `d0_user` jadvali** `actionUpdate` dan yoziladi. Yozuv kanonik
+  `setFilial(prefix)` + `Yii::app()->dealer` naqshini ishlatadi.
+  [sd-cs - sd-main integratsiyasi](../sd-main-integration.md) ga qarang.
+- **`cs_user_product`** foydalanuvchi hisobotlarda qaysi katalog
+  mahsulotlarini ko'rishini cheklaydi — `report` modulidan murojaat qilinadi.
 
-## Gotchas
+## Tuzoqlar
 
-- **`actionUpdate` writes to every dealer**, even when the only field
-  changing is `password` - the dealer-side UPDATE only syncs `TEL`,
-  `NAME`, `ACTIVE`. Password changes therefore only land on the HQ side
-  unless the dealer login is rotated through onboarding scripts.
-- **`actionTest` is a debug dump.** `LoginController::actionTest` echoes
-  the entire `Yii::app()->user` object. Remove or gate before deploying
-  to a public host.
-- **No throttling on login.** `LoginController::actionIndex` accepts
-  unlimited POSTs. Brute-force protection lives at the reverse proxy.
-- **`allowedActions` is not a permission check.** It tells the parent
-  `Controller` filter chain that the action does not require a session,
-  not that the action is safe to call anonymously. `actionList` and
-  `actionUpdate` are listed there for AJAX routing, but each enforces
-  permissions in the action body.
-- **`isAdmin()` is the only gate on `delete` and `setAccess`.** The
-  permission editor cannot revoke those for an admin - they are
-  hard-coded to the admin role.
-- **Tenant-specific permission keys** (e.g. `report.nmedov.index`) are
-  hidden from the role editor unless the host matches a whitelist
-  inside `RoleController::buildIndexData`. Adding a new tenant means
-  patching that whitelist.
-- **Profile password update writes through `Yii::app()->user->profile`**
-  and saves the full `User` model. If `User::beforeSave()` rehashes the
-  password, you get a hash; if not, you get plaintext. Verify before
-  relying on either.
+- **`actionUpdate` har dilerga yozadi**, hatto faqat `password` maydoni
+  o'zgarganda ham — diler tomonidagi UPDATE faqat `TEL`, `NAME`, `ACTIVE`
+  ni sinxronlaydi. Shuning uchun parol o'zgarishlari diler logini
+  onboarding skriptlari orqali aylantirilmaguncha faqat HQ tomonda qoladi.
+- **`actionTest` — bu debug dump.** `LoginController::actionTest` butun
+  `Yii::app()->user` ob'ektini chop etadi. Ommaviy xostga deploy
+  qilishdan oldin olib tashlang yoki darvozalang.
+- **Login da throttling yo'q.** `LoginController::actionIndex` cheksiz
+  POST larni qabul qiladi. Brute-force himoyasi reverse proxy da yashaydi.
+- **`allowedActions` ruxsat tekshiruvi emas.** U ota `Controller` filtr
+  zanjiriga amal sessiya talab qilmasligini aytadi, amal anonim chaqirish
+  uchun xavfsiz ekanini emas. `actionList` va `actionUpdate` AJAX
+  yo'naltirish uchun u yerda ro'yxatlangan, lekin har biri amal tanasida
+  ruxsatlarni majburlaydi.
+- **`isAdmin()` `delete` va `setAccess` da yagona darvoza.** Ruxsat
+  muharriri ularni admindan bekor qila olmaydi — ular admin roliga
+  hardkod qilingan.
+- **Tenantga xos ruxsat kalitlari** (masalan, `report.nmedov.index`)
+  xost `RoleController::buildIndexData` ichidagi whitelist ga mos
+  kelmaguncha rol muharriridan yashirin. Yangi tenantni qo'shish bu
+  whitelistni patch qilishni anglatadi.
+- **Profil parol yangilash `Yii::app()->user->profile` orqali yozadi**
+  va to'liq `User` modelini saqlaydi. Agar `User::beforeSave()` parolni
+  qayta-xeshlasa, xesh olasiz; bo'lmasa — plaintext olasiz. Ulardan
+  birortasiga tayanishdan oldin tekshirib oling.
 
-## See also
+## Shuningdek qarang
 
-- [api module](./api.md) - V2Controller mobile auth against `cs_user`
-- [api3 module](./api3.md) - phone-based manager-app login
-- [sd-cs - sd-main integration](../sd-main-integration.md) - `d0_user`
-  write-through detail
-- [Security - auth and roles](../../security/auth-and-roles.md)
-- [Security - RBAC](../../security/rbac.md)
-- [Security - sessions](../../security/sessions.md)
+- [api moduli](./api.md) - `cs_user` ga qarshi V2Controller mobil auth
+- [api3 moduli](./api3.md) - telefon asosidagi manager-app logini
+- [sd-cs - sd-main integratsiyasi](../sd-main-integration.md) - `d0_user`
+  write-through tafsilotlari
+- [Xavfsizlik - auth va rollar](../../security/auth-and-roles.md)
+- [Xavfsizlik - RBAC](../../security/rbac.md)
+- [Xavfsizlik - sessiyalar](../../security/sessions.md)

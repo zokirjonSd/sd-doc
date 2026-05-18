@@ -1,109 +1,109 @@
 ---
-title: Trip lifecycle
+title: Жизненный цикл рейса
 sidebar_position: 11
 audience: All
-summary: A Trip is one delivery run (car + courier + expeditor + ordered list of orders). It moves through 4 states — waiting, active, done, cancelled — and auto-completes when every order it carries is delivered.
+summary: Рейс — это один рейс доставки (машина + курьер + экспедитор + упорядоченный список заказов). Он проходит через 4 состояния — ожидание, активен, выполнен, отменён — и автозавершается, когда каждый заказ, который он несёт, доставлен.
 topics: [concept, orders, delivery, expeditor]
 ---
 
-# Trip lifecycle
+# Жизненный цикл рейса
 
-> **TL;DR** — A **Trip** packages a vehicle, a courier, an expeditor, and a sorted list of `Order` rows for one delivery run. It starts as **waiting** when the dispatcher builds it, becomes **active** once the courier is dispatched, and auto-flips to **done** the moment every order on the trip has reached `STATUS=3` (Delivered). **Cancelled** is a manual abandonment. State writes are concentrated in three places — never invented anywhere else.
+> **Кратко** — **Рейс** упаковывает машину, курьера, экспедитора и отсортированный список строк `Order` для одного рейса доставки. Он стартует как **ожидание**, когда диспетчер его строит, становится **активен**, как только курьер отправлен, и автоматически переключается на **выполнен** в тот момент, когда каждый заказ на рейсе достиг `STATUS=3` (Доставлен). **Отменён** — это ручной отказ. Записи состояний сконцентрированы в трёх местах — и никуда больше не изобретаются.
 
-## What it is
+## Что это
 
-The Trip is sd-main's *delivery container* — the connective tissue between the Orders module (which makes orders) and the Expeditor module (which carries them). One trip = one truck-and-driver outing on one calendar day.
+Рейс — это *контейнер доставки* sd-main — соединительная ткань между модулем Заявки (который делает заказы) и модулем Экспедитор (который их везёт). Один рейс = один выезд грузовика с водителем на один календарный день.
 
-A trip has:
+Рейс имеет:
 
-- A **car** (`CAR_ID` → `{{car}}`) — the physical vehicle.
-- A **courier** and an **expeditor** (both `EXPEDITOR_ID`-typed FKs to `{{expeditor}}`) — the people. Often the same person, sometimes split.
-- A **store** (`STORE_ID`) — which warehouse the trip loads from.
-- A **date** (`DATE`) — the run date.
-- A **status** (`STATUS`) — the lifecycle position documented here.
-- A **sorted order list** in `{{trip_orders}}` (one row per order, `SORT` column for stop order).
+- **Машину** (`CAR_ID` → `{{car}}`) — физическое транспортное средство.
+- **Курьера** и **экспедитора** (оба FK с типом `EXPEDITOR_ID` на `{{expeditor}}`) — людей. Часто это один и тот же человек, иногда они разделены.
+- **Склад** (`STORE_ID`) — с какого склада рейс загружается.
+- **Дату** (`DATE`) — дату рейса.
+- **Статус** (`STATUS`) — позиция в жизненном цикле, документируемая здесь.
+- **Отсортированный список заказов** в `{{trip_orders}}` (одна строка на заказ, колонка `SORT` для порядка остановок).
 
-Each `{{order}}` row is mirrored back to the trip via legacy columns `TRIP_NUMBER` and `EXPEDITOR` so mobile (api3/api4) and the on-map view stay consistent without joining `{{trip_orders}}`.
+Каждая строка `{{order}}` зеркально отражается обратно в рейс через устаревшие колонки `TRIP_NUMBER` и `EXPEDITOR`, чтобы мобильные (api3/api4) и карта-вид оставались согласованными без джойна `{{trip_orders}}`.
 
-## State diagram
+## Диаграмма состояний
 
 ```mermaid
 stateDiagram-v2
     [*] --> waiting : TripSaveAction (create)
     waiting --> active : TripSaveAction (status patch)
     waiting --> cancelled : TripSaveAction (status patch)
-    active --> done : Trip::finishIfAllDelivered\nlast order reaches STATUS=3
+    active --> done : Trip::finishIfAllDelivered\nпоследний заказ достигает STATUS=3
     active --> cancelled : TripSaveAction (status patch)
     done --> [*]
     cancelled --> [*]
 ```
 
-## Transitions
+## Переходы
 
-| From | → To | Trigger | Actor | Side-effects |
+| Из | → В | Триггер | Актор | Побочные эффекты |
 |---|---|---|---|---|
-| *(none)* | **waiting** | `POST /orders/trip/save` with no `id` (create) | Operator / Operations (RBAC `operation.orders.update`) | New Trip row; `STATUS = 1`; `ACTIVE = 'Y'`; `trip_orders` rows inserted from `orderIds[]`; each linked `{{order}}.TRIP_NUMBER` stamped with the trip id, `{{order}}.EXPEDITOR` stamped with the trip's expeditor. |
-| **waiting** | **active** | `POST /orders/trip/save` with `id` + `status: "active"` | Operator / Operations / dispatcher | `STATUS = 2`. Any `orderIds` change re-syncs `{{trip_orders}}` and re-stamps `{{order}}.TRIP_NUMBER` / `EXPEDITOR`. Removed orders have `TRIP_NUMBER = 0` and `EXPEDITOR = ''` reset. (Stock decrement / picking is governed by the Order's own `DOB_STATUS` — not by this transition.) |
-| **waiting** | **cancelled** | `POST /orders/trip/save` with `status: "cancelled"` | Operator / Operations | `STATUS = 4`. Orders stay on the trip rows by default — operator must explicitly empty `orderIds` to detach them. |
-| **active** | **done** | `Trip::finishIfAllDelivered($orderId)` from `Order::afterSave` on the real `1→3` or `2→3` transition of the *last* pending order | System (Order status change side-effect) | `STATUS = 3` via `$trip->save(false)` (validation skipped). Guard reads: trip has no remaining orders with `STATUS != 3`. Idempotent — re-saving a STATUS=3 order does not re-fire because the parent `Order::afterSave` only calls the helper on `oldStatus !== 3`. |
-| **active** | **cancelled** | `POST /orders/trip/save` with `status: "cancelled"` | Operator / Operations | `STATUS = 4`. (Already-delivered orders on the trip keep their `STATUS=3` — cancelling the trip does *not* roll back the order statuses.) |
-| **done** | *(any)* | — | — | Terminal. `finishIfAllDelivered` short-circuits if `STATUS` is already `3` or `4`. |
-| **cancelled** | *(any)* | — | — | Terminal under current code. (No re-open path implemented.) |
+| *(нет)* | **waiting** | `POST /orders/trip/save` без `id` (создание) | Оператор / Операции (RBAC `operation.orders.update`) | Новая строка Trip; `STATUS = 1`; `ACTIVE = 'Y'`; строки `trip_orders` вставлены из `orderIds[]`; каждый связанный `{{order}}.TRIP_NUMBER` стампится id рейса, `{{order}}.EXPEDITOR` стампится экспедитором рейса. |
+| **waiting** | **active** | `POST /orders/trip/save` с `id` + `status: "active"` | Оператор / Операции / диспетчер | `STATUS = 2`. Любое изменение `orderIds` пересинхронизирует `{{trip_orders}}` и переставит штамп `{{order}}.TRIP_NUMBER` / `EXPEDITOR`. У удалённых заказов `TRIP_NUMBER = 0` и `EXPEDITOR = ''` сбрасываются. (Декремент склада / сборка управляется собственным `DOB_STATUS` заказа — не этим переходом.) |
+| **waiting** | **cancelled** | `POST /orders/trip/save` со `status: "cancelled"` | Оператор / Операции | `STATUS = 4`. Заказы остаются на строках рейса по умолчанию — оператор должен явно очистить `orderIds`, чтобы отвязать их. |
+| **active** | **done** | `Trip::finishIfAllDelivered($orderId)` из `Order::afterSave` на реальном переходе `1→3` или `2→3` *последнего* ожидающего заказа | Система (побочный эффект изменения статуса заказа) | `STATUS = 3` через `$trip->save(false)` (валидация пропущена). Защита читает: на рейсе нет оставшихся заказов с `STATUS != 3`. Идемпотентно — пересохранение заказа STATUS=3 не запускает повторно, потому что родительский `Order::afterSave` вызывает хелпер только при `oldStatus !== 3`. |
+| **active** | **cancelled** | `POST /orders/trip/save` со `status: "cancelled"` | Оператор / Операции | `STATUS = 4`. (Уже доставленные заказы на рейсе сохраняют свой `STATUS=3` — отмена рейса *не* откатывает статусы заказов.) |
+| **done** | *(любое)* | — | — | Терминал. `finishIfAllDelivered` short-circuit'ит, если `STATUS` уже `3` или `4`. |
+| **cancelled** | *(любое)* | — | — | Терминал в текущем коде. (Путь re-open не реализован.) |
 
-## How orders attach to a trip
+## Как заказы прикрепляются к рейсу
 
-`{{trip_orders}}` has a `UNIQUE` constraint on `ORDER_ID` — **one order can be on at most one trip at a time**. The pool of attachable orders (`TripQuery::unassignedOrderIds`) is:
+`{{trip_orders}}` имеет UNIQUE constraint на `ORDER_ID` — **один заказ может быть на максимум одном рейсе одновременно**. Пул прикрепляемых заказов (`TripQuery::unassignedOrderIds`):
 
-- `o.TYPE = 1` (sale)
+- `o.TYPE = 1` (продажа)
 - `o.ACTIVE = 'Y'`
-- `o.STATUS IN (1, 2)` — New or Shipped only. Delivered / Returned / Cancelled orders are never re-routed.
-- `o.DOB_STATUS IN ('picking', 'picked')` — must be in warehouse engagement.
-- not already on any trip.
+- `o.STATUS IN (1, 2)` — Новый или Отгружен только. Доставленные / Возвращённые / Отменённые заказы никогда не маршрутизируются заново.
+- `o.DOB_STATUS IN ('picking', 'picked')` — должно быть в обработке склада.
+- ещё не на каком-либо рейсе.
 
-A `TripSaveAction` rewrite with a colliding `ORDER_ID` rolls back the transaction and returns HTTP 409.
+Перезапись `TripSaveAction` с конфликтующим `ORDER_ID` откатывает транзакцию и возвращает HTTP 409.
 
-## How `finishIfAllDelivered` actually works
+## Как на самом деле работает `finishIfAllDelivered`
 
 ```
-On every Order save where STATUS becomes 3 and was not previously 3:
-  1. Look up the trip via {{trip_orders}}.ORDER_ID → TRIP_ID.
-  2. If no trip, no-op.
-  3. Count orders on that trip where STATUS != 3.
-  4. If any pending, no-op.
-  5. Re-read the Trip row.
-  6. If STATUS is already 3 (done) or 4 (cancelled), no-op.
-  7. Otherwise UPDATE {{trips}} SET STATUS = 3.
+На каждое сохранение Order, где STATUS становится 3 и не был ранее 3:
+  1. Найти рейс через {{trip_orders}}.ORDER_ID → TRIP_ID.
+  2. Если рейса нет — no-op.
+  3. Посчитать заказы на этом рейсе, где STATUS != 3.
+  4. Если есть ожидающие — no-op.
+  5. Перечитать строку Trip.
+  6. Если STATUS уже 3 (done) или 4 (cancelled) — no-op.
+  7. Иначе UPDATE {{trips}} SET STATUS = 3.
 ```
 
-The helper is deliberately cheap (two indexed reads + at most one UPDATE on the low-contention `{{trips}}` table) so it stays off the deadlock-sensitive `store_detail` write path.
+Хелпер намеренно дешёвый (два индексированных чтения + максимум один UPDATE на таблицу `{{trips}}` с малой конкуренцией), чтобы держаться вне deadlock-чувствительного пути записи `store_detail`.
 
-## Where it's used
+## Где используется
 
-Modules that read or branch on trip status:
+Модули, читающие или ветвящиеся по статусу рейса:
 
-| Module | What it does with `STATUS` |
+| Модуль | Что делает с `STATUS` |
 |---|---|
-| `orders/trip/*` actions (`TripSaveAction`, `TripDeleteAction`, `TripAvailableOrdersAction`) | The write surface. Save/delete + return unassigned orders. |
-| `components/TripQuery.php` | Read-side helpers — `tripHeaders`, `unassignedOrderIds`, etc. |
-| `orders/views/trips/list/_map-sidebar.php` | UI badge — paints waiting/active/done/cancelled chips on the map. |
-| `models/Order.php::afterSave` | Triggers `finishIfAllDelivered` on `1/2→3`. |
-| Expeditor mobile (api3/api4) | Reads the legacy `{{order}}.TRIP_NUMBER` + `EXPEDITOR` columns — trip rows are *not* sent to mobile; the expeditor sees orders grouped by `EXPEDITOR` only. |
-| `modules/pay/components/PaymeHelper`, `modules/pay/controllers/ClickController` | Read Trip rows when reconciling online-payment trip-level summaries. |
-| Van-stock (`modules/vs/*`) | Aligns the expeditor's stock packet with the orders mirrored by `{{order}}.TRIP_NUMBER`. The van-stock model itself has its own lifecycle; it does **not** read `{{trips}}.STATUS` directly. |
+| Действия `orders/trip/*` (`TripSaveAction`, `TripDeleteAction`, `TripAvailableOrdersAction`) | Поверхность записи. Save/delete + возврат неназначенных заказов. |
+| `components/TripQuery.php` | Хелперы чтения — `tripHeaders`, `unassignedOrderIds` и т.д. |
+| `orders/views/trips/list/_map-sidebar.php` | UI-бейдж — рисует чипы waiting/active/done/cancelled на карте. |
+| `models/Order.php::afterSave` | Триггерит `finishIfAllDelivered` на `1/2→3`. |
+| Экспедитор мобильный (api3/api4) | Читает устаревшие колонки `{{order}}.TRIP_NUMBER` + `EXPEDITOR` — строки рейса *не* отправляются на мобильный; экспедитор видит заказы, сгруппированные только по `EXPEDITOR`. |
+| `modules/pay/components/PaymeHelper`, `modules/pay/controllers/ClickController` | Читают строки Trip при сверке online-payment trip-level сводок. |
+| Van-stock (`modules/vs/*`) | Выравнивает пакет склада экспедитора с заказами, отзеркаленными через `{{order}}.TRIP_NUMBER`. Модель van-stock имеет свой жизненный цикл; она **не** читает `{{trips}}.STATUS` напрямую. |
 
-## Edge cases and gotchas
+## Краевые случаи и подводные камни
 
-- **No `STATUS = 1 → 3` or `1 → 4` from the API.** The save action accepts any value, but `Trip::statusFromCode` only maps the four known codes; anything else falls back to `STATUS_WAITING`. Status-only patches still re-stamp orders (idempotent), so a status-only call is safe to retry.
-- **`finishIfAllDelivered` skips done and cancelled.** A cancelled trip whose orders later become delivered will *not* be flipped to done — the cancellation sticks.
-- **Cancelling does not unstamp orders.** `TripSaveAction` with `status: "cancelled"` leaves `{{trip_orders}}` rows and `{{order}}.TRIP_NUMBER` in place. Only `TripDeleteAction` clears those.
-- **`save(false)` in the auto-finish path.** Validation is skipped on purpose — the helper trusts its own guards. Any validation rule added later that should run on done-time auto-completion must be invoked manually.
-- **No `done → anything` undo.** If a delivered order is later re-opened to *New* (allowed per [order status transitions](../quality/orders/status-transitions)), the parent trip stays at `done`. Re-delivering that order will *not* re-fire `finishIfAllDelivered` because the trip is already terminal.
-- **Order date filter is per-day.** `TripQuery::unassignedOrderIds($date)` scopes by `DATE(o.DATE) = :date` — the dispatcher builds today's trips from today's orders. A picking order from yesterday is invisible unless `$date` is omitted.
+- **Нет `STATUS = 1 → 3` или `1 → 4` из API.** Действие save принимает любое значение, но `Trip::statusFromCode` мапит только четыре известных кода; что-то другое падает на `STATUS_WAITING`. Status-only патчи всё равно переставляют штампы заказов (идемпотентно), так что status-only вызов безопасно ретраить.
+- **`finishIfAllDelivered` пропускает done и cancelled.** Отменённый рейс, чьи заказы позже становятся доставлены, *не* будет переключён на done — отмена прилипает.
+- **Отмена не снимает штамп с заказов.** `TripSaveAction` со `status: "cancelled"` оставляет строки `{{trip_orders}}` и `{{order}}.TRIP_NUMBER` на месте. Только `TripDeleteAction` их очищает.
+- **`save(false)` в пути авто-финиша.** Валидация пропущена намеренно — хелпер доверяет своим защитам. Любое правило валидации, добавленное позже, которое должно запускаться при авто-завершении done-time, должно быть вызвано вручную.
+- **Нет undo для `done → что-либо`.** Если доставленный заказ позже переоткрывается в *Новый* (разрешено по [переходам статусов заказа](../quality/orders/status-transitions)), родительский рейс остаётся в `done`. Передоставка этого заказа *не* запустит повторно `finishIfAllDelivered`, потому что рейс уже терминал.
+- **Фильтр по дате заказа per-day.** `TripQuery::unassignedOrderIds($date)` скопирует по `DATE(o.DATE) = :date` — диспетчер строит сегодняшние рейсы из сегодняшних заказов. Picking-заказ со вчерашнего невидим, если `$date` не опущен.
 
-## See also
+## См. также
 
-- [Order status transitions](../quality/orders/status-transitions) — the upstream state machine whose `1/2→3` move drives the auto-finish.
-- [Visit lifecycle](./visit-lifecycle.md) — adjacent field-side state machine (agent visits, not deliveries).
-- [Payment lifecycle](./payment-lifecycle.md) — what happens to the money attached to a delivered trip.
-- [Period close](./period-close.md) — closed-period orders cannot have their status changed, so a trip with closed-period orders cannot auto-complete via re-saves of those orders.
-- Code: `protected/models/Trip.php`, `protected/components/TripQuery.php`, `protected/modules/orders/actions/trip/*.php`.
+- [Переходы статусов заказа](../quality/orders/status-transitions) — вышестоящая машина состояний, чей ход `1/2→3` управляет авто-финишем.
+- [Жизненный цикл визита](./visit-lifecycle.md) — соседняя машина состояний полевой стороны (визиты агента, не доставки).
+- [Жизненный цикл платежа](./payment-lifecycle.md) — что происходит с деньгами, прикреплёнными к доставленному рейсу.
+- [Закрытие периода](./period-close.md) — у заказов в закрытом периоде статус нельзя менять, поэтому рейс с заказами закрытого периода не может авто-завершиться через пересохранение этих заказов.
+- Код: `protected/models/Trip.php`, `protected/components/TripQuery.php`, `protected/modules/orders/actions/trip/*.php`.

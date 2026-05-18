@@ -1,78 +1,80 @@
 ---
 sidebar_position: 11
-title: "operation · the HQ admin module"
-audience: Backend engineers, QA, HQ ops, sales-admin
-summary: 10 controllers, 41 actions / sub-actions. The day-to-day HQ admin surface — packages, tariffs, subscriptions, payments, the dealer blacklist and the customer-notification scheduler. Where the licence catalog meets the dealer ledger.
+title: "operation · HQ-админ модуль"
+audience: Backend-инженеры, QA, HQ ops, sales-admin
+summary: 10 контроллеров, 41 действие/суб-действие. Поверхность повседневной HQ-админки — пакеты, тарифы, подписки, платежи, blacklist дилеров и планировщик клиентских уведомлений. Где каталог лицензий встречается с журналом дилеров.
 topics: [sd-billing, operation, hq-admin, subscription, payment, package, tariff, blacklist, notification]
 ---
 
-# `operation` module
+# Модуль `operation`
 
-`sd-billing/protected/modules/operation/` is the **HQ-admin surface**
-of sd-billing. Almost every keyboard shortcut a SalesDoctor ops user
-hits lives here — defining what a dealer is paying for (Package,
-Tariff), recording that they paid (Payment, Subscription), pulling
-them off support (Blacklist), and scheduling the dunning notices that
-warn them before they get blacklisted (Notification).
+`sd-billing/protected/modules/operation/` — это **поверхность HQ-админа**
+sd-billing. Почти каждое горячее сочетание клавиш, которое нажимает
+ops-пользователь SalesDoctor, живёт здесь — определение того, за что
+платит дилер (Package, Tariff), фиксация того, что он заплатил
+(Payment, Subscription), снятие с поддержки (Blacklist) и
+планирование напоминаний, которые предупреждают его перед тем, как он
+попадёт в чёрный список (Notification).
 
-This page is the **roll-up** — see the per-controller workflow pages
-for filter forms, SQL, screenshots and edge cases.
+Эта страница — **обзор** — для форм фильтров, SQL, скриншотов и
+крайних случаев см. workflow-страницы по конкретным контроллерам.
 
-## Controllers catalog
+## Каталог контроллеров
 
-10 controllers. Six of them already have a dedicated workflow page;
-the remaining four — `PackageSMPro`, `SubscriptionSMPro`, `Relation`
-and `View` — are documented inline below.
+10 контроллеров. У шести из них уже есть выделенная workflow-страница;
+оставшиеся четыре — `PackageSMPro`, `SubscriptionSMPro`, `Relation` и
+`View` — задокументированы inline ниже.
 
-| Controller | Purpose | Actions | Workflow page |
+| Контроллер | Назначение | Действия | Страница workflow |
 |---|---|---:|---|
-| `PaymentController` | Dealer-facing payment ledger CRUD (the cash-in side). | 4 | [operation-payment](/docs/sd-billing/workflows/operation-payment) |
-| `SubscriptionController` | Active subscriptions per dealer — create, exchange, calculate bonus, delete. | 7 | [operation-subscription](/docs/sd-billing/workflows/operation-subscription) |
-| `PackageController` | Package catalog (licence bundles, durations, addons). | 4 | [operation-package](/docs/sd-billing/workflows/operation-package) |
-| `TariffController` | Tariff matrix — what each package costs per country/currency. | 4 | [operation-tariff](/docs/sd-billing/workflows/operation-tariff) |
-| `BlacklistController` | Dealer blacklist add/remove/list — gates licence renewal. | 3 | [operation-blacklist](/docs/sd-billing/workflows/operation-blacklist) |
-| `NotificationController` | Dealer notification rules + sender (dunning, expiry warnings). | 10 | [operation-notification-rules](/docs/sd-billing/workflows/operation-notification-rules) |
-| `PackageSMProController` | SMPro / chatbot package catalog (carved out from Package). | 4 | — (see below) |
-| `SubscriptionSMProController` | SMPro / chatbot subscription ledger. | 4 | — (see below) |
-| `RelationController` | Dealer-to-package assignment ("which packages a dealer is offered"). | 5 | — (see below) |
-| `ViewController` | Thin landing pages — tariff index, blacklist index. | 2 | — (see below) |
+| `PaymentController` | Журнал платежей, обращённый к дилерам (сторона прихода). | 4 | [operation-payment](/docs/sd-billing/workflows/operation-payment) |
+| `SubscriptionController` | Активные подписки на дилера — создание, обмен, расчёт бонуса, удаление. | 7 | [operation-subscription](/docs/sd-billing/workflows/operation-subscription) |
+| `PackageController` | Каталог пакетов (бандлы лицензий, длительности, аддоны). | 4 | [operation-package](/docs/sd-billing/workflows/operation-package) |
+| `TariffController` | Матрица тарифов — сколько стоит каждый пакет на страну/валюту. | 4 | [operation-tariff](/docs/sd-billing/workflows/operation-tariff) |
+| `BlacklistController` | Добавление/удаление/список в blacklist дилеров — гейтит продление лицензии. | 3 | [operation-blacklist](/docs/sd-billing/workflows/operation-blacklist) |
+| `NotificationController` | Правила и отправитель уведомлений дилерам (напоминания, предупреждения об истечении). | 10 | [operation-notification-rules](/docs/sd-billing/workflows/operation-notification-rules) |
+| `PackageSMProController` | Каталог SMPro / чатбот-пакетов (выделен из Package). | 4 | — (см. ниже) |
+| `SubscriptionSMProController` | Журнал подписок SMPro / чатбота. | 4 | — (см. ниже) |
+| `RelationController` | Назначение дилер-пакет ("какие пакеты предложены дилеру"). | 5 | — (см. ниже) |
+| `ViewController` | Тонкие лендинги — индекс тарифов, индекс blacklist. | 2 | — (см. ниже) |
 
-Total: 47 entries counting both `actionFoo` methods and `actions()`-mapped action classes. Source: `protected/modules/operation/controllers/*Controller.php` and `protected/modules/operation/actions/*/`.
+Всего: 47 записей, считая методы `actionFoo` и классы действий, отображённые через `actions()`. Источник: `protected/modules/operation/controllers/*Controller.php` и `protected/modules/operation/actions/*/`.
 
-## Common mechanics
+## Общие механики
 
-The operation module reads/writes the **HQ ledger DB** — the
+Модуль operation читает/пишет в **HQ-журнал БД** — таблицы
 `d0_payment`, `d0_subscription`, `d0_package`, `d0_diler`,
-`d0_dealer_blacklist`, `d0_notification` tables. There is no
-per-tenant fan-out here — sd-billing IS the tenant for these tables.
+`d0_dealer_blacklist`, `d0_notification`. Здесь нет fan-out по
+тенантам — sd-billing САМ является тенантом для этих таблиц.
 
-Every controller follows the same Yii-1 shape:
+Каждый контроллер следует одной и той же форме Yii-1:
 
-1. `actionIndex` renders the filter/list page. Dropdown data is
-   gathered with `QueryBuilder::selectAll()` against `Country`,
-   `City`, `Currency`, `Diler`, `Distributor`, `Package`, `User`.
-2. The Vue table hits `actionGetData` over POST with a filter JSON.
-3. Mutations go through `actionCreateOrUpdate` (upsert) and
+1. `actionIndex` рендерит страницу фильтра/списка. Данные выпадающих
+   списков собираются `QueryBuilder::selectAll()` по `Country`, `City`,
+   `Currency`, `Diler`, `Distributor`, `Package`, `User`.
+2. Vue-таблица бьёт `actionGetData` через POST с JSON фильтра.
+3. Мутации идут через `actionCreateOrUpdate` (upsert) и
    `actionDelete` / `actionDeleteOne`.
-4. Access is checked at the top of every action with
+4. Доступ проверяется в начале каждого действия через
    `Access::check('operation.<area>.<key>', Access::SHOW|CREATE|UPDATE|DELETE)`.
-5. `VController` (Vue-base) handles JSON envelope; legacy controllers
-   extend plain `Controller` and render twig/PHP views directly.
+5. `VController` (Vue-base) обрабатывает JSON-конверт; легаси-контроллеры
+   наследуют простой `Controller` и рендерят twig/PHP представления
+   напрямую.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as HQ user
-  participant W as operation controller
-  participant DB as d0_ ledger DB
-  participant N as Notification cron
+  participant U as HQ-пользователь
+  participant W as operation-контроллер
+  participant DB as журнал d0_ БД
+  participant N as cron уведомлений
 
   U->>W: GET /operation/<ctrl>/index
-  W->>DB: dropdown data (Country, Currency, Diler, ...)
-  W-->>U: HTML + Vue shell
-  U->>W: POST /operation/<ctrl>/getData (filters)
-  W->>DB: SQL through QueryBuilder
-  W-->>U: JSON rows
+  W->>DB: данные выпадающих (Country, Currency, Diler, ...)
+  W-->>U: HTML + Vue-оболочка
+  U->>W: POST /operation/<ctrl>/getData (фильтры)
+  W->>DB: SQL через QueryBuilder
+  W-->>U: JSON-строки
   U->>W: POST /operation/<ctrl>/createOrUpdate
   W->>DB: BEGIN; INSERT/UPDATE; COMMIT
   W-->>U: {success, message}
@@ -80,237 +82,239 @@ sequenceDiagram
   N->>DB: send + mark COMPLETED
 ```
 
-## Package → Tariff → Subscription → Payment cascade
+## Каскад Package → Tariff → Subscription → Payment
 
-The four core tables form a strict left-to-right cascade:
+Четыре основные таблицы образуют строгий каскад слева направо:
 
 ```mermaid
 flowchart LR
-  A[d0_package<br/>licence bundle SKU] --> B[d0_tariff<br/>price per country / currency]
-  B --> C[d0_subscription<br/>dealer activates a package for N months]
-  C --> D[d0_payment<br/>cash event tied to subscription]
-  D -.expired & unpaid.-> E[d0_dealer_blacklist<br/>support suspended]
-  E -.warning before lockout.-> F[d0_notification<br/>scheduled dealer notice]
+  A[d0_package<br/>SKU бандла лицензий] --> B[d0_tariff<br/>цена на страну / валюту]
+  B --> C[d0_subscription<br/>дилер активирует пакет на N месяцев]
+  C --> D[d0_payment<br/>событие наличных, привязанное к подписке]
+  D -.просрочено и не оплачено.-> E[d0_dealer_blacklist<br/>поддержка приостановлена]
+  E -.предупреждение перед блокировкой.-> F[d0_notification<br/>запланированное уведомление дилера]
 ```
 
-- **Package** rows are immutable catalog SKUs created in
-  `PackageController::actionCreateOrUpdate`. A package locked into an
-  active Subscription cannot be edited — the `changeable` flag in the
-  list SQL is `NOT EXISTS (SELECT 1 FROM d0_subscription ...)`.
-- **Tariff** rows price a Package for a `(country, currency)` pair.
-  Stored as separate rows in `d0_tariff`; managed via `TariffController`
-  action classes (`TariffCreateAction`, `TariffUpdateAction`).
-- **Subscription** rows are issued when a dealer pays for a Package.
-  `SubscriptionCreateAction` writes `d0_subscription`, then
-  `PaymentController::actionCreateOrUpdate` (or the cashbox flow)
-  writes the matching `d0_payment` row.
-- **Payment** with `TYPE = 10` is the licence payment that "feeds"
-  the subscription's `ACTIVE_TO` date. Other types (cash-in,
-  cashless, distributor settlement) flow through the same table.
-- **Blacklist** is added by hand from `BlacklistController` but is
-  also auto-suggested by the `operation/report/Catchers` report.
-- **Notification** schedules a future dealer-facing message. The
-  sender lives in `NotificationController::actionSend` (cron) and
-  marks rows `COMPLETED` after delivery.
+- **Package**-строки — это неизменяемые каталог-SKU, создаваемые в
+  `PackageController::actionCreateOrUpdate`. Пакет, залоченный в
+  активной Subscription, не может быть отредактирован — флаг
+  `changeable` в SQL списка — `NOT EXISTS (SELECT 1 FROM d0_subscription ...)`.
+- **Tariff**-строки оценивают Package для пары `(country, currency)`.
+  Хранятся как отдельные строки в `d0_tariff`; управляются через
+  классы действий `TariffController` (`TariffCreateAction`,
+  `TariffUpdateAction`).
+- **Subscription**-строки выпускаются, когда дилер платит за Package.
+  `SubscriptionCreateAction` пишет `d0_subscription`, затем
+  `PaymentController::actionCreateOrUpdate` (или поток cashbox) пишет
+  совпадающую строку `d0_payment`.
+- **Payment** с `TYPE = 10` — это платёж за лицензию, который "питает"
+  дату `ACTIVE_TO` подписки. Другие типы (приход, безналичный,
+  расчёт с дистрибьютором) проходят через ту же таблицу.
+- **Blacklist** добавляется вручную из `BlacklistController`, но также
+  автоматически предлагается отчётом `operation/report/Catchers`.
+- **Notification** планирует будущее сообщение дилеру. Отправитель
+  живёт в `NotificationController::actionSend` (cron) и помечает строки
+  `COMPLETED` после доставки.
 
-## Top controllers (detailed)
+## Топ контроллеры (детально)
 
-### `PaymentController` (4 actions)
+### `PaymentController` (4 действия)
 
-The cash-in ledger. Lists every `d0_payment` row with type filters
-(licence, service, manual settlement, distributor settlement) and a
-date range. Workflow detail: [operation-payment](/docs/sd-billing/workflows/operation-payment).
+Журнал прихода. Перечисляет каждую строку `d0_payment` с фильтрами по
+типу (лицензия, услуга, ручной расчёт, расчёт с дистрибьютором) и по
+диапазону дат. Workflow-детали: [operation-payment](/docs/sd-billing/workflows/operation-payment).
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render the payment list page. Loads distributors, dealers, cashboxes, currencies, payment types, and the dealer's own cashboxes (filtered by `ACCESS_CASHBOX` or ownership). |
-| `actionGetData` | Paginated rows for the Vue table. Filters by type, dealer, date, cashbox. |
-| `actionCreateOrUpdate` | Upsert a payment row. Also writes the matching cashbox movement. |
-| `actionDelete` | Soft-delete (`IS_DELETED = 1`); cashbox row is reversed in the same transaction. |
+| `actionIndex` | Рендерит страницу списка платежей. Загружает дистрибьюторов, дилеров, кассы, валюты, типы платежей и собственные кассы дилера (отфильтрованные по `ACCESS_CASHBOX` или владению). |
+| `actionGetData` | Постраничные строки для Vue-таблицы. Фильтры по типу, дилеру, дате, кассе. |
+| `actionCreateOrUpdate` | Upsert строки платежа. Также пишет соответствующее движение кассы. |
+| `actionDelete` | Soft-удаление (`IS_DELETED = 1`); строка кассы реверсируется в той же транзакции. |
 
-Access: `operation.dealer.payment` (SHOW / CREATE / UPDATE / DELETE).
+Доступ: `operation.dealer.payment` (SHOW / CREATE / UPDATE / DELETE).
 
-### `SubscriptionController` (7 sub-actions)
+### `SubscriptionController` (7 суб-действий)
 
-Plain `Controller` that delegates everything to action classes in
-`actions/subscription/`. Workflow detail: [operation-subscription](/docs/sd-billing/workflows/operation-subscription).
+Простой `Controller`, который делегирует всё классам действий в
+`actions/subscription/`. Workflow-детали: [operation-subscription](/docs/sd-billing/workflows/operation-subscription).
 
-| Action key | Action class | Purpose |
+| Ключ действия | Класс действия | Назначение |
 |---|---|---|
-| `list` | `SubscriptionListAction` | Paginated subscription list per dealer. |
-| `info` | `SubscriptionInfoAction` | Detail panel (dates, count, package, paid amount). |
-| `create` | `SubscriptionCreateAction` | Issue a new subscription row. Computes `ACTIVE_TO` from `COUNT` (months) × tariff. |
-| `update` | `SubscriptionUpdateAction` | Edit an existing subscription (count, dates, package). |
-| `delete` | `SubscriptionDeleteAction` | Soft-delete a subscription. |
-| `calculate-bonus` | `SubscriptionCalculateBonusAction` | Compute the renewal bonus for a dealer. |
-| `exchange` | `SubscriptionExchangeAction` | Swap a dealer's current package mid-cycle (pro-rated). |
+| `list` | `SubscriptionListAction` | Постраничный список подписок на дилера. |
+| `info` | `SubscriptionInfoAction` | Деталь-панель (даты, количество, пакет, оплаченная сумма). |
+| `create` | `SubscriptionCreateAction` | Выпускает новую строку подписки. Вычисляет `ACTIVE_TO` из `COUNT` (месяцы) × тариф. |
+| `update` | `SubscriptionUpdateAction` | Редактирует существующую подписку (count, dates, package). |
+| `delete` | `SubscriptionDeleteAction` | Soft-удалить подписку. |
+| `calculate-bonus` | `SubscriptionCalculateBonusAction` | Вычислить бонус за продление для дилера. |
+| `exchange` | `SubscriptionExchangeAction` | Поменять текущий пакет дилера в середине цикла (пропорционально). |
 
-### `PackageController` (4 actions)
+### `PackageController` (4 действия)
 
-Licence-bundle catalog. The "non-SMPro" packages — SalesDoctor app
-licences, chatbot tariff plans, service bundles. Access:
-`operation.package.index`. `actionIndex` page-shells loads
-currencies, package/client/subscription types and supports `?view=old`.
-`actionGetData` exposes a `changeable` flag = `NOT EXISTS (SELECT 1
+Каталог бандлов лицензий. "Не-SMPro" пакеты — лицензии SalesDoctor app, тарифные планы чатботов, сервисные бандлы. Доступ:
+`operation.package.index`. Оболочка страницы `actionIndex` загружает
+валюты, типы package/client/subscription и поддерживает `?view=old`.
+`actionGetData` экспонирует флаг `changeable` = `NOT EXISTS (SELECT 1
 FROM d0_subscription WHERE PACKAGE_ID = p.ID)`. `actionCreateOrUpdate`
-validates against `Package::model()->getTypes()` etc.
-`actionDeleteOne` hard-deletes only when no Subscription points at it.
-SMPro packages are in `PackageSMProController`.
+валидирует против `Package::model()->getTypes()` и т. д.
+`actionDeleteOne` hard-удаляет только когда ни одна Subscription не
+указывает на него. SMPro-пакеты в `PackageSMProController`.
 
-### `TariffController` (4 sub-actions)
+### `TariffController` (4 суб-действия)
 
-Plain `Controller`. Maps to `actions/tariff/*` — `TariffListAction`
-(matrix per package/country), `TariffCreateAction` (add a `(package,
-country, currency, amount)` tuple), `TariffUpdateAction`,
-`TariffDeleteAction`. Render shell is `ViewController::actionTariff`.
-Workflow detail: [operation-tariff](/docs/sd-billing/workflows/operation-tariff).
+Простой `Controller`. Мапит на `actions/tariff/*` — `TariffListAction`
+(матрица на пакет/страну), `TariffCreateAction` (добавить кортеж
+`(package, country, currency, amount)`), `TariffUpdateAction`,
+`TariffDeleteAction`. Оболочка рендера — `ViewController::actionTariff`.
+Workflow-детали: [operation-tariff](/docs/sd-billing/workflows/operation-tariff).
 
-### `BlacklistController` (3 sub-actions)
+### `BlacklistController` (3 суб-действия)
 
-Plain `Controller` mapping to `actions/blacklist/*` —
-`BlacklistListAction` (paginated with reason / salesman / date),
-`BlacklistAddAction` (reason code + comment + optional
-support-suspension), `BlacklistRemoveAction`. Render shell is
-`ViewController::actionBlacklist`, which preloads reasons,
-distributors, countries, cities, currencies and salesmen. Workflow
-detail: [operation-blacklist](/docs/sd-billing/workflows/operation-blacklist).
+Простой `Controller`, мапящий на `actions/blacklist/*` —
+`BlacklistListAction` (постраничный с причиной/продавцом/датой),
+`BlacklistAddAction` (код причины + комментарий + опциональная
+приостановка поддержки), `BlacklistRemoveAction`. Оболочка рендера —
+`ViewController::actionBlacklist`, который предзагружает причины,
+дистрибьюторов, страны, города, валюты и продавцов. Workflow-детали:
+[operation-blacklist](/docs/sd-billing/workflows/operation-blacklist).
 
-### `NotificationController` (10 actions)
+### `NotificationController` (10 действий)
 
-The dunning / expiry-warning scheduler. Workflow detail:
+Планировщик напоминаний/предупреждений об истечении. Workflow-детали:
 [operation-notification-rules](/docs/sd-billing/workflows/operation-notification-rules).
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Legacy single-page list view (`IndexOld`). |
-| `actionIndexNew` | Vue-table list with form-page mode flag. |
-| `actionForm` | Standalone form page (`formPage`) for create/edit. Loads `editItem` when `?id=` is set. |
-| `actionGetData` | Paginated notifications list. |
-| `actionCreateOrUpdate` | Upsert a scheduled notification rule. |
-| `actionSend` | Dispatch a row through the configured channel (TG / SMS / Email). Used by the operator and by cron. |
-| `actionPost` | Mark a draft notification as "ready to send". |
-| `actionDelete` | Bulk-delete drafts. |
-| `actionDeleteOne` | Delete a single notification (refused if it was already sent). |
-| `actionCompleted` | List historical / sent notifications. |
+| `actionIndex` | Легаси одностраничное представление списка (`IndexOld`). |
+| `actionIndexNew` | Vue-табличный список с флагом режима form-page. |
+| `actionForm` | Standalone-страница формы (`formPage`) для создания/редактирования. Загружает `editItem`, когда задан `?id=`. |
+| `actionGetData` | Постраничный список уведомлений. |
+| `actionCreateOrUpdate` | Upsert правила запланированного уведомления. |
+| `actionSend` | Диспетчеризовать строку через настроенный канал (TG / SMS / Email). Используется оператором и cron'ом. |
+| `actionPost` | Пометить черновик уведомления как "готов к отправке". |
+| `actionDelete` | Массово удалить черновики. |
+| `actionDeleteOne` | Удалить одно уведомление (отклоняется, если уже отправлено). |
+| `actionCompleted` | Список исторических/отправленных уведомлений. |
 
-## Controllers without a workflow page (documented here)
+## Контроллеры без страницы workflow (задокументированы здесь)
 
-### `PackageSMProController` (4 actions)
+### `PackageSMProController` (4 действия)
 
-Same shape as `PackageController` but scoped to the SMPro packages —
-`SUBSCRIP_SMPRO_USER` and `SUBSCRIP_SMPRO_BOT`. Carved out so the
-SMPro tariff team can curate their own catalog without touching the
-main licence catalog.
+Та же форма, что и `PackageController`, но scoped к SMPro-пакетам —
+`SUBSCRIP_SMPRO_USER` и `SUBSCRIP_SMPRO_BOT`. Выделен так, чтобы
+SMPro-команда тарифов могла курировать свой каталог, не трогая
+основной каталог лицензий.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render SMPro package list. Loads currencies, SMPro types, SMPro subscription types. |
-| `actionGetData` | Lists only packages with `SUBSCRIP_TYPE IN (SMPRO_USER, SMPRO_BOT)`. |
-| `actionCreateOrUpdate` | Upsert. Validates against the SMPro-only enums. Default `PACKAGE_TYPE = PAID`, `CLIENT_TYPE = PRIVATE`. |
-| `actionDeleteOne` | Hard-delete with no-subscription check. |
+| `actionIndex` | Рендерит список SMPro-пакетов. Загружает валюты, SMPro-типы, SMPro-типы подписок. |
+| `actionGetData` | Перечисляет только пакеты с `SUBSCRIP_TYPE IN (SMPRO_USER, SMPRO_BOT)`. |
+| `actionCreateOrUpdate` | Upsert. Валидирует против SMPro-only энумов. По умолчанию `PACKAGE_TYPE = PAID`, `CLIENT_TYPE = PRIVATE`. |
+| `actionDeleteOne` | Hard-удаление с проверкой отсутствия подписки. |
 
-Access key: `operation.package.smpro`.
+Ключ доступа: `operation.package.smpro`.
 
-### `SubscriptionSMProController` (4 actions)
+### `SubscriptionSMProController` (4 действия)
 
-The cash-in view for SMPro subscriptions. Unlike
-`SubscriptionController`, this controller is direct `actionX` methods
-(not delegated to action classes) and only reads — it joins
-`d0_subscription` to `d0_payment` (TYPE = 10), filtered to SMPro
-packages.
+Представление прихода для подписок SMPro. В отличие от
+`SubscriptionController`, этот контроллер — прямые методы `actionX`
+(не делегированные классам действий) и только читает — соединяет
+`d0_subscription` с `d0_payment` (TYPE = 10), отфильтровано по
+SMPro-пакетам.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | List page. Loads packages, dealers, SMPro subscription types. |
-| `actionGetData` | Paginated SMPro subscription rows for a date window. |
-| `actionCreate` | Issue an SMPro subscription. |
-| `actionDelete` | Soft-delete. |
+| `actionIndex` | Страница списка. Загружает пакеты, дилеров, типы подписок SMPro. |
+| `actionGetData` | Постраничные строки подписок SMPro для окна дат. |
+| `actionCreate` | Выпустить подписку SMPro. |
+| `actionDelete` | Soft-удалить. |
 
-Access key: `operation.subscription.smpro`.
+Ключ доступа: `operation.subscription.smpro`.
 
-### `RelationController` (5 actions)
+### `RelationController` (5 действий)
 
-Manages the **dealer-to-package assignment** — which packages each
-dealer is offered in their cabinet. Without a row in `d0_diler_package`
-a dealer cannot pick that package when renewing.
+Управляет **назначением дилер-пакет** — какие пакеты предложены
+каждому дилеру в их кабинете. Без строки в `d0_diler_package`
+дилер не может выбрать этот пакет при продлении.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render the relation manager. Loads packages, dealers, distributors, package types, subscription types. |
-| `actionGetData` | List rows from `d0_diler_package` joined to `d0_diler` and `d0_package`. |
-| `actionCreateOrUpdate` | Bulk-assign a package to multiple dealers in one transaction. Skips dealers that already have the relation. |
-| `actionDeleteOne` | Remove a `(dealer, package)` link. |
-| `actionShare` | Share a saved relation set with another HQ user (used to copy package offerings between countries). |
+| `actionIndex` | Рендерит менеджер связей. Загружает пакеты, дилеров, дистрибьюторов, типы пакетов, типы подписок. |
+| `actionGetData` | Список строк из `d0_diler_package`, соединённый с `d0_diler` и `d0_package`. |
+| `actionCreateOrUpdate` | Массово назначить пакет нескольким дилерам в одной транзакции. Пропускает дилеров, у которых уже есть связь. |
+| `actionDeleteOne` | Удалить связь `(dealer, package)`. |
+| `actionShare` | Поделиться сохранённым набором связей с другим HQ-пользователем (используется для копирования предложений пакетов между странами). |
 
-Access key: `operation.dealer.package.index`.
+Ключ доступа: `operation.dealer.package.index`.
 
-### `ViewController` (2 actions)
+### `ViewController` (2 действия)
 
-Thin landing-page renderer for two areas whose data lives in action
-classes (Tariff, Blacklist). Exists so the Yii URL rules don't have
-to round-trip through `TariffController::list` just to render an HTML
-shell.
+Тонкий рендерер лендингов для двух областей, чьи данные живут в классах
+действий (Tariff, Blacklist). Существует так, чтобы Yii URL-правилам
+не приходилось round-trip'ить через `TariffController::list`, чтобы
+просто рендерить HTML-оболочку.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionTariff` | Renders the tariff-matrix Vue shell. Access: `operation.tariff.index`. |
-| `actionBlacklist` | Renders the blacklist Vue shell. Preloads reasons, distributors, countries, cities, currencies, salesmen. Access: `operation.dealer.blacklist`. |
+| `actionTariff` | Рендерит Vue-оболочку матрицы тарифов. Доступ: `operation.tariff.index`. |
+| `actionBlacklist` | Рендерит Vue-оболочку blacklist. Предзагружает причины, дистрибьюторов, страны, города, валюты, продавцов. Доступ: `operation.dealer.blacklist`. |
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-| Reads from | Used by |
+| Читает из | Используется |
 |---|---|
-| `cashbox` module (`Cashbox`, `CashboxMovement`) | `PaymentController::actionIndex` filters to the user's own cashboxes; `actionCreateOrUpdate` writes the matching cashbox movement. |
-| `setting` module (`Country`, `City`, `Currency`) | All controllers — dropdown data. See [setting module](/docs/sd-billing/modules/setting). |
-| `directory` module (`Diler`, `Distributor`, `DealerBlacklist`) | Dealer/distributor catalogs and blacklist storage. |
-| `notification` module (channel adapters) | `NotificationController::actionSend` delegates to the TG/SMS/Email sender. See [notifications](/docs/sd-billing/notifications). |
-| `report.Catchers` | The "potential blacklist" report suggests dealers to add via `BlacklistAddAction`. |
-| `report.ActiveCustomers` | Counts active subscriptions issued through this module. |
+| модуль `cashbox` (`Cashbox`, `CashboxMovement`) | `PaymentController::actionIndex` фильтрует на собственные кассы пользователя; `actionCreateOrUpdate` пишет соответствующее движение кассы. |
+| модуль `setting` (`Country`, `City`, `Currency`) | Все контроллеры — данные выпадающих списков. См. [модуль setting](/docs/sd-billing/modules/setting). |
+| модуль `directory` (`Diler`, `Distributor`, `DealerBlacklist`) | Каталоги дилеров/дистрибьюторов и хранилище blacklist. |
+| модуль `notification` (адаптеры каналов) | `NotificationController::actionSend` делегирует отправителю TG/SMS/Email. См. [notifications](/docs/sd-billing/notifications). |
+| `report.Catchers` | Отчёт "потенциальный blacklist" предлагает дилеров для добавления через `BlacklistAddAction`. |
+| `report.ActiveCustomers` | Считает активные подписки, выпущенные через этот модуль. |
 
-## Gotchas
+## Подводные камни
 
-- **`PackageController` vs `PackageSMProController` are separate
-  catalogs.** They share `d0_package` but partition by `SUBSCRIP_TYPE`.
-  Editing the wrong controller will surface a "subscription type is
-  not found" validation error from `Package::model()->getSubscripTypes()`.
-- **Edit lock via `changeable` flag.** A Package or Tariff with at
-  least one Subscription pointing at it cannot be edited. The list
-  SQL exposes `changeable = NOT EXISTS (SELECT 1 FROM d0_subscription
-  WHERE PACKAGE_ID = p.ID)`. Front-end greys the edit button — the
-  back-end re-checks before write.
-- **Payment soft-delete is not just `IS_DELETED = 1`.** The cashbox
-  movement created alongside the payment must be reversed in the same
-  transaction, otherwise the dealer's cash balance drifts. See
+- **`PackageController` vs `PackageSMProController` — отдельные
+  каталоги.** Они разделяют `d0_package`, но партиционируют по
+  `SUBSCRIP_TYPE`. Редактирование неправильного контроллера всплывёт
+  ошибку валидации "subscription type is not found" из
+  `Package::model()->getSubscripTypes()`.
+- **Edit-lock через флаг `changeable`.** Package или Tariff с хотя бы
+  одной подпиской, указывающей на него, не может быть отредактирован.
+  SQL списка экспонирует `changeable = NOT EXISTS (SELECT 1 FROM
+  d0_subscription WHERE PACKAGE_ID = p.ID)`. Фронт-энд серит кнопку
+  редактирования — бэкенд проверяет повторно перед записью.
+- **Soft-удаление платежа — не только `IS_DELETED = 1`.** Движение
+  кассы, созданное вместе с платежом, должно быть реверсировано в
+  той же транзакции, иначе баланс наличных дилера дрейфует. См.
   [balance-and-money-math](/docs/sd-billing/balance-and-money-math).
-- **Notification `actionSend` is cron-callable.** It accepts no auth
-  when invoked from the in-process scheduler. Don't expose it on a
-  public route — it will send to whatever rows are due regardless of
-  the caller.
-- **`SubscriptionExchangeAction` does pro-ration.** It does not just
-  swap `PACKAGE_ID`; it closes the old subscription on the exchange
-  date, computes the unused portion as a credit, and issues a new
-  subscription for the remaining months. The payment side stays the
-  same — no new `d0_payment` row.
-- **`RelationController::actionShare` is one-way.** Sharing copies the
-  relation set into the target user's view; later edits on the source
-  side do not propagate. Re-share to re-sync.
-- **`ViewController` actions are pure render — no data writes.** Any
-  state mutation has to go through the matching domain controller.
-  Don't add SQL to ViewController.
-- **`actionForm` vs `actionIndexNew` in Notification.** They share the
-  same model but render different layouts. The `formPage` flag tells
-  the Vue shell whether to mount the list grid or the editor.
-  Mismatched flag = blank page.
+- **`actionSend` уведомления — cron-callable.** Он не принимает
+  авторизацию, когда вызывается из in-process планировщика. Не
+  экспонируйте его на публичном маршруте — он отправит всем строкам,
+  которые due, независимо от вызывающего.
+- **`SubscriptionExchangeAction` делает pro-ration.** Он не просто
+  свопает `PACKAGE_ID`; он закрывает старую подписку на дату обмена,
+  вычисляет неиспользованную долю как кредит и выпускает новую
+  подписку на оставшиеся месяцы. Сторона платежа остаётся той же —
+  никакой новой строки `d0_payment`.
+- **`RelationController::actionShare` — односторонний.** Sharing
+  копирует набор связей в представление целевого пользователя; более
+  поздние правки на стороне источника не распространяются. Поделитесь
+  снова, чтобы пересинхронизировать.
+- **Действия `ViewController` — чистый рендер — нет записей данных.**
+  Любая мутация состояния должна идти через соответствующий доменный
+  контроллер. Не добавляйте SQL в ViewController.
+- **`actionForm` vs `actionIndexNew` в Notification.** Они делят одну
+  модель, но рендерят разные раскладки. Флаг `formPage` говорит
+  Vue-оболочке, монтировать ли сетку списка или редактор.
+  Несоответствующий флаг = пустая страница.
 
-## See also
+## См. также
 
-Workflow deep-dives: [operation-payment](/docs/sd-billing/workflows/operation-payment), [operation-subscription](/docs/sd-billing/workflows/operation-subscription), [operation-package](/docs/sd-billing/workflows/operation-package), [operation-tariff](/docs/sd-billing/workflows/operation-tariff), [operation-blacklist](/docs/sd-billing/workflows/operation-blacklist), [operation-notification-rules](/docs/sd-billing/workflows/operation-notification-rules).
+Глубокие workflow: [operation-payment](/docs/sd-billing/workflows/operation-payment), [operation-subscription](/docs/sd-billing/workflows/operation-subscription), [operation-package](/docs/sd-billing/workflows/operation-package), [operation-tariff](/docs/sd-billing/workflows/operation-tariff), [operation-blacklist](/docs/sd-billing/workflows/operation-blacklist), [operation-notification-rules](/docs/sd-billing/workflows/operation-notification-rules).
 
-Sibling reference pages:
+Соседние reference-страницы:
 
-- [report module](/docs/sd-billing/modules/report) — internal reports
-- [setting module](/docs/sd-billing/modules/setting) — reference data
-- [subscription-flow](/docs/sd-billing/subscription-flow) — lifecycle
-- [payment-gateways](/docs/sd-billing/payment-gateways) — wire-in side
-- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — money
-- [notifications](/docs/sd-billing/notifications) — sender plumbing
+- [модуль report](/docs/sd-billing/modules/report) — внутренние отчёты
+- [модуль setting](/docs/sd-billing/modules/setting) — справочные данные
+- [subscription-flow](/docs/sd-billing/subscription-flow) — жизненный цикл
+- [payment-gateways](/docs/sd-billing/payment-gateways) — сторона подключения
+- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — деньги
+- [notifications](/docs/sd-billing/notifications) — сантехника отправителя

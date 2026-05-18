@@ -1,32 +1,32 @@
 ---
 sidebar_position: 5
-title: dashboard module
+title: модуль dashboard
 audience: HQ ops, country managers, analysts onboarding to sd-cs
-summary: HQ-side daily dashboard — aggregates today's sales / visits / coverage across every visible dealer filial in one screen.
+summary: HQ дневной дашборд — агрегирует сегодняшние продажи / визиты / охват по каждому видимому филиалу дилера на одном экране.
 topics: [sd-cs, dashboard, daily, kpi, multi-tenant]
 ---
 
-# sd-cs · `dashboard` module
+# sd-cs · модуль `dashboard`
 
-The HQ daily dashboard. One screen, "today" by default, with sales /
-visit / coverage KPIs rolled up across every filial the signed-in user
-is allowed to see.
+HQ дневной дашборд. Один экран, по умолчанию «сегодня», с KPI по
+продажам / визитам / охвату, агрегированными по каждому филиалу,
+который имеет право видеть залогиненный пользователь.
 
-> Not to be confused with sd-main's dashboard. sd-main has a
-> per-dealer dashboard scoped to a single tenant DB. **sd-cs's
-> dashboard is HQ-wide**: it loops over `BaseModel::getOwnModels()`
-> (the user's visible filials) and aggregates across them by running
-> the same SQL against each `d0_fN_*` table set.
+> Не путать с дашбордом sd-main. У sd-main есть дашборд на одного
+> дилера, ограниченный одной БД тенанта. **Дашборд sd-cs — HQ-уровня**:
+> он итерируется по `BaseModel::getOwnModels()` (видимые пользователю
+> филиалы) и агрегирует по ним, запуская один и тот же SQL против
+> каждого набора таблиц `d0_fN_*`.
 
-## Where it lives
+## Где он живёт
 
 | | |
 |---|---|
 | URL | `/dashboard/daily` |
-| Module | `protected/modules/dashboard/` |
-| Controllers | `DailyController`, `SupervayzerController` |
-| Connection | `Yii::app()->dealer` (the `b_demo` warehouse) |
-| Access keys | `dashboard.daily.*` in `cs_access_role` |
+| Модуль | `protected/modules/dashboard/` |
+| Контроллеры | `DailyController`, `SupervayzerController` |
+| Соединение | `Yii::app()->dealer` (склад `b_demo`) |
+| Ключи доступа | `dashboard.daily.*` в `cs_access_role` |
 
 ```
 protected/modules/dashboard/
@@ -37,34 +37,34 @@ protected/modules/dashboard/
     └── daily/index.php            — render shell
 ```
 
-## Key views
+## Ключевые виды
 
-| View | What it shows | Who reads it |
+| Вид | Что показывает | Кто читает |
 |------|---------------|--------------|
-| Daily — Sales | Sum / volume / blocks / AKB per filial, sliced by product category, client category, product group, sub-category or brand | Country manager, brand lead |
-| Daily — Visits | Planned vs visited, photo, reject, GPS-confirmed, planned-but-not-visited, by filial | Field-sales lead, supervisor |
-| Daily — Plan vs Sale | Month-to-date sales vs plan per filial | Country manager, KPI team |
-| Daily — Working days | Total vs worked days in the month, per filial | KPI team (denominator) |
+| Daily — Sales | Сумма / объём / блоки / AKB по филиалу, нарезано по категории продукта, категории клиента, группе продукта, подкатегории или бренду | Country manager, brand lead |
+| Daily — Visits | Запланировано vs посещено, фото, отказ, GPS-подтверждено, запланировано-но-не-посещено, по филиалу | Field-sales lead, supervisor |
+| Daily — Plan vs Sale | Продажи month-to-date vs план по филиалу | Country manager, KPI team |
+| Daily — Working days | Всего vs отработанных дней в месяце, по филиалу | KPI team (знаменатель) |
 
-The supervayzer URL (`/dashboard/supervayzer`) currently 302-redirects
-to `/dashboard/daily/` — it is a placeholder slot for a future
-supervisor-scoped variant.
+URL supervayzer (`/dashboard/supervayzer`) сейчас делает 302-редирект
+на `/dashboard/daily/` — это плейсхолдер для будущего варианта,
+ограниченного супервизором.
 
-## Controllers
+## Контроллеры
 
-| Controller | Action | Method | Purpose |
+| Контроллер | Действие | Метод | Назначение |
 |------------|--------|--------|---------|
-| `DailyController` | `actionIndex` | GET `/dashboard/daily` | Render the shell. Loads dropdowns: currencies, product categories, product groups, brands, client categories, filial groups, product sub-categories. |
-| `DailyController` | `actionGetData` | GET `/dashboard/daily/getData` | Returns the day's `sale[]`, `visit[]`, `working[]` per filial. Whitelisted `by` (0=cat, 1=client cat, 2=group, 4=subcat, else brand) drives the GROUP BY. |
-| `DailyController` | `actionGetDataSale` | GET `/dashboard/daily/getDataSale` | Returns month-to-date `sold[]` per filial against `plans[]` from `Plan` (matched by month-start date). Used by the plan-vs-sale tile. |
-| `SupervayzerController` | `actionIndex` | GET `/dashboard/supervayzer` | Redirect to `/dashboard/daily/`. |
+| `DailyController` | `actionIndex` | GET `/dashboard/daily` | Рендерит оболочку. Грузит выпадающие списки: валюты, категории продуктов, группы продуктов, бренды, категории клиентов, группы филиалов, подкатегории продуктов. |
+| `DailyController` | `actionGetData` | GET `/dashboard/daily/getData` | Возвращает дневные `sale[]`, `visit[]`, `working[]` по филиалу. Whitelist `by` (0=cat, 1=client cat, 2=group, 4=subcat, иначе brand) управляет GROUP BY. |
+| `DailyController` | `actionGetDataSale` | GET `/dashboard/daily/getDataSale` | Возвращает `sold[]` month-to-date по филиалу против `plans[]` из `Plan` (по дате начала месяца). Используется тайлом plan-vs-sale. |
+| `SupervayzerController` | `actionIndex` | GET `/dashboard/supervayzer` | Редирект на `/dashboard/daily/`. |
 
-`DailyController::$allowedActions = ['getData', 'getDataSale']`. The
-shell `actionIndex` is page-access-gated; the two JSON endpoints
-bypass page-level check and are reachable to any signed-in user with
-the dashboard module access key.
+`DailyController::$allowedActions = ['getData', 'getDataSale']`.
+Оболочка `actionIndex` — за page-access-gate; два JSON-эндпойнта
+обходят page-level проверку и доступны любому залогиненному пользователю
+с ключом доступа модуля dashboard.
 
-## Data flow
+## Поток данных
 
 ```mermaid
 sequenceDiagram
@@ -97,107 +97,105 @@ sequenceDiagram
   W-->>U: JSON { sold, plans, type }
 ```
 
-The "dealer swap" is `setFilial($filial->prefix)`. One `Order` /
-`OrderDetail` / `Client` / `Agent` / `Visit` / `WorkingDays` model
-class addresses N tenants, one at a time, by rewriting the table token
-from `{{order}}` to `{{f3_order}}` before each query. See
-[architecture](../architecture.md#setfilial-table-rewrite) for the
-mechanism.
+«Подмена дилера» — это `setFilial($filial->prefix)`. Один класс модели
+`Order` / `OrderDetail` / `Client` / `Agent` / `Visit` / `WorkingDays`
+адресует N тенантов, по одному за раз, переписывая токен таблицы из
+`{{order}}` в `{{f3_order}}` перед каждым запросом. См.
+[архитектура](../architecture.md#setfilial-table-rewrite) для механизма.
 
-## Sales SQL — what each KPI is
+## Sales SQL — что есть каждый KPI
 
-Inside `actionGetData`, the sales loop computes per filial:
+Внутри `actionGetData` цикл продаж считает по филиалу:
 
-| Field | Formula |
+| Поле | Формула |
 |-------|---------|
-| `count` | `SUM(detail.COUNT)` — or `SUM(detail.COUNT / product.PACK_QUANTITY)` when `on_block=1` |
-| `SUMMA` | `SUM(detail.SUMMA)` — line totals in `order.CURRENCY` |
-| `VOLUME` | `SUM(detail.VOLUME)` — physical volume |
+| `count` | `SUM(detail.COUNT)` — или `SUM(detail.COUNT / product.PACK_QUANTITY)`, когда `on_block=1` |
+| `SUMMA` | `SUM(detail.SUMMA)` — итоги строк в `order.CURRENCY` |
+| `VOLUME` | `SUM(detail.VOLUME)` — физический объём |
 | `block` | `SUM(detail.COUNT / product.PACK_QUANTITY)` |
-| `akb` | `COUNT(DISTINCT client.CLIENT_ID)` — clients who ordered today |
+| `akb` | `COUNT(DISTINCT client.CLIENT_ID)` — клиенты, заказавшие сегодня |
 
-Filter chain (`addNotInCondition`, `compare`):
+Цепочка фильтров (`addNotInCondition`, `compare`):
 
 - `order.DATE BETWEEN :date 00:00:00 AND :date 23:59:59`
-- `order.STATUS NOT IN (4, 5)` — exclude cancelled / rejected
-- optional `product.PRODUCT_GROUP_ID`, `product.BRAND`,
+- `order.STATUS NOT IN (4, 5)` — исключить отменённые / отвергнутые
+- опциональные `product.PRODUCT_GROUP_ID`, `product.BRAND`,
   `cat.ACTIVE='Y'`
 - `product.PRODUCT_ID NOT IN UserProduct::findByUser(userId, 3)` —
-  per-user product blacklist
+  пер-пользовательский blacklist продуктов
 
-## Visit SQL — what each KPI is
+## Visit SQL — что есть каждый KPI
 
-| Field | Formula |
+| Поле | Формула |
 |-------|---------|
 | `planned` | `SUM(t.PLANED)` |
 | `visited` | `SUM(t.VISITED)` |
-| `akb` | `SUM(t.ORDER)` — visits that produced an order |
+| `akb` | `SUM(t.ORDER)` — визиты, породившие заказ |
 | `reject` | `SUM(t.REJECT)` |
 | `photo` | `SUM(t.PHOTO)` |
-| `not_planned` | visited without a plan slot |
-| `plan_visit`, `plan_order`, `plan_photo` | planned-slot counts where the agent actually visited / ordered / photographed |
-| `no_plan_visit / order / photo` | unplanned-slot equivalents |
-| `plan_gps`, `no_plan_gps` | visits with `t.GPS_STATUS = 10` (GPS-confirmed) |
-| `not_visited` | planned but `t.VISITED = 0` |
+| `not_planned` | посещено без плана |
+| `plan_visit`, `plan_order`, `plan_photo` | количество plan-slot'ов, где агент действительно посетил / заказал / сфотографировал |
+| `no_plan_visit / order / photo` | эквиваленты для неплановых слотов |
+| `plan_gps`, `no_plan_gps` | визиты с `t.GPS_STATUS = 10` (GPS-подтверждено) |
+| `not_visited` | запланировано, но `t.VISITED = 0` |
 
-Joins: `INNER JOIN d0_fN_agent ON agent.AGENT_ID = t.AGENT_ID AND
-agent.ACTIVE='Y'` and `INNER JOIN d0_fN_client ON ... AND
-client.ACTIVE='Y'`. Filter `t.ROLE = 4` (sales agent).
+Джойны: `INNER JOIN d0_fN_agent ON agent.AGENT_ID = t.AGENT_ID AND
+agent.ACTIVE='Y'` и `INNER JOIN d0_fN_client ON ... AND
+client.ACTIVE='Y'`. Фильтр `t.ROLE = 4` (sales agent).
 
-## Cross-module touchpoints
+## Точки соприкосновения с другими модулями
 
-| Reads | From | Why |
+| Читает | Из | Зачем |
 |-------|------|-----|
-| `cs_user_filial` | `cs3_demo` | filial scope |
-| `cs_user_product` | `cs3_demo` | per-user product blacklist (via `UserProduct::findByUser(uid, 3)`) |
-| `cs_filial_group` | `cs3_demo` | optional dropdown filter "filial group" |
-| `cs_plan`, `cs_plan_category` | `cs3_demo` | plan-vs-sale target |
-| `d0_filial` | `b_demo` | tenant registry |
-| `d0_product`, `d0_product_category`, `d0_product_group`, `d0_product_subcategory`, `d0_adt_brand`, `d0_client_category`, `d0_currency` | `b_demo` | dealer-global dimensions |
-| `d0_fN_order`, `d0_fN_order_detail` | `b_demo` per filial | sales numbers |
-| `d0_fN_client`, `d0_fN_agent`, `d0_fN_visit` | `b_demo` per filial | visit numbers |
-| `d0_fN_working_days` | `b_demo` per filial | denominator for "average per working day" |
+| `cs_user_filial` | `cs3_demo` | scope филиалов |
+| `cs_user_product` | `cs3_demo` | пер-пользовательский blacklist продуктов (через `UserProduct::findByUser(uid, 3)`) |
+| `cs_filial_group` | `cs3_demo` | опциональный dropdown-фильтр «группа филиалов» |
+| `cs_plan`, `cs_plan_category` | `cs3_demo` | таргет plan-vs-sale |
+| `d0_filial` | `b_demo` | реестр тенантов |
+| `d0_product`, `d0_product_category`, `d0_product_group`, `d0_product_subcategory`, `d0_adt_brand`, `d0_client_category`, `d0_currency` | `b_demo` | глобальные для дилера измерения |
+| `d0_fN_order`, `d0_fN_order_detail` | `b_demo` per filial | цифры по продажам |
+| `d0_fN_client`, `d0_fN_agent`, `d0_fN_visit` | `b_demo` per filial | цифры по визитам |
+| `d0_fN_working_days` | `b_demo` per filial | знаменатель для «среднего на рабочий день» |
 
-## Gotchas
+## Подводные камни
 
-- **`actionGetData` swallows per-filial crashes.** The SQL is wrapped
-  in `try / catch (\Throwable $th) { H::p($filial); }` — if a single
-  filial's tables are out of sync (schema drift after a deploy), that
-  filial dumps via `H::p` and the rest of the response continues. If
-  the dashboard shows fewer filials than expected, check the response
-  body and the web log for `H::p` dumps.
-- **`by` whitelist is implicit.** `0`, `1`, `2`, `4` map to fixed
-  dimensions; **any other value** (including `3`, undefined, or a
-  garbage string) silently falls through to brand. New users typing
-  `by=brand` will see the right result by accident; new users typing
-  `by=cat` will get brand, not category.
-- **`actionGetDataSale` relies on `cs_plan.date` being month-start.**
-  The query is `findAllByAttributes(['date' => $startDate])` where
-  `$startDate = date('Y-m-01', ...)`. Plans saved with mid-month dates
-  will not match.
-- **`type_id` for plan-vs-sale is set inside a loop.** The variable
-  `$type_id` is overwritten on each plan row, so when several plans
-  for the same month use different units (`SUMMA`, `VOLUME`, `COUNT`),
-  only the last one wins. Plans authoring should use one unit per
-  month per filial.
-- **Currency is not converted.** The `sale[filial.id]` array carries
-  one row per `(category, currency)` pair. If a filial sells in two
-  currencies in one day, you get two rows for that category — the UI
-  is responsible for summing or splitting.
-- **`SupervayzerController` is a stub.** It only redirects. Don't link
-  external tooling to `/dashboard/supervayzer` expecting a different
-  payload.
+- **`actionGetData` глотает падения по филиалу.** SQL обёрнут в
+  `try / catch (\Throwable $th) { H::p($filial); }` — если таблицы
+  одного филиала рассинхронизированы (schema drift после деплоя), этот
+  филиал дампится через `H::p`, и остальной ответ продолжается. Если
+  дашборд показывает меньше филиалов, чем ожидалось — проверьте тело
+  ответа и web log на дампы `H::p`.
+- **Whitelist `by` неявный.** `0`, `1`, `2`, `4` мапятся на фиксированные
+  измерения; **любое другое значение** (включая `3`, undefined или
+  мусорную строку) тихо проваливается в brand. Новые пользователи,
+  печатающие `by=brand`, увидят правильный результат случайно;
+  печатающие `by=cat` получат brand, не категорию.
+- **`actionGetDataSale` полагается на то, что `cs_plan.date` —
+  начало месяца.** Запрос — `findAllByAttributes(['date' => $startDate])`,
+  где `$startDate = date('Y-m-01', ...)`. Планы, сохранённые с серединой
+  месяца, не совпадут.
+- **`type_id` для plan-vs-sale устанавливается внутри цикла.** Переменная
+  `$type_id` перезаписывается на каждой строке плана, так что когда
+  несколько планов за тот же месяц используют разные единицы (`SUMMA`,
+  `VOLUME`, `COUNT`), выигрывает только последний. Авторинг планов
+  должен использовать одну единицу на месяц на филиал.
+- **Валюта не конвертируется.** Массив `sale[filial.id]` несёт одну строку
+  на пару `(category, currency)`. Если филиал продаёт в двух валютах
+  за один день — получите две строки для этой категории; UI отвечает
+  за суммирование или разделение.
+- **`SupervayzerController` — стаб.** Только редиректит. Не привязывайте
+  внешние инструменты к `/dashboard/supervayzer`, ожидая другой payload.
 
-## See also
+## Смотрите также
 
-- [sd-cs architecture](../architecture.md) — two-DB model and the
-  `setFilial()` table-rewrite mechanism.
-- [Multi-DB connection](../multi-db.md) — historical view of the
-  cross-dealer connection model.
-- [`pivot` module](./pivot.md) — heavier slice-and-dice reports built
-  on the same per-filial loop.
-- [Workflow · report-sale](../workflows/report-sale.md) — the
-  single-screen sales report that uses the same per-filial loop with
-  a wider date range.
-- [Workflow · pivot-akb](../workflows/pivot-akb.md) — the
-  client-side pivot UI built on per-filial streaming JSON.
+- [архитектура sd-cs](../architecture.md) — двухбазовая модель и
+  механизм переписывания таблиц `setFilial()`.
+- [Подключение нескольких БД](../multi-db.md) — историческое
+  представление о модели соединения между дилерами.
+- [модуль `pivot`](./pivot.md) — более тяжёлые slice-and-dice отчёты,
+  построенные на том же цикле по филиалам.
+- [Workflow · report-sale](../workflows/report-sale.md) — отчёт продаж
+  на один экран, использующий тот же цикл по филиалам с более широким
+  диапазоном дат.
+- [Workflow · pivot-akb](../workflows/pivot-akb.md) — клиентский
+  пивот UI, построенный на стримящем JSON по филиалам.

@@ -1,36 +1,36 @@
 ---
 sidebar_position: 3
-title: directory module
+title: directory moduli
 audience: [engineering, integrations, partner-api]
-summary: Read-only JSON lookup endpoints for sd-billing reference data. Exposes dealers, distributors, currencies, countries, cities, packages, users, and country-sales tables through one ApiController with action-based routing.
+summary: sd-billing'ning ma'lumotnoma ma'lumotlari uchun faqat o'qish uchun JSON qidiruv endpointlari. Bitta amal asosidagi marshrutga ega ApiController orqali dilerlar, distribyutorlar, valyutalar, davlatlar, shaharlar, paketlar, foydalanuvchilar va davlat-sotuvlari jadvallarini ochib beradi.
 topics: [sd-billing, directory, api, lookups, reference-data]
 ---
 
-# sd-billing `directory` module
+# sd-billing `directory` moduli
 
-The `directory` module is sd-billing's public read-side for reference data. Eight lookup endpoints sit behind a single `ApiController` that uses Yii's `actions()` map to delegate every route to a dedicated action class. Each action authenticates the caller, validates the requested fields against an allow-list, builds a `SELECT` over the underlying table, and returns JSON.
+`directory` moduli — sd-billing'ning ma'lumotnoma ma'lumotlari uchun ommaviy o'qish tomoni. Sakkizta qidiruv endpointi har bir marshrutni alohida amal sinfiga delegatsiya qilish uchun Yii'ning `actions()` xaritasini ishlatadigan bitta `ApiController` ortida joylashgan. Har bir amal chaqiruvchini autentifikatsiya qiladi, so'ralgan maydonlarni ruxsat-ro'yxatga qarshi tekshiradi, asosiy jadvalga `SELECT` quradi va JSON qaytaradi.
 
-This module is the contract surface partner systems use to mirror sd-billing's master data into their own stores — currency lists, country lists, package tariffs, dealer rosters. The shape is consistent across every endpoint: the caller passes a `fields` array, the action filters that list against its `getFields()` allow-list, and only allow-listed columns make it into the response.
+Bu modul — sherik tizimlar sd-billing'ning master ma'lumotlarini o'z xotiralariga oynaga olish uchun ishlatadigan kontrakt sirti — valyuta ro'yxatlari, davlat ro'yxatlari, tarif paketlari, diler ro'yxatlari. Shakl barcha endpointlarda izchil: chaqiruvchi `fields` massivini uzatadi, amal bu ro'yxatni `getFields()` ruxsat-ro'yxatiga qarshi filtrlaydi va faqat ruxsat berilgan ustunlar javobga kiradi.
 
-## Key features
+## Asosiy xususiyatlar
 
-| Feature | What it does | Owner role(s) |
+| Xususiyat | Nima qiladi | Egasi bo'lgan rol(lar) |
 |---|---|---|
-| Dealer lookup | Returns the `d0_diler` roster — id, name, domain, balance, country, city, currency, status, responsible user | api (ROLE 6), admin |
-| Distributor lookup | Returns `d0_distributor` rows for partner reporting | api, admin |
-| Currency / country / city lookups | Master geographical and monetary reference data | api, admin |
-| Package lookup | Tariff package catalog (`d0_package`) used by the SD-app to render the buy-licence screen | api, admin |
-| User lookup | sd-billing operator/manager directory (excluding API and partner accounts) | api, admin |
-| Country-sales lookup | Sales-by-country aggregation for partner dashboards | api, admin |
-| Field allow-listing | Each endpoint declares its own `getFields()` allow-list; unknown fields are stripped before SQL builds | n/a |
+| Diler qidiruvi | `d0_diler` ro'yxatini qaytaradi — id, name, domain, balance, country, city, currency, status, mas'ul foydalanuvchi | api (ROLE 6), admin |
+| Distribyutor qidiruvi | Sherik hisoboti uchun `d0_distributor` qatorlarini qaytaradi | api, admin |
+| Valyuta / davlat / shahar qidiruvlari | Asosiy geografik va pul ma'lumotnoma ma'lumotlari | api, admin |
+| Paket qidiruvi | Litsenziya sotib olish ekranini render qilish uchun SD-app tomonidan ishlatiladigan tarif paketlar katalogi (`d0_package`) | api, admin |
+| Foydalanuvchi qidiruvi | sd-billing operator/menejer katalogi (API va sherik akkauntlari bundan mustasno) | api, admin |
+| Davlat-sotuvlar qidiruvi | Sherik panellari uchun davlat bo'yicha sotuvlar yig'masi | api, admin |
+| Maydon ruxsat-ro'yxati | Har bir endpoint o'z `getFields()` ruxsat-ro'yxatini e'lon qiladi; noma'lum maydonlar SQL qurilishidan oldin olib tashlanadi | n/a |
 
-## Folder
+## Katalog
 
 ```
 protected/modules/directory/
   DirectoryModule.php
   controllers/
-    ApiController.php           (1 thin controller; actions() maps to 8 action classes)
+    ApiController.php           (1 nozik kontroller; actions() 8 amal sinfiga xaritalaydi)
   actions/
     CityAction.php
     CountryAction.php
@@ -42,17 +42,17 @@ protected/modules/directory/
     UserAction.php
 ```
 
-## Controllers
+## Kontrollerlar
 
-| Controller | Purpose | Actions | Auth |
+| Kontroller | Maqsadi | Amallar | Avtorizatsiya |
 |---|---|---|---|
-| `ApiController` | Single dispatcher for the eight lookup endpoints | `get-dealers`, `get-distributors`, `get-currencies`, `get-countries`, `get-cities`, `get-packages`, `get-users`, `get-countrysales` | Each action calls `$this->authenticate()` in its own `run()` — the base `ApiAction` class implements the auth check (token-based, partner-key or operator session) |
+| `ApiController` | Sakkizta qidiruv endpointi uchun yagona dispetcher | `get-dealers`, `get-distributors`, `get-currencies`, `get-countries`, `get-cities`, `get-packages`, `get-users`, `get-countrysales` | Har bir amal o'zining `run()` da `$this->authenticate()` ni chaqiradi — asosiy `ApiAction` sinfi avtorizatsiya tekshiruvini amalga oshiradi (token asosida, sherik-kalit yoki operator sessiyasi) |
 
-### `actions()` map
+### `actions()` xaritasi
 
-`ApiController` has no inline action methods. Yii's `actions()` returns the map:
+`ApiController` da inline amal usullari yo'q. Yii ning `actions()` xaritani qaytaradi:
 
-| Route | Action class | Path |
+| Marshrut | Amal sinfi | Yo'l |
 |---|---|---|
 | `directory/api/get-dealers` | `DealerAction` | `actions/DealerAction.php` |
 | `directory/api/get-distributors` | `DistributorAction` | `actions/DistributorAction.php` |
@@ -63,21 +63,21 @@ protected/modules/directory/
 | `directory/api/get-users` | `UserAction` | `actions/UserAction.php` |
 | `directory/api/get-countrysales` | `CountrysaleAction` | `actions/CountrysaleAction.php` |
 
-## Action contract
+## Amal kontrakti
 
-Every action extends `ApiAction` and follows the same five-step recipe (see `DealerAction.php` as the canonical example):
+Har bir amal `ApiAction` ni meros qilib oladi va bir xil besh bosqichli retseptga amal qiladi (kanonik misol sifatida `DealerAction.php` ga qarang):
 
 ```mermaid
 flowchart LR
   Req[POST /directory/api/get-X] --> Auth[authenticate]
   Auth --> Method{POST?}
-  Method -- no --> M405[405 Method Not Allowed]
-  Method -- yes --> Parse[getPostData]
-  Parse --> Val[Validator.validateFields<br/>against getFields allow-list]
+  Method -- yo'q --> M405[405 Method Not Allowed]
+  Method -- ha --> Parse[getPostData]
+  Parse --> Val[Validator.validateFields<br/>getFields ruxsat-ro'yxatiga qarshi]
   Val --> ValOk{ok?}
-  ValOk -- no --> Err[sendError]
-  ValOk -- yes --> SQL[SELECT fields FROM table]
-  SQL --> Resp[sendResult rows]
+  ValOk -- yo'q --> Err[sendError]
+  ValOk -- ha --> SQL[SELECT maydonlar FROM jadval]
+  SQL --> Resp[sendResult qatorlar]
 
   classDef action  fill:#dbeafe,stroke:#1e40af,color:#000
   classDef success fill:#dcfce7,stroke:#166534,color:#000
@@ -87,7 +87,7 @@ flowchart LR
   class M405,Err reject
 ```
 
-### Request
+### So'rov
 
 ```
 POST /directory/api/get-dealers
@@ -96,7 +96,7 @@ Content-Type: application/json
 Body: { "fields": ["id", "name", "domain"] }
 ```
 
-### Response
+### Javob
 
 ```json
 {
@@ -107,9 +107,9 @@ Body: { "fields": ["id", "name", "domain"] }
 }
 ```
 
-### Field allow-list (DealerAction example)
+### Maydon ruxsat-ro'yxati (DealerAction misoli)
 
-| Field key | SQL expression |
+| Maydon kaliti | SQL ifodasi |
 |---|---|
 | `id` | `dil.ID AS id` |
 | `name` | `dil.NAME AS name` |
@@ -125,28 +125,28 @@ Body: { "fields": ["id", "name", "domain"] }
 | `created_at` | `dil.CREATED_AT AS created_at` |
 | `updated_at` | `dil.UPDATED_AT AS updated_at` |
 
-Each other action declares its own `getFields()` matching its source table. A request asking for a key not in the allow-list either falls through silently or returns an error with `details` listing the unknown keys — depending on `Validator::validateFields` policy.
+Har bir boshqa amal o'z manba jadvaliga mos `getFields()` ni e'lon qiladi. Ruxsat-ro'yxatda bo'lmagan kalitni so'ragan so'rov yoki jim ravishda o'tib ketadi yoki noma'lum kalitlarni sanab o'tuvchi `details` bilan xato qaytaradi — `Validator::validateFields` siyosatiga bog'liq.
 
-## Cross-module touchpoints
+## Boshqa modullar bilan aloqa nuqtalari
 
-- **`api` module** has its own License/Click/Payme endpoints with different auth (TOKEN constant, gateway sign verification). `directory` is the only module designed for partner-system polling with the standard `ApiAction` auth chain.
-- **`partner` module** consumes these endpoints internally — the partner self-service portal renders dealer/distributor lists by calling `directory` actions, not by hitting the underlying models directly.
-- **`d0_diler.STATUS`** values in the dealer response are CASE-mapped to strings (`active`/`deleted`/`archive`). Consumers should treat status as an enum string, not the integer.
-- **`d0_package`** package definitions returned here are the canonical source for tariff names and prices shown in the SD-app's buy-licence flow.
+- **`api` moduli** turli avtorizatsiya bilan (TOKEN konstantasi, shlyuz imzosini tekshirish) o'zining License/Click/Payme endpointlariga ega. `directory` standart `ApiAction` avtorizatsiya zanjiri bilan sherik tizim so'rovlari uchun mo'ljallangan yagona modul.
+- **`partner` moduli** bu endpointlarni ichkarida iste'mol qiladi — sherik o'z-o'ziga xizmat portali asosiy modellarga to'g'ridan-to'g'ri murojaat qilmasdan, `directory` amallarini chaqirish orqali diler/distribyutor ro'yxatlarini render qiladi.
+- **Diler javobidagi `d0_diler.STATUS` qiymatlari** satrlarga (`active`/`deleted`/`archive`) CASE-xaritalanadi. Iste'molchilar statusni butun son emas, qator enum sifatida ko'rishlari kerak.
+- **Bu yerda qaytariladigan `d0_package` paket ta'riflari** SD-app litsenziya sotib olish oqimida ko'rsatilgan tarif nomlari va narxlari uchun kanonik manba.
 
-## Gotchas
+## Tuzoqlar
 
-- **`POST` only.** Each action checks `$this->method !== 'POST'` and returns `405 Method Not Allowed` for GET. Callers used to REST conventions may be surprised — these are JSON-RPC-style "get-X" endpoints.
-- **No pagination.** The actions issue `SELECT * FROM ...` without a `LIMIT` clause. A `d0_diler` with 10,000 rows returns 10,000 rows. Add a `LIMIT` filter on the caller side or accept a full table scan.
-- **No deleted-row filter on most actions.** `DealerAction` does not exclude `STATUS = 20` (deleted) dealers — it returns them with `status: "deleted"`. Consumers must filter explicitly.
-- **Field allow-list is the only column-level security.** A new column added to `d0_diler` will not leak into responses until someone adds it to `getFields()`. This is a feature, not a bug — but it means new columns require code changes to expose.
-- **`authenticate()` semantics live in the base `ApiAction`.** Adding a new directory action means inheriting that auth automatically, but renaming or relocating the base class will break every endpoint silently if the inheritance breaks.
-- **Status string mapping is duplicated in CASE expressions.** Editing the `d0_diler.STATUS` integer values requires updating the `CASE` in `DealerAction::getFields()` too.
-- **`getPostData()` returns whatever the client sent.** No schema validation beyond the field allow-list — a malformed `fields` array can cause `validateFields` to return `{message: ..., details: ...}` which the action does forward, but other malformed bodies pass through.
+- **Faqat `POST`.** Har bir amal `$this->method !== 'POST'` ni tekshiradi va GET uchun `405 Method Not Allowed` qaytaradi. REST konventsiyalariga o'rganib qolgan chaqiruvchilar hayratlanishi mumkin — bular JSON-RPC uslubidagi "get-X" endpointlari.
+- **Sahifalash yo'q.** Amallar `LIMIT` bandi siz `SELECT * FROM ...` ni chiqaradi. 10 000 qatorli `d0_diler` 10 000 qator qaytaradi. Chaqiruvchi tomonida `LIMIT` filtrini qo'shing yoki to'liq jadval skanini qabul qiling.
+- **Aksariyat amallarda o'chirilgan qator filtri yo'q.** `DealerAction` `STATUS = 20` (o'chirilgan) dilerlarni chiqarmaydi — ularni `status: "deleted"` bilan qaytaradi. Iste'molchilar aniq filtrlashlari kerak.
+- **Maydon ruxsat-ro'yxati ustun darajasidagi yagona xavfsizlik.** `d0_diler` ga qo'shilgan yangi ustun kimdir uni `getFields()` ga qo'shmaguncha javoblarga sizib chiqmaydi. Bu xususiyat, xato emas — lekin bu yangi ustunlarni ochib berish uchun kod o'zgarishlarini talab qilishini anglatadi.
+- **`authenticate()` semantikasi asosiy `ApiAction` da yashaydi.** Yangi directory amalini qo'shish bu avtorizatsiyani avtomatik meros qilishni anglatadi, lekin asosiy sinfni qayta nomlash yoki ko'chirish, agar meros buzilsa, har bir endpointni jim ravishda buzadi.
+- **Status satr xaritasi CASE ifodalarida takrorlanadi.** `d0_diler.STATUS` butun son qiymatlarini tahrirlash `DealerAction::getFields()` dagi `CASE` ni ham yangilashni talab qiladi.
+- **`getPostData()` mijoz yuborgan narsani qaytaradi.** Maydon ruxsat-ro'yxatidan tashqari sxema tekshiruvi yo'q — noto'g'ri shakllangan `fields` massivi `validateFields` ni `{message: ..., details: ...}` qaytarishga olib kelishi mumkin, buni amal yo'naltiradi, lekin boshqa noto'g'ri shakllangan tanalar o'tib ketadi.
 
-## See also
+## Shuningdek qarang
 
-- [api module](./api.md) — Click/Payme/Paynet endpoints with gateway-specific auth
-- [partner module](./partner.md) — internal consumer of the directory endpoints
-- [Domain model](../domain-model.md) — `d0_diler`, `d0_package`, `d0_currency`, `d0_country` schemas
-- Source: `protected/modules/directory/controllers/ApiController.php` and `protected/modules/directory/actions/`
+- [api moduli](./api.md) — shlyuzga xos avtorizatsiya bilan Click/Payme/Paynet endpointlari
+- [partner moduli](./partner.md) — directory endpointlarining ichki iste'molchisi
+- [Domain model](../domain-model.md) — `d0_diler`, `d0_package`, `d0_currency`, `d0_country` sxemalari
+- Manba: `protected/modules/directory/controllers/ApiController.php` va `protected/modules/directory/actions/`

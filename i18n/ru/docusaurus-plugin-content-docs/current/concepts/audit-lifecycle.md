@@ -1,111 +1,111 @@
 ---
-title: Audit lifecycle (ADT)
+title: Жизненный цикл аудита (ADT)
 sidebar_position: 14
 audience: All
-summary: An audit submission has no explicit STATUS column. Its state is encoded across three rows — Visit.AUDIT (flag), AdtAuditResult (existence), and AdtAuditResultData (per-product fill quality). The "approval" path is supervisor-side edits to AdtAuditResultData via /adt/visit/updateAudit.
+summary: У отправки аудита нет явной колонки STATUS. Её состояние закодировано в трёх строках — Visit.AUDIT (флаг), AdtAuditResult (существование) и AdtAuditResultData (качество заполнения по продукту). Путь «утверждения» — это редактирование AdtAuditResultData супервайзером через /adt/visit/updateAudit.
 topics: [concept, audit, mobile, supervisor]
 ---
 
-# Audit lifecycle (ADT)
+# Жизненный цикл аудита (ADT)
 
-> **TL;DR** — Unlike Order, Trip, and PaymentTransfer, the ADT (retail audit) submission does **not** have a `STATUS` column. Its lifecycle is implicit: an audit moves from *planned* → *submitted* → *edited* through the *presence and content* of `Visit`, `AdtAuditResult`, and `AdtAuditResultData` rows. Supervisor "approval" is realised by editing the audit's data via `/adt/visit/updateAudit` — there is no approve/reject button. Don't expect a state column; read the rows.
+> **Кратко** — В отличие от Order, Trip и PaymentTransfer, у отправки ADT (ритейл-аудита) **нет** колонки `STATUS`. Её жизненный цикл неявный: аудит проходит *запланирован* → *отправлен* → *отредактирован* через *наличие и содержимое* строк `Visit`, `AdtAuditResult` и `AdtAuditResultData`. «Утверждение» супервайзером реализуется через редактирование данных аудита через `/adt/visit/updateAudit` — кнопок approve/reject нет. Не ожидайте колонку состояния; читайте строки.
 
-## What it is
+## Что это
 
-The Audit module — internally called **ADT** (Audit / Аудит) — captures the agent's or auditor's structured assessment of an outlet during a visit. Per planned audit template (`AdtAudit`), the field user fills:
+Модуль Аудит — внутренне называемый **ADT** (Audit / Аудит) — фиксирует структурированную оценку торговой точки агентом или аудитором во время визита. По каждому плановому шаблону аудита (`AdtAudit`) полевой сотрудник заполняет:
 
-- Per-product **facing** (shelf count) — `AdtAuditResultData.FACE`
-- Per-product **price** — `AdtAuditResultData.PRICE`
-- Per-product **sold-since-last-visit** — `AdtAuditResultData.SOLD`
-- Per-product **store** (back-room stock) — `AdtAuditResultData.STORE`
-- Per-product **available / out-of-stock** flags — `AdtAuditResultData.AVAILABLE`, `OUT_OF_STOCK`
+- На каждый продукт **фейсинг** (количество на полке) — `AdtAuditResultData.FACE`
+- На каждый продукт **цену** — `AdtAuditResultData.PRICE`
+- На каждый продукт **продано с прошлого визита** — `AdtAuditResultData.SOLD`
+- На каждый продукт **склад** (запасы в подсобке) — `AdtAuditResultData.STORE`
+- На каждый продукт **флаги доступен / нет в наличии** — `AdtAuditResultData.AVAILABLE`, `OUT_OF_STOCK`
 
-Plus optional photos, polls (`AdtPollResult`), notes (`AdtNoteResult`), and comments (`AdtCommentResult`) — each its own table.
+Плюс опциональные фотографии, опросы (`AdtPollResult`), заметки (`AdtNoteResult`) и комментарии (`AdtCommentResult`) — каждый в своей таблице.
 
-The audit submission is **anchored to a Visit row**: `AdtAuditResult.VISIT_ID` is non-null. One visit can carry several `AdtAuditResult` rows (one per template the agent ran).
+Отправка аудита **привязана к строке Visit**: `AdtAuditResult.VISIT_ID` не null. Один визит может нести несколько строк `AdtAuditResult` (по одной на каждый шаблон, выполненный агентом).
 
-## Why "no STATUS column"
+## Почему «нет колонки STATUS»
 
-The state of an audit is read from three concurrent signals:
+Состояние аудита считывается из трёх параллельных сигналов:
 
-| Signal | "State" it implies |
+| Сигнал | Подразумеваемое «состояние» |
 |---|---|
-| `Visit` row exists, `AUDIT = 0` | **planned, not yet done** |
-| `Visit.AUDIT = 1`, no `AdtAuditResult` row | inconsistent — should not happen (planner bug) |
-| `Visit.AUDIT = 1`, `AdtAuditResult` row exists, all `AdtAuditResultData.FACE/PRICE/SOLD/STORE` null and `AVAILABLE = 0` | **submitted, marked unavailable** (agent recorded "product not present") |
-| `Visit.AUDIT = 1`, data filled, `UPDATE_BY` empty | **submitted, awaiting supervisor review** |
-| `Visit.AUDIT = 1`, `AdtAuditResultData.UPDATE_BY` set | **edited / corrected by supervisor** (de-facto "approved with edits") |
-| `Visit.REJECT = 1`, no `AdtAuditResult` row | **rejected** — agent visited but produced no audit |
+| Строка `Visit` существует, `AUDIT = 0` | **запланировано, ещё не выполнено** |
+| `Visit.AUDIT = 1`, нет строки `AdtAuditResult` | несогласованно — не должно случаться (баг планировщика) |
+| `Visit.AUDIT = 1`, строка `AdtAuditResult` есть, все `AdtAuditResultData.FACE/PRICE/SOLD/STORE` null и `AVAILABLE = 0` | **отправлено, помечено как недоступно** (агент зафиксировал «продукта нет») |
+| `Visit.AUDIT = 1`, данные заполнены, `UPDATE_BY` пусто | **отправлено, ждёт проверки супервайзером** |
+| `Visit.AUDIT = 1`, `AdtAuditResultData.UPDATE_BY` установлено | **отредактировано / скорректировано супервайзером** (де-факто «утверждено с правками») |
+| `Visit.REJECT = 1`, нет строки `AdtAuditResult` | **отклонено** — агент посетил, но аудит не сделал |
 
-This is brittle but it is the actual model. Anyone adding an explicit `STATUS` later must migrate against these signals.
+Эта модель хрупкая, но это фактическая модель. Любой, кто позже добавит явный `STATUS`, должен мигрировать против этих сигналов.
 
-## Two versions: v1 retail audit vs v2 (AdtAudit fullReport)
+## Две версии: v1 ритейл-аудит против v2 (AdtAudit fullReport)
 
-The codebase contains **two parallel implementations** of the retail audit:
+Кодовая база содержит **две параллельные реализации** ритейл-аудита:
 
-- **v1** — `modules/adt/views/retail/*`, `modules/adt/controllers/RetailController.php`. The older static template path.
-- **v2** — `modules/adt/views/adtAudit/*`, `modules/adt/controllers/AdtAuditController.php`. The newer template-builder path, the one that uses `AdtAudit`, `AdtAuditProducts`, `AdtAuditUsers` config tables.
+- **v1** — `modules/adt/views/retail/*`, `modules/adt/controllers/RetailController.php`. Более старый путь со статичным шаблоном.
+- **v2** — `modules/adt/views/adtAudit/*`, `modules/adt/controllers/AdtAuditController.php`. Более новый путь с конструктором шаблонов, использующий конфигурационные таблицы `AdtAudit`, `AdtAuditProducts`, `AdtAuditUsers`.
 
-`AdtReports::getItems()` exposes both menu entries ("Ритейл аудит" vs "Ритейл аудит 2"). They write to the *same* `AdtAuditResult` / `AdtAuditResultData` tables, but they construct the template binding differently. The lifecycle below applies to both — the difference is only in the configuration row that defines *which* products and *which* checks (`FACE_CHECK`, `PRICE_CHECK`, `SOLD_CHECK`, `STORE_CHECK`) are required.
+`AdtReports::getItems()` показывает оба пункта меню («Ритейл аудит» и «Ритейл аудит 2»). Они пишут в *одни и те же* таблицы `AdtAuditResult` / `AdtAuditResultData`, но связывают шаблон по-разному. Описанный ниже жизненный цикл применяется к обоим — разница только в конфигурационной строке, которая определяет, *какие* продукты и *какие* проверки (`FACE_CHECK`, `PRICE_CHECK`, `SOLD_CHECK`, `STORE_CHECK`) являются обязательными.
 
-## State diagram
+## Диаграмма состояний
 
 ```mermaid
 stateDiagram-v2
-    [*] --> planned : VisitingAud cron\nor agent route includes audit
+    [*] --> planned : VisitingAud cron\nили маршрут агента содержит аудит
     planned --> submitted : api3/AuditorController\nactionAuditResult
-    planned --> rejected : actionCommentResult / actionNoteResult\nwith POLL=0 AND AUDIT=0
-    submitted --> edited : POST /adt/visit/updateAudit\n(supervisor edits AdtAuditResultData)
+    planned --> rejected : actionCommentResult / actionNoteResult\nс POLL=0 AND AUDIT=0
+    submitted --> edited : POST /adt/visit/updateAudit\n(супервайзер редактирует AdtAuditResultData)
     submitted --> [*]
-    edited --> edited : further supervisor edits
+    edited --> edited : дальнейшие правки супервайзера
     edited --> [*]
-    rejected --> submitted : late audit payload arrives\n(REJECT cleared, AUDIT=1)
+    rejected --> submitted : поздняя нагрузка аудита приходит\n(REJECT очищен, AUDIT=1)
     rejected --> [*]
 ```
 
-## Transitions
+## Переходы
 
-| From | → To | Trigger | Actor | Side-effects |
+| Из | → В | Триггер | Актор | Побочные эффекты |
 |---|---|---|---|---|
-| *(none)* | **planned** | `CronVisitController` (planner) or `VisitingAud` row matching today's day-of-week (role 11 auditor) | System | Generates `Visit` row with `PLANED = 1`, `AUDIT = 0`, `STORE_CHECK = 0`. Auditor-role visits use `ROLE = 11`; sales-agent audits use `ROLE = 4`. |
-| **planned** | **submitted** | `api3/AuditorController::actionAuditResult` (the main audit-submit endpoint) | Agent / Auditor (mobile) | Per submitted audit: `Visit.AUDIT = 1`, `Visit.STORE_CHECK = 1`, `Visit.REJECT = 0` (force-cleared). New `AdtAuditResult` row with `TOKEN, AUDIT_ID, CLIENT_ID, VISIT_ID, POSITION_ID, USER_ID`. For every product in the audit template, an `AdtAuditResultData` row is written — either with the supplied `price/face/sold/store/available` (when the product is on shelf) or with `AVAILABLE = 0, OUT_OF_STOCK = 0/1` (when missing). De-duped by `TOKEN + AUDIT_ID + CLIENT_ID + DATE(DATE)`: a re-submit with the same token is a no-op. Also fires `TelegramReport::firstVisitSvr` if this is the auditor's first visit of the day. |
-| **planned** | **rejected** | `api3/AuditorController::actionCommentResult` or `actionNoteResult` invoked on a visit where both `POLL = 0` and `AUDIT = 0` | Auditor / Agent | `Visit.REJECT = 1`. The auditor logged a comment or a note but didn't fill the audit. No `AdtAuditResult` is created. |
-| **submitted** | **edited** | `POST /adt/visit/updateAudit` from the audit-detail web view | Supervisor / Manager / Admin (web RBAC on `audit.visit.updateAudit`) | For each touched product, `AdtAuditResultData.FACE/PRICE/SOLD/STORE` is overwritten with the supervisor's values **OR** cleared and `OUT_OF_STOCK` set, depending on the `available` toggle in the payload. `UPDATE_BY` stamped on each touched row. No transition on the parent `AdtAuditResult` — only the per-product data rows change. No "approve" flag is written — the *fact of edit* is itself the audit-trail. |
-| **submitted** | **resubmitted** | A duplicate `actionAuditResult` with the **same** `TOKEN + AUDIT_ID + CLIENT_ID + DATE` | Agent / Auditor | No-op (early-exit `continue` in the loop). Mobile retries are idempotent. |
-| **submitted** | **resubmitted-different-token** | `actionAuditResult` with a **different** `TOKEN` but same `CLIENT_ID + DATE` | Agent / Auditor | A **second** `AdtAuditResult` row is created — both coexist. Reports must dedupe by token. |
-| **rejected** | **submitted** | A late `actionAuditResult` payload arrives on a previously-rejected visit | Auditor | `Visit.REJECT` is overwritten by `0` and `AUDIT = 1` is set; `AdtAuditResult` is created. The rejection is silently erased. |
-| **edited** | **edited** | Repeated `/adt/visit/updateAudit` calls | Supervisor | Each call may overwrite values again; `UPDATE_BY` is bumped. There is no edit-history table on `AdtAuditResultData`. |
-| **submitted / edited** | *(any)* | — | — | **No code-path deletes an `AdtAuditResult`** in normal flows. Hard delete is admin-only via direct DB. |
+| *(нет)* | **planned** | `CronVisitController` (планировщик) или строка `VisitingAud`, соответствующая сегодняшнему дню недели (роль 11, аудитор) | Система | Создаётся строка `Visit` с `PLANED = 1`, `AUDIT = 0`, `STORE_CHECK = 0`. Визиты с ролью аудитора используют `ROLE = 11`; визиты с ролью торгового агента используют `ROLE = 4`. |
+| **planned** | **submitted** | `api3/AuditorController::actionAuditResult` (основной эндпоинт отправки аудита) | Агент / Аудитор (мобильный) | Для каждого отправленного аудита: `Visit.AUDIT = 1`, `Visit.STORE_CHECK = 1`, `Visit.REJECT = 0` (принудительно очищается). Новая строка `AdtAuditResult` с `TOKEN, AUDIT_ID, CLIENT_ID, VISIT_ID, POSITION_ID, USER_ID`. Для каждого продукта в шаблоне аудита пишется строка `AdtAuditResultData` — либо с предоставленными `price/face/sold/store/available` (когда продукт на полке), либо с `AVAILABLE = 0, OUT_OF_STOCK = 0/1` (когда отсутствует). Дедуплицируется по `TOKEN + AUDIT_ID + CLIENT_ID + DATE(DATE)`: повторная отправка с тем же токеном — это no-op. Также срабатывает `TelegramReport::firstVisitSvr`, если это первый визит аудитора за день. |
+| **planned** | **rejected** | `api3/AuditorController::actionCommentResult` или `actionNoteResult`, вызванный на визите, где и `POLL = 0`, и `AUDIT = 0` | Аудитор / Агент | `Visit.REJECT = 1`. Аудитор записал комментарий или заметку, но не заполнил аудит. `AdtAuditResult` не создаётся. |
+| **submitted** | **edited** | `POST /adt/visit/updateAudit` из web-представления детали аудита | Супервайзер / Менеджер / Админ (web RBAC на `audit.visit.updateAudit`) | Для каждого изменённого продукта `AdtAuditResultData.FACE/PRICE/SOLD/STORE` перезаписывается значениями супервайзера **ИЛИ** очищается и устанавливается `OUT_OF_STOCK`, в зависимости от переключателя `available` в payload. На каждой изменённой строке проставляется `UPDATE_BY`. Никакого перехода на родительском `AdtAuditResult` — изменяются только данные по продуктам. Флаг «утверждено» не пишется — *факт правки* сам по себе является журналом. |
+| **submitted** | **resubmitted** | Дублирующий `actionAuditResult` с **тем же** `TOKEN + AUDIT_ID + CLIENT_ID + DATE` | Агент / Аудитор | No-op (ранний выход `continue` в цикле). Мобильные ретраи идемпотентны. |
+| **submitted** | **resubmitted-different-token** | `actionAuditResult` с **другим** `TOKEN`, но тем же `CLIENT_ID + DATE` | Агент / Аудитор | Создаётся **вторая** строка `AdtAuditResult` — обе сосуществуют. Отчёты должны дедуплицировать по token. |
+| **rejected** | **submitted** | Поздняя нагрузка `actionAuditResult` приходит на ранее отклонённый визит | Аудитор | `Visit.REJECT` перезаписывается на `0`, и `AUDIT = 1` устанавливается; создаётся `AdtAuditResult`. Отклонение тихо стирается. |
+| **edited** | **edited** | Повторные вызовы `/adt/visit/updateAudit` | Супервайзер | Каждый вызов может перезаписать значения снова; `UPDATE_BY` обновляется. На `AdtAuditResultData` нет таблицы истории правок. |
+| **submitted / edited** | *(любое)* | — | — | **Ни один путь кода не удаляет `AdtAuditResult`** в нормальных потоках. Жёсткое удаление — только админ через прямой доступ к БД. |
 
-> **Approve / reject UI: where is it?** There isn't one. The "supervisor review" step is not a status flip — it is the act of *editing* the data. If a supervisor changes nothing, the audit is implicitly considered correct; if they change values, the edit is the only mark.
+> **Кнопка Approve / reject UI: где она?** Её нет. Шаг «проверка супервайзером» — это не переключение статуса, а сам акт *редактирования* данных. Если супервайзер ничего не меняет, аудит неявно считается корректным; если меняет значения — правка является единственной отметкой.
 
-## Where it's used
+## Где используется
 
-| Consumer | Reads | Why |
+| Потребитель | Читает | Зачем |
 |---|---|---|
-| `modules/adt/controllers/VisitController` (`actionDetail`, `actionView`, `actionUpdateAudit`) | `Visit.AUDIT`, `AdtAuditResult`, `AdtAuditResultData` | The supervisor detail page — also the only state-transition surface for `edited`. |
-| `modules/adt/controllers/RetailController` (v1) | `AdtAuditResultData` rows joined by audit-template | The classic retail-audit report. |
-| `modules/adt/controllers/AdtAuditController` (v2) | Same data, plus `AdtAuditUsers`/`AdtAuditProducts` config | The new retail-audit report (the "fullReport"). |
-| `modules/adt/controllers/StoreCheckController`, `PriceController`, `MonthlyController`, `MixReportController` | `AdtAuditResultData` rows | Specialised slice reports (only price, only stock, etc.). |
-| `modules/adt/controllers/DashboardController` | `Visit.AUDIT`, `Visit.PHOTO`, `Visit.GPS_STATUS` | Supervisor's daily compliance board. |
-| `models/Visit.php` (`dashboard`) | `Visit.AUDIT` | KPI counter for plan-audits-done. |
-| `api3/AuditorController` | Read + write everything above | Mobile auditor sync. |
+| `modules/adt/controllers/VisitController` (`actionDetail`, `actionView`, `actionUpdateAudit`) | `Visit.AUDIT`, `AdtAuditResult`, `AdtAuditResultData` | Страница детали супервайзера — также единственная поверхность для перехода в `edited`. |
+| `modules/adt/controllers/RetailController` (v1) | Строки `AdtAuditResultData`, связанные шаблоном аудита | Классический отчёт ритейл-аудита. |
+| `modules/adt/controllers/AdtAuditController` (v2) | Те же данные плюс конфигурация `AdtAuditUsers`/`AdtAuditProducts` | Новый отчёт ритейл-аудита («fullReport»). |
+| `modules/adt/controllers/StoreCheckController`, `PriceController`, `MonthlyController`, `MixReportController` | Строки `AdtAuditResultData` | Специализированные срезы (только цена, только запас и т.д.). |
+| `modules/adt/controllers/DashboardController` | `Visit.AUDIT`, `Visit.PHOTO`, `Visit.GPS_STATUS` | Ежедневная доска комплаенса супервайзера. |
+| `models/Visit.php` (`dashboard`) | `Visit.AUDIT` | KPI-счётчик выполненных аудитов плана. |
+| `api3/AuditorController` | Чтение + запись всего выше | Мобильная синхронизация аудитора. |
 
-## Edge cases and gotchas
+## Краевые случаи и подводные камни
 
-- **No approve / reject button.** Anyone looking for an approval workflow will hunt fruitlessly. The supervisor's tool is the edit form, which is also the closest thing to "approval".
-- **Edits are destructive.** `AdtAuditResultData` overwrites in place; the agent's original values are not preserved. There is no shadow-history table. QA workflows that need to compare agent-submitted vs supervisor-edited values must export before the edit.
-- **`UPDATE_BY` is the only review marker.** Reports that try to count "how many audits were reviewed" must check `AdtAuditResultData.UPDATE_BY IS NOT NULL` — there's no per-audit `reviewed` flag.
-- **A rejected audit can become un-rejected silently.** If the agent re-syncs after marking reject, the `REJECT = 1` is cleared on the visit. Investigations of "audit was rejected then disappeared" usually trace to this.
-- **Two `AdtAuditResult` rows can coexist for the same client+date.** The mobile token de-dupes; different tokens do not. Reports that aggregate by (CLIENT, DATE) without joining `TOKEN` double-count.
-- **`AdtAuditResultData` for missing products is *also written*.** When a product is not on shelf, an `AVAILABLE = 0` row is still created — the absence is recorded, not implied. Joins must `WHERE AVAILABLE = 1` to count only present products.
-- **v1 vs v2 use the same tables.** Both `retail` (v1) and `adtAudit/fullReport` (v2) write/read `AdtAuditResult`. A dealer that switched menu visibility from v1 to v2 sees the same data — no migration is needed.
-- **No close-period guard.** Unlike Orders, audit rows are *not* gated by [period close](./period-close.md). A late audit payload for a closed month will still write.
+- **Нет кнопки approve / reject.** Кто ищет workflow утверждения — будет искать впустую. Инструмент супервайзера — это форма редактирования, которая также является самым близким к «утверждению».
+- **Правки разрушительные.** `AdtAuditResultData` перезаписывает на месте; оригинальные значения агента не сохраняются. Теневой таблицы истории нет. QA-процессы, которым нужно сравнить значения агента и супервайзера, должны экспортировать до правки.
+- **`UPDATE_BY` — единственный маркер проверки.** Отчёты, которые пытаются посчитать «сколько аудитов было проверено», должны проверять `AdtAuditResultData.UPDATE_BY IS NOT NULL` — флага `reviewed` на уровне аудита нет.
+- **Отклонённый аудит может тихо стать не-отклонённым.** Если агент пересинхронизируется после отметки reject, `REJECT = 1` очищается на визите. Расследования «аудит был отклонён, а потом исчез» обычно ведут сюда.
+- **Две строки `AdtAuditResult` могут сосуществовать для одного client+date.** Мобильный токен дедуплицирует; разные токены — нет. Отчёты, агрегирующие по (CLIENT, DATE) без джойна `TOKEN`, удваивают подсчёт.
+- **`AdtAuditResultData` для отсутствующих продуктов *тоже пишется*.** Когда продукта нет на полке, всё равно создаётся строка `AVAILABLE = 0` — отсутствие записывается, а не подразумевается. Джойны должны `WHERE AVAILABLE = 1`, чтобы считать только присутствующие продукты.
+- **v1 и v2 используют одни и те же таблицы.** И `retail` (v1), и `adtAudit/fullReport` (v2) пишут/читают `AdtAuditResult`. Дилер, переключивший видимость меню с v1 на v2, видит те же данные — миграция не нужна.
+- **Нет защиты по закрытию периода.** В отличие от Orders, строки аудита *не* блокируются [закрытием периода](./period-close.md). Поздняя нагрузка аудита для закрытого месяца всё равно запишется.
 
-## See also
+## См. также
 
-- [Visit lifecycle](./visit-lifecycle.md) — the parent state machine; `Visit.AUDIT` is the upstream flag.
-- [Visit (vs check-in)](./visit.md) — schema reference.
-- [Audit module (ADT)](../modules/audit-adt) — module-level docs.
-- [Visit audit — QA workflow](../quality/audit/visit-audit) — operator-side QA guide.
-- Code: `protected/models/AdtAudit.php`, `protected/models/AdtAuditResult.php`, `protected/models/AdtAuditResultData.php`, `protected/models/AdtReports.php`, `protected/modules/api3/controllers/AuditorController.php`, `protected/modules/adt/controllers/VisitController.php`, `protected/modules/adt/controllers/AdtAuditController.php`, `protected/modules/adt/controllers/RetailController.php`.
+- [Жизненный цикл визита](./visit-lifecycle.md) — родительская машина состояний; `Visit.AUDIT` — это вышестоящий флаг.
+- [Визит (vs check-in)](./visit.md) — справочник по схеме.
+- [Модуль аудита (ADT)](../modules/audit-adt) — документация на уровне модуля.
+- [Аудит визита — QA-процесс](../quality/audit/visit-audit) — операторский QA-гид.
+- Код: `protected/models/AdtAudit.php`, `protected/models/AdtAuditResult.php`, `protected/models/AdtAuditResultData.php`, `protected/models/AdtReports.php`, `protected/modules/api3/controllers/AuditorController.php`, `protected/modules/adt/controllers/VisitController.php`, `protected/modules/adt/controllers/AdtAuditController.php`, `protected/modules/adt/controllers/RetailController.php`.

@@ -1,234 +1,234 @@
 ---
 sidebar_position: 3
-title: sd-main · tenant config
+title: sd-main · tenant konfiguratsiyasi
 audience: [admin, integrator, devops]
-summary: Per-tenant reference-data catalog — every table in sd-main whose rows shape runtime pricing, bonuses, discounts, branches, KPIs and visit plans for one dealer (DILER).
+summary: Per-tenant maʼlumotnoma katalogi — sd-main’dagi har bir jadval, uning qatorlari bir diler (DILER) uchun runtime narxlash, bonuslar, chegirmalar, filiallar, KPI va tashrif rejalarini shakllantiradi.
 topics: [settings, reference-data, pricing, bonuses, kpi, filial, multi-tenant]
 ---
 
-# sd-main per-tenant configuration catalog
+# sd-main per-tenant konfiguratsiya katalogi
 
-This page enumerates the lookup and rule tables that live **inside a tenant database** and steer day-to-day behaviour: pricing, promos, branch layout, KPI calculations, visit schedules. Each tenant (one `DILER`) owns its own copy of these tables — they are not shared across dealers.
+Bu sahifa **tenant maʼlumotlar bazasi ichida** yashaydigan va kundalik xulqni boshqaradigan lookup va qoidalar jadvallarini sanaydi: narxlash, aksiyalar, filial joylashuvi, KPI hisob-kitoblari, tashrif jadvallari. Har bir tenant (bitta `DILER`) bu jadvallarning oʻz nusxasiga ega — ular dilerlar oʻrtasida ulashilmaydi.
 
-For platform-wide toggles see [Global server toggles](./index.md) and the [Settings module overview](../../modules/settings.md).
+Platforma boʻylab bayroqlar uchun [Global server bayroqlari](./index.md) va [Settings moduli umumiy maʼlumoti](../../modules/settings.md)’ga qarang.
 
-## 1. How tenant config is organised
+## 1. Tenant konfiguratsiyasi qanday tashkil qilingan
 
-sd-main stores configuration in three buckets:
+sd-main konfiguratsiyani uchta chelakda saqlaydi:
 
-1. **Lookup tables** — flat dictionaries (`Currency`, `Cashbox`, `Channel`, `Region`). One row per option. Edited via classic CRUD screens under per-entity paths such as `/settings/currency`, `/settings/channel` and so on.
-2. **Rule tables** — multi-row JSON-like rules that the order engine evaluates per cart (`Bonus`, `Skidka`, `KpiTaskTemplate`). Each row has a date range, product/client filter and a value.
-3. **Hierarchy tables** — anything tied to `Filial` (branch) inherits the per-branch behaviour mixin (`BaseFilial` / `FilialBehavior`). A row carries a `FILIAL` column and a request only sees rows for the current branch.
+1. **Lookup jadvallari** — tekis lugʻatlar (`Currency`, `Cashbox`, `Channel`, `Region`). Har opsiyaga bitta qator. `/settings/currency`, `/settings/channel` va h.k. kabi per-entity yoʻllar ostidagi klassik CRUD ekranlari orqali tahrirlanadi.
+2. **Qoidalar jadvallari** — buyurtma motori har savatga baholaydigan koʻp qatorli JSON-ga oʻxshash qoidalar (`Bonus`, `Skidka`, `KpiTaskTemplate`). Har qator sana diapazoni, product/client filtri va qiymatga ega.
+3. **Ierarxiya jadvallari** — `Filial`’ga bogʻliq har narsa per-branch behaviour mixin’ini (`BaseFilial` / `FilialBehavior`) meros qilib oladi. Qator `FILIAL` ustunini olib yuradi va soʻrov faqat joriy filial uchun qatorlarni koʻradi.
 
-All tables include `ACTIVE` (Y or N), `TIMESTAMP_X`, `CREATE_BY`, `UPDATE_BY`, `SYNC` and `TIME` columns so the sd-cs sync pipeline can ship deltas. Soft-delete is the norm — `ACTIVE=N` rather than physical row removal.
+Barcha jadvallarda `ACTIVE` (Y yoki N), `TIMESTAMP_X`, `CREATE_BY`, `UPDATE_BY`, `SYNC` va `TIME` ustunlari bor, shuning uchun sd-cs sync pipeline’i delta’larni jo‘nata oladi. Soft-delete — norma — qatorni jismonan olib tashlash oʻrniga `ACTIVE=N`.
 
-A typical request path: order create reads `PriceType` plus `Price`, applies `Skidka` and `Bonus`, snapshots the result into `OrderDetail` and the bonus tables (`BonusOrder`, `SkidkaOrder`). Once snapshotted the order does not re-read the rule rows — changes to rules do not retroactively rewrite past orders.
+Oddiy soʻrov yoʻli: buyurtma yaratish `PriceType` plus `Price`’ni oʻqiydi, `Skidka` va `Bonus`’ni qoʻllaydi, natijani `OrderDetail` va bonus jadvallariga (`BonusOrder`, `SkidkaOrder`) snapshot qiladi. Snapshot qilingandan keyin buyurtma qoida qatorlarini qayta oʻqimaydi — qoidalardagi oʻzgarishlar oʻtgan buyurtmalarni orqaga qayta yozmaydi.
 
-## 2. Price types and prices
+## 2. Narx turlari va narxlar
 
-Drives every product price shown to the agent and every line total written to an order.
+Agentga koʻrsatilgan har bir mahsulot narxi va buyurtmaga yozilgan har bir qator jamisini boshqaradi.
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `PriceType` | `{{price_type}}` | Header row — one per price list (e.g. "Wholesale UZS", "Retail UZS", "Dealer USD"). |
-| `Price` | `{{price}}` | Per-product price under a given `PRICE_TYPE_ID`. |
-| `OldPriceType` | `{{old_price_type}}` | Historical snapshot used by edit-existing-order flow. |
-| `OldPrice` | `{{old_price}}` | Historical product prices keyed by `OLD_PRICE_TYPE_ID`. |
-| `PriceTypeFilial` | `{{price_type_filial}}` | Maps which price types are visible in which branch. |
+| `PriceType` | `{{price_type}}` | Header qator — har narxlar roʻyxati uchun bitta (masalan, "Optom UZS", "Chakana UZS", "Diler USD"). |
+| `Price` | `{{price}}` | Berilgan `PRICE_TYPE_ID` ostidagi per-mahsulot narxi. |
+| `OldPriceType` | `{{old_price_type}}` | edit-existing-order flow tomonidan ishlatiladigan tarixiy snapshot. |
+| `OldPrice` | `{{old_price}}` | `OLD_PRICE_TYPE_ID` kalitli tarixiy mahsulot narxlari. |
+| `PriceTypeFilial` | `{{price_type_filial}}` | Qaysi narx turlari qaysi filialda koʻrinishini xaritalaydi. |
 
-**CRUD UI:** `/settings/priceType/admin` (list), `/settings/priceType/update` (header), `/settings/prices/index` (per-product bulk grid). Controllers: `PriceTypeController.php`, `PricesController.php`.
+**CRUD UI:** `/settings/priceType/admin` (roʻyxat), `/settings/priceType/update` (header), `/settings/prices/index` (per-mahsulot bulk grid). Kontrollerlar: `PriceTypeController.php`, `PricesController.php`.
 
-**RBAC:** `operation.settings.priceType`. Per-product price grid is gated by `operation.settings.price` (legacy) and `operation.settings.changePrice` for the bulk-edit batch endpoint.
+**RBAC:** `operation.settings.priceType`. Per-mahsulot narx gridi `operation.settings.price` (legacy) va bulk-edit batch endpoint uchun `operation.settings.changePrice` bilan himoyalangan.
 
-**Cross-module reads:** order create in `orders/EditController`, `vs/CreateOrderController`, the `api3/CatalogController`, the price markup engine `ProductPriceMarkup`, the `PriceService` component and `Catalog::getPriceList()`.
+**Cross-module oʻqishlar:** `orders/EditController`, `vs/CreateOrderController`, `api3/CatalogController`’dagi buyurtma yaratish, `ProductPriceMarkup` narx ustamasi motori, `PriceService` komponenti va `Catalog::getPriceList()`.
 
-**Gotchas:**
-- `TYPE=1` is purchase (закуп), `TYPE=2` is sale. Only sale price types are exposed to sales agents.
-- `HAND_EDIT='Y'` means the price type is **manual** — the per-product `Price` table is bypassed and the operator types prices directly on the order line. See `PriceType::isManual()` and `PriceType::getPrices()` (returns empty when manual).
-- `FOR_CLIENT='Y'` restricts the price type to clients that are explicitly linked (used for VIP price lists).
-- `OLD_PRICE_TYPE` is the foreign key into `OldPriceType` — when a price changes, the old value is snapshotted there so editing an old order still sees the price it was created with.
-- `DEALER_PRICE=1` flags the price type as the dealer's procurement price (only one allowed). Guarded by `FilialComponent::isOnlyFilial()` — non-head-office branches cannot create dealer price types.
-- `MIN_PRICE_TYPE_ID` enforces a floor: when a manager prices an order, the line cannot dip below the price stored under the referenced price type.
-- `VALYUTA_ID` overrides `CURRENCY` for display — useful when one tenant runs both UZS and USD price lists on the same currency code.
+**Gotcha’lar:**
+- `TYPE=1` — xarid (закуп), `TYPE=2` — sotuv. Sales agentlariga faqat sotuv narx turlari ochib beriladi.
+- `HAND_EDIT='Y'` narx turini **qoʻlda** anglatadi — per-mahsulot `Price` jadvali chetlab oʻtiladi va operator narxlarni toʻgʻridan-toʻgʻri buyurtma qatorida yozadi. `PriceType::isManual()` va `PriceType::getPrices()`’ga qarang (manual boʻlganda boʻsh qaytaradi).
+- `FOR_CLIENT='Y'` narx turini aniq bogʻlangan mijozlarga cheklaydi (VIP narxlar roʻyxati uchun ishlatiladi).
+- `OLD_PRICE_TYPE` — `OldPriceType`’ga foreign key — narx oʻzgarganda eski qiymat u yerga snapshot qilinadi, shuning uchun eski buyurtmani tahrirlash hali u yaratilgan narxni koʻradi.
+- `DEALER_PRICE=1` narx turini diler xarid narxi sifatida belgilaydi (faqat bittasiga ruxsat etiladi). `FilialComponent::isOnlyFilial()` tomonidan himoyalangan — bosh ofis filiallari boʻlmaganlar diler narx turlarini yarata olmaydi.
+- `MIN_PRICE_TYPE_ID` polni belgilaydi: menejer buyurtmani narxlaganda qator havola qilingan narx turi ostida saqlangan narxdan past tushmaydi.
+- `VALYUTA_ID` `CURRENCY`’ni koʻrsatish uchun bekor qiladi — bitta tenant bir xil currency kodida ham UZS, ham USD narxlar roʻyxatini boshqarganda foydali.
 
-## 3. Currencies
+## 3. Valyutalar
 
-Defines payment instruments and FX symbols.
+Toʻlov vositalarini va FX belgilarini belgilaydi.
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `Currency` | `{{currency}}` | Payment-method-flavoured currency (cash UZS, bank UZS, cash USD, card UZS, e-wallet). |
-| `FilialCurrency` | `{{filial_currency}}` | FX rate per branch per day for multi-branch tenants. |
+| `Currency` | `{{currency}}` | Toʻlov usuli koʻrinishidagi valyuta (cash UZS, bank UZS, cash USD, card UZS, e-wallet). |
+| `FilialCurrency` | `{{filial_currency}}` | Multi-branch tenantlar uchun har filial har kun uchun FX kursi. |
 
-**CRUD UI:** `/settings/currency/admin`. Controller: `CurrencyController.php`.
+**CRUD UI:** `/settings/currency/admin`. Kontroller: `CurrencyController.php`.
 
 **RBAC:** `operation.settings.currency`.
 
-**Cross-module reads:** every finance flow (`clients/FinansController`, `clients/ComputationController`), the cashbox screens, order create (to map a chosen payment method to a price type), the sd-billing reconciliation.
+**Cross-module oʻqishlar:** har bir moliya flow (`clients/FinansController`, `clients/ComputationController`), kassa ekranlari, buyurtma yaratish (tanlangan toʻlov usulini narx turiga xaritalash uchun), sd-billing reconciliation.
 
-**Gotchas:**
-- `TYPE=1` is cash (`Наличный`), `TYPE=2` is non-cash (`Безналичный`). Drives the "valid cashboxes" filter and the bank-statement integration target.
-- A `Currency` row is more like a **payment method** than a true ISO currency — you typically have `UZS cash`, `UZS bank`, `USD cash` as three rows even though only two ISO codes are involved.
-- `CSS_CLASS` and `TITLE` show up directly in the agent UI on payment buttons.
-- **Dealer-currency match constraint:** when a dealer is created the system pins their `CURRENCY_ID` to one of these rows. Every `PriceType` for that dealer must reference a `Currency` whose ISO `CODE` matches. Mixing UZS and USD price types under one dealer that is pinned to UZS will throw at order save.
-- Edits are also gated by `FilialComponent::isOnlyFilial()` — only the head-office branch may add or rename currencies.
+**Gotcha’lar:**
+- `TYPE=1` — naqd (`Наличный`), `TYPE=2` — naqdsiz (`Безналичный`). "valid cashboxes" filtri va bank-statement integratsiya targetini boshqaradi.
+- `Currency` qatori haqiqiy ISO valyutadan koʻra **toʻlov usuli**’ga oʻxshaydi — odatda sizda `UZS cash`, `UZS bank`, `USD cash` uchta qator boʻladi, faqat ikkita ISO kod ishtirok etsa ham.
+- `CSS_CLASS` va `TITLE` agent UI’sida toʻlov tugmachalarida toʻgʻridan-toʻgʻri koʻrinadi.
+- **Diler-valyuta moslik cheklovi:** diler yaratilganda tizim uning `CURRENCY_ID`’sini bu qatorlardan biriga pinlaydi. Shu diler uchun har bir `PriceType` `Currency`’ga havola qilishi kerak, uning ISO `CODE`’si mos kelishi kerak. UZS’ga pinlangan bitta diler ostida UZS va USD narx turlarini aralashtirish buyurtma saqlashda otib chiqadi.
+- Tahrirlar shuningdek `FilialComponent::isOnlyFilial()` bilan himoyalangan — faqat bosh ofis filiali valyutalarni qoʻshishi yoki qayta nomlashi mumkin.
 
-## 4. Cashboxes
+## 4. Kassalar
 
-Cash drawers and bank accounts that receive payments.
+Toʻlovlarni qabul qiluvchi naqd qutilar va bank schyotlari.
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `Cashbox` | `{{cashbox}}` | One row per till or account. |
-| `CashboxDisplacement` | `{{cashbox_displacement}}` | Inter-cashbox transfers (paired entries). |
+| `Cashbox` | `{{cashbox}}` | Har kassa yoki schyot uchun bitta qator. |
+| `CashboxDisplacement` | `{{cashbox_displacement}}` | Kassalararo oʻtkazmalar (juftlangan yozuvlar). |
 
-**CRUD UI:** built into the finance module (no dedicated `CashboxController` in settings — managed under `finans/cashboxDisplacement` and the `Cashbox` model is edited via embedded admin grids in `clients/FinansController`).
+**CRUD UI:** finance moduliga oʻrnatilgan (sozlamalarda alohida `CashboxController` yoʻq — `finans/cashboxDisplacement` ostida boshqariladi, va `Cashbox` modeli `clients/FinansController`’dagi oʻrnatilgan admin gridlari orqali tahrirlanadi).
 
-**RBAC:** finance role gates (role `6` is the kassir role). No standalone `operation.settings.cashbox` — visibility is filtered by the `KASSIR` column instead.
+**RBAC:** moliya rol gateleri (rol `6` — kassir roli). Mustaqil `operation.settings.cashbox` yoʻq — koʻrinish `KASSIR` ustuni boʻyicha filtrlanadi.
 
-**Cross-module reads:** `clients/FinansController`, `clients/ShipperFinansController`, `clients/computation/*` views — they all call `Report::getSpravochnik('Cashbox', ['KASSIR' => ['IN' => [userId, '']]])` to filter the dropdown.
+**Cross-module oʻqishlar:** `clients/FinansController`, `clients/ShipperFinansController`, `clients/computation/*` koʻrinishlari — barchasi dropdownni filtrlash uchun `Report::getSpravochnik('Cashbox', ['KASSIR' => ['IN' => [userId, '']]])`’ni chaqiradi.
 
-**Gotchas:**
-- `KASSIR` carries a `USER_ID` (or comma-list). An empty string means "any kassir". A row whose `KASSIR=42` is invisible to every user except `USER_ID=42` — this is the cashbox-per-cashier UX.
-- The `ACCESS_CASHBOX` user flag (set on the `User` row) is an override: a user with `ACCESS_CASHBOX=Y` sees every cashbox regardless of the `KASSIR` filter. Use it for finance managers who reconcile across cashiers.
-- `CURRENCY` on a cashbox must match the currency of the transactions written to it. Period-close blocks mismatches.
-- A cashbox is a `BaseFilial` model — each branch sees only its own rows.
+**Gotcha’lar:**
+- `KASSIR` `USER_ID`’ni (yoki vergul-roʻyxatni) olib yuradi. Boʻsh satr "har qanday kassir"ni anglatadi. `KASSIR=42` boʻlgan qator `USER_ID=42`’dan boshqa har bir foydalanuvchiga koʻrinmaydi — bu cashbox-per-cashier UX.
+- `ACCESS_CASHBOX` foydalanuvchi bayrogʻi (`User` qatorida oʻrnatilgan) override: `ACCESS_CASHBOX=Y` boʻlgan foydalanuvchi `KASSIR` filtridan qatʼi nazar har bir kassani koʻradi. Kassirlar oʻrtasida hisoblashuvchi moliya menejerlari uchun ishlating.
+- Kassadagi `CURRENCY` unga yoziladigan tranzaksiyalar valyutasiga mos kelishi kerak. Period-close mismatch’larni bloklaydi.
+- Kassa — `BaseFilial` modeli — har bir filial faqat oʻz qatorlarini koʻradi.
 
-## 5. Bonus rules (buy-X-get-Y promo engine)
+## 5. Bonus qoidalari (X olish-Y olish promo motori)
 
-The largest rule engine in sd-main. One `Bonus` row defines a promo; satellites describe scope and exclusions.
+sd-main’dagi eng katta qoidalar motori. Bitta `Bonus` qatori promo’ni belgilaydi; sun'iy yoʻldoshlar doirani va istisnolarni tasvirlaydi.
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `Bonus` | `{{bonus}}` | Promo header — type, trigger value, gift product list, date window. |
-| `BonusRelation` | `{{bonus_relation}}` | "Buy X also counts toward bonus Y" cross-product references. |
-| `BonusExclude` | `{{bonus_exclude}}` | Per-bonus client or product exclusion list. |
-| `BonusLimit` | `{{bonus_limit}}` | Quota: max gift per client / per date / per agent. |
-| `BonusFilial` | `{{bonus_filial}}` | Branch scoping for multi-branch tenants. |
-| `BonusAgent` | `{{bonus_agent}}` | Restrict promo to a list of agents. |
-| `BonusCity` | `{{bonus_city}}` | Restrict promo to a list of cities. |
-| `BonusOrder`, `BonusOrderDetail`, `BonusOrderHistory` | snapshots | Materialised per-order results — written once when the cart is saved. |
+| `Bonus` | `{{bonus}}` | Promo header — tur, trigger qiymati, sovgʻa mahsulotlari roʻyxati, sana oynasi. |
+| `BonusRelation` | `{{bonus_relation}}` | "X sotib olish ham bonus Y’ga hisoblanadi" cross-mahsulot havolalar. |
+| `BonusExclude` | `{{bonus_exclude}}` | Har bonus uchun mijoz yoki mahsulot istisnosi. |
+| `BonusLimit` | `{{bonus_limit}}` | Kvota: max sovgʻa per mijoz / per sana / per agent. |
+| `BonusFilial` | `{{bonus_filial}}` | Multi-branch tenantlar uchun branch scoping. |
+| `BonusAgent` | `{{bonus_agent}}` | Promo’ni agentlar roʻyxati bilan cheklash. |
+| `BonusCity` | `{{bonus_city}}` | Promo’ni shaharlar roʻyxati bilan cheklash. |
+| `BonusOrder`, `BonusOrderDetail`, `BonusOrderHistory` | snapshots | Materialized per-buyurtma natijalar — savat saqlanganda bir marta yoziladi. |
 
-**CRUD UI:** `/settings/bonus/admin`. Controller: `BonusController.php`.
+**CRUD UI:** `/settings/bonus/admin`. Kontroller: `BonusController.php`.
 
 **RBAC:** `operation.settings.bonus`.
 
-**Cross-module reads:** order create (`orders/EditController::checkBonus`, `vs/CreateOrderController`), the mobile API `api3` and `api4` order endpoints, the bonus report under `report/Bonus*Controller`.
+**Cross-module oʻqishlar:** buyurtma yaratish (`orders/EditController::checkBonus`, `vs/CreateOrderController`), mobil API `api3` va `api4` buyurtma endpointlari, `report/Bonus*Controller` ostidagi bonus hisoboti.
 
-**`BONUS_TYPE` reference (literal values in `Bonus::$bonusTypes`):**
+**`BONUS_TYPE` maʼlumoti (`Bonus::$bonusTypes`’dagi literal qiymatlar):**
 
-1. quantity-based — sum quantity of trigger products
-2. order-sum-based — sum sale value
-3. volume-based — sum litres / kg
-4. MML products (min per SKU)
-5. MML products (max per SKU)
-6. MML products (total)
-7. MML category (min per SKU)
-8. MML category (max per SKU)
-9. MML category (total)
-10. block bonus (whole block) — buy full case
-11. block bonus (total) — sum across cases
+1. miqdor asoslangan — trigger mahsulotlarining miqdor summasi
+2. buyurtma summasi asoslangan — sotuv qiymati summasi
+3. hajm asoslangan — litr / kg summasi
+4. MML mahsulotlari (min per SKU)
+5. MML mahsulotlari (max per SKU)
+6. MML mahsulotlari (jami)
+7. MML kategoriyasi (min per SKU)
+8. MML kategoriyasi (max per SKU)
+9. MML kategoriyasi (jami)
+10. blok bonus (butun blok) — toʻliq qutini sotib olish
+11. blok bonus (jami) — qutilar boʻylab summa
 
-**Gotchas:**
-- `BONUS_PRODUCTS` is a comma-list of gift-product IDs — when several are listed the agent chooses one at checkout (or the engine auto-picks the cheapest, controlled by `MANUAL`).
-- `IS_PUBLIC='Y'` means every client sees the promo; `IS_PUBLIC='N'` restricts to the clients listed in `BonusExclude` with the include flag flipped (semantic is "the exclude table acts as include-list when `IS_PUBLIC=N`" — a historical oddity).
-- `ONLY_ONE_TIME=1` caps the promo to one trigger per order even if quantities allow several.
-- `MAX_BONUS` caps the gift count per single order.
-- `DATE_FROM` / `DATE_TO` are inclusive; orders with a `DATE` outside the window do not trigger.
-- `MANUAL=Y` skips automatic gift selection — the engine surfaces the gift list and the agent picks manually. Used for "buy two beers get a free glass — choose colour".
-- `BogO` flag exists for the legacy buy-one-get-one shortcut.
-- `PARENT` chains bonuses (gift of one bonus becomes trigger of another).
+**Gotcha’lar:**
+- `BONUS_PRODUCTS` sovgʻa mahsulot ID’larining vergul-roʻyxati — bir nechta sanab oʻtilganda agent checkout’da birini tanlaydi (yoki motor `MANUAL` tomonidan boshqarilgan eng arzonni avtomatik tanlaydi).
+- `IS_PUBLIC='Y'` har bir mijoz promo’ni koʻrishini anglatadi; `IS_PUBLIC='N'` include flag inversiyali `BonusExclude`’da sanab oʻtilgan mijozlarga cheklaydi (semantika "`IS_PUBLIC=N`’da exclude jadval include-list sifatida ishlaydi" — tarixiy gʻalatilik).
+- `ONLY_ONE_TIME=1` miqdorlar koʻp uchun ruxsat bersa ham, promo’ni buyurtma uchun bitta trigger’ga cheklaydi.
+- `MAX_BONUS` bitta buyurtma uchun sovgʻa soni cheklovi.
+- `DATE_FROM` / `DATE_TO` qoʻshib oluvchi; `DATE`’si oyna tashqarisidagi buyurtmalar triggerlanmaydi.
+- `MANUAL=Y` avtomatik sovgʻa tanlashni oʻtkazib yuboradi — motor sovgʻa roʻyxatini chiqaradi va agent qoʻlda tanlaydi. "Ikki pivo olib bepul stakan oling — rangni tanlang" uchun ishlatiladi.
+- `BogO` bayrogʻi legacy buy-one-get-one yorligʻi uchun mavjud.
+- `PARENT` bonuslarni zanjirlaydi (bir bonusning sovgʻasi boshqa bonusning triggeri boʻladi).
 
-## 6. Discount rules (Skidka)
+## 6. Chegirma qoidalari (Skidka)
 
-Sister engine to bonus — same shape, but the outcome is a price reduction instead of a gift.
+Bonus’ning singlisi-motor — bir xil shakl, lekin natija — sovgʻa emas, narx pasaytirishi.
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `Skidka` | `{{skidka}}` | Discount header. |
-| `SkidkaRelation` | `{{skidka_relation}}` | Cross-product trigger map. |
-| `SkidkaExclude` | `{{skidka_exclude}}` | Excluded products or clients. |
-| `SkidkaBudget` | `{{skidka_budget}}` | Per-promo budget envelope. |
-| `SkidkaFilial`, `SkidkaAgent`, `SkidkaStore` | scoping | Restrict to branches, agents or warehouses. |
-| `SkidkaManual`, `SkidkaManualAgent`, `SkidkaManualFilial` | manager-grant | Discounts a supervisor grants to a specific client. |
-| `SkidkaOrder` | snapshot | Materialised per-order discount lines. |
+| `Skidka` | `{{skidka}}` | Chegirma headeri. |
+| `SkidkaRelation` | `{{skidka_relation}}` | Cross-mahsulot trigger xaritasi. |
+| `SkidkaExclude` | `{{skidka_exclude}}` | Istisno qilingan mahsulotlar yoki mijozlar. |
+| `SkidkaBudget` | `{{skidka_budget}}` | Har promo uchun byudjet konverti. |
+| `SkidkaFilial`, `SkidkaAgent`, `SkidkaStore` | scoping | Filiallar, agentlar yoki omborlarga cheklash. |
+| `SkidkaManual`, `SkidkaManualAgent`, `SkidkaManualFilial` | menejer granti | Nazoratchi maʼlum mijozga beradigan chegirmalar. |
+| `SkidkaOrder` | snapshot | Materialized per-buyurtma chegirma qatorlari. |
 
-**CRUD UI:** `/settings/skidka/admin` (rule-based), `/settings/skidkaManual/admin` (manual grants). Controllers: `SkidkaController.php`, `SkidkaManualController.php`.
+**CRUD UI:** `/settings/skidka/admin` (qoida asosida), `/settings/skidkaManual/admin` (qoʻlda grantlar). Kontrollerlar: `SkidkaController.php`, `SkidkaManualController.php`.
 
-**RBAC:** `operation.settings.skidka` and `operation.settings.skidkaManual`.
+**RBAC:** `operation.settings.skidka` va `operation.settings.skidkaManual`.
 
-**Cross-module reads:** order create flows, the discount audit report, the cashbox reconciler.
+**Cross-module oʻqishlar:** buyurtma yaratish flow’lari, chegirma audit hisoboti, kassa hisoblashuvchisi.
 
-**`SKIDKA_TYPE` reference (literal values in `Skidka::$skidka`):**
+**`SKIDKA_TYPE` maʼlumoti (`Skidka::$skidka`’dagi literal qiymatlar):**
 
-1. quantity-based
-2. order-sum-based
-3. volume-based
-4 / 14 / 6. MML product (min count / min sum / total count)
-7 / 9. MML category (min / total)
-10. kit discount
+1. miqdor asoslangan
+2. buyurtma summasi asoslangan
+3. hajm asoslangan
+4 / 14 / 6. MML mahsuloti (min son / min summa / jami son)
+7 / 9. MML kategoriyasi (min / jami)
+10. kit chegirmasi
 
-**Gotchas:**
-- `SKIDKA` is either an absolute amount or a percentage depending on the row's `CALC_TYPE`.
-- `BUDGET` is enforced cumulatively — once `SkidkaBudget.SPENT` exceeds `BUDGET` the discount stops triggering.
-- `MIN_SKU` enforces a unique-SKU floor (the cart must contain at least N distinct products for a kit discount to trigger).
-- `NUM_CATEGORIES` is the category-floor counterpart for category-based MML rules.
-- `IS_PUBLIC` semantics mirror `Bonus` (see above).
-- Manager-granted manual discounts on `SkidkaManual` bypass the rule table entirely — they are applied directly to a single client's next N orders and never auto-expire by date.
+**Gotcha’lar:**
+- `SKIDKA` qatorning `CALC_TYPE`’iga qarab absolyut summa yoki foiz.
+- `BUDGET` kumulyativ ravishda majburlanadi — `SkidkaBudget.SPENT` `BUDGET`’dan oshganida chegirma triggerlanishni toʻxtatadi.
+- `MIN_SKU` unique-SKU polini majburlaydi (kit chegirmasi triggerlanishi uchun savatda kamida N ta turli mahsulot boʻlishi kerak).
+- `NUM_CATEGORIES` — kategoriya asosida MML qoidalari uchun kategoriya-pol counterpart.
+- `IS_PUBLIC` semantikasi `Bonus`’ni aks ettiradi (yuqoriga qarang).
+- `SkidkaManual`’dagi menejer bergan qoʻlda chegirmalar qoida jadvalini butunlay chetlab oʻtadi — ular toʻgʻridan-toʻgʻri bitta mijozning keyingi N buyurtmalariga qoʻllaniladi va hech qachon sana boʻyicha avtomatik tugamaydi.
 
-## 7. Trade types, channels and outlets
+## 7. Savdo turlari, kanallar va sotuv nuqtalari
 
-Lookups that classify clients and route products.
+Mijozlarni tasniflaydigan va mahsulotlarni marshrutlaydigan lookup’lar.
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `TradeDirection` | `{{trade_direction}}` | Catalog grouping for the product tree (e.g. food, beverage, household). Used to split price lists by line of business. |
-| `ClientChannel` | `{{client_channel}}` | Channel-of-trade classification (HoReCa, traditional, modern, B2B). Drives MML and bonus filtering. |
-| `ClientCategory` | `{{client_category}}` | Free-form category tag stack — used in pricing rules and segmentation reports. |
-| `ClientClass` | `{{client_class}}` | Class (A / B / C). Used in the AKB segmentation report. |
-| `ClientType` | `{{client_type}}` | Type (juridical, individual). |
-| `OutletPlan`, `OutletFact` | `{{outlet_plan}}`, `{{outlet_fact}}` | Per-outlet target vs. actual sales for the period. |
+| `TradeDirection` | `{{trade_direction}}` | Mahsulot daraxti uchun katalog guruhlash (masalan, oziq-ovqat, ichimliklar, uy-roʻzgʻor). Narxlar roʻyxatini biznes yoʻnalishi boʻyicha boʻlish uchun ishlatiladi. |
+| `ClientChannel` | `{{client_channel}}` | Savdo kanali tasnifi (HoReCa, anʼanaviy, zamonaviy, B2B). MML va bonus filtrlashni boshqaradi. |
+| `ClientCategory` | `{{client_category}}` | Erkin shakldagi kategoriya teg stack’i — narxlash qoidalari va segmentatsiya hisobotlarida ishlatiladi. |
+| `ClientClass` | `{{client_class}}` | Klass (A / B / C). AKB segmentatsiya hisobotida ishlatiladi. |
+| `ClientType` | `{{client_type}}` | Tur (yuridik, jismoniy). |
+| `OutletPlan`, `OutletFact` | `{{outlet_plan}}`, `{{outlet_fact}}` | Davr uchun har sotuv nuqtasi maqsadi va haqiqiy sotuvlari. |
 
-**CRUD UI:** `/settings/tradeDirection`, `/settings/channel`, `/settings/clientCategory`, `/settings/clientClass`, `/settings/clientType`. Controllers: `TradeDirectionController.php`, `ChannelController.php`, `ClientCategoryController.php`, `ClientClassController.php`, `ClientTypeController.php`.
+**CRUD UI:** `/settings/tradeDirection`, `/settings/channel`, `/settings/clientCategory`, `/settings/clientClass`, `/settings/clientType`. Kontrollerlar: `TradeDirectionController.php`, `ChannelController.php`, `ClientCategoryController.php`, `ClientClassController.php`, `ClientTypeController.php`.
 
 **RBAC:** `operation.settings.tradeDirection`, `operation.settings.channel`, `operation.settings.clientCategory`, `operation.settings.clientClass`, `operation.settings.clientType`.
 
-**Cross-module reads:** every report that segments by channel/category, `Bonus` and `Skidka` rule matchers, the planning module's outlet target screens.
+**Cross-module oʻqishlar:** kanal/kategoriya boʻyicha segmentlovchi har bir hisobot, `Bonus` va `Skidka` qoida moslagichlari, rejalashtirish modulining sotuv nuqtasi maqsad ekranlari.
 
-**Gotchas:**
-- `TradeDirection` IDs are referenced from `Product.TRADE_ID` — moving products between trade directions silently changes which catalog page shows them on the mobile app.
-- `ClientChannel` is also referenced by bonus/skidka rules as a CSV string in `CLIENT_CHANNEL`. Renaming the ID column is therefore destructive — always add a new row and re-link rather than mutating an ID.
-- `ClientCategory` and `ClientClass` are independent — a single client carries both. Reports often join them.
+**Gotcha’lar:**
+- `TradeDirection` ID’lari `Product.TRADE_ID`’dan havola qilinadi — mahsulotlarni savdo yoʻnalishlari oʻrtasida koʻchirish mobil ilovada qaysi katalog sahifa ularni koʻrsatishini jimgina oʻzgartiradi.
+- `ClientChannel` shuningdek `CLIENT_CHANNEL`’dagi CSV satr sifatida bonus/skidka qoidalari tomonidan havola qilinadi. ID ustunini qayta nomlash shuning uchun halokatli — har doim yangi qator qoʻshing va qayta bog‘lang, ID’ni mutatsiya qilmang.
+- `ClientCategory` va `ClientClass` mustaqil — yagona mijoz ikkalasini ham olib yuradi. Hisobotlar koʻpincha ularni join qiladi.
 
-## 8. Filial (branch) and geographic hierarchy
+## 8. Filial va geografik ierarxiya
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `Filial` | `{{filial}}` | The branch row itself: `id`, `domain`, `is_main`, `prefix`, `xml_id`. |
-| `FilialDetail` | `{{filial_detail}}` | Address, contact and tax-ID fields per branch. |
-| `Region` | `{{region}}` | Region table — top-level geographic node. |
-| `City` | `{{city}}` | City table; foreign-key into `Region`. |
-| `StructureFilial` | `{{structure_filial}}` | Hierarchical tree wiring a branch into a parent branch (head office, satellite). |
-| `ProductFilial`, `FilialProduct` | per-branch product enable/disable | One row per (branch, product) where the product is available. |
-| `RoyaltyFilial` | `{{royalty_filial}}` | Inter-branch royalty share rate. |
+| `Filial` | `{{filial}}` | Filial qatorining oʻzi: `id`, `domain`, `is_main`, `prefix`, `xml_id`. |
+| `FilialDetail` | `{{filial_detail}}` | Har filial uchun manzil, kontakt va soliq ID maydonlari. |
+| `Region` | `{{region}}` | Region jadvali — yuqori darajadagi geografik tugun. |
+| `City` | `{{city}}` | Shahar jadvali; `Region`’ga foreign key. |
+| `StructureFilial` | `{{structure_filial}}` | Filialni ota filialga (bosh ofis, sun'iy yoʻldosh) bogʻlovchi ierarxik daraxt. |
+| `ProductFilial`, `FilialProduct` | per-branch mahsulot enable/disable | Mahsulot mavjud boʻlgan har (branch, product) uchun bitta qator. |
+| `RoyaltyFilial` | `{{royalty_filial}}` | Filiallararo royalti ulush koeffitsienti. |
 
-**CRUD UI:** branch management is in the `staff` or `filial` admin module (not a settings sub-page); city and region under `/settings/city`, `/settings/region`. Controllers: `RegionController.php`, `CityController.php`.
+**CRUD UI:** filiallarni boshqarish `staff` yoki `filial` admin modulida (sozlamalar sub-sahifasida emas); shahar va region `/settings/city`, `/settings/region` ostida. Kontrollerlar: `RegionController.php`, `CityController.php`.
 
-**RBAC:** `operation.settings.region`, `operation.settings.city`. Editing `Filial` requires being on the head-office branch (`FilialComponent::isOnlyFilial()`).
+**RBAC:** `operation.settings.region`, `operation.settings.city`. `Filial`’ni tahrirlash bosh ofis filialida boʻlishni talab qiladi (`FilialComponent::isOnlyFilial()`).
 
-**Cross-module reads:** **every** filial-aware model. `FilialBehavior` injects a `WHERE FILIAL=:current` clause into every read on tables that opt in. `FilialComponent::current()` resolves the active branch from the request domain (`sales.acme.uz` vs `tashkent.acme.uz`).
+**Cross-module oʻqishlar:** **har bir** filial-aware model. `FilialBehavior` opt-in qilingan jadvallarda har oʻqishga `WHERE FILIAL=:current` bandini kiritadi. `FilialComponent::current()` faol filialni soʻrov domenidan (`sales.acme.uz` vs `tashkent.acme.uz`) hal qiladi.
 
-**Gotchas:**
-- `is_main=1` marks the head office. Many edit operations are restricted to this branch (currencies, dealer price types, dealer creation).
-- `domain` is the subdomain used to discriminate which branch a request belongs to. Misconfiguring DNS leaks rows across branches.
-- `prefix` is used in `XML_ID` generation and the sd-cs replication keys — never edit a live branch's prefix.
-- City and region are referenced by clients (`Client.REGION`, `Client.CITY`), bonuses (`BonusCity`), territories (`Territory`) and the route-planning module. Removing a region with linked clients silently breaks reports.
+**Gotcha’lar:**
+- `is_main=1` bosh ofisni belgilaydi. Koʻpchilik tahrir amallari shu filialga cheklangan (valyutalar, diler narx turlari, diler yaratish).
+- `domain` soʻrov qaysi filialga tegishliligini farqlash uchun ishlatiladigan subdomain. DNS notoʻgʻri sozlangani filiallar oʻrtasida qatorlarni oqizadi.
+- `prefix` `XML_ID` yaratish va sd-cs replikatsiya kalitlarida ishlatiladi — hech qachon live filialning prefiksini tahrirlamang.
+- Shahar va region mijozlar (`Client.REGION`, `Client.CITY`), bonuslar (`BonusCity`), hududlar (`Territory`) va marshrut rejalashtirish moduli tomonidan havola qilinadi. Bogʻlangan mijozlari boʻlgan regionni olib tashlash hisobotlarni jimgina buzadi.
 
-## 9. Order substatuses
+## 9. Buyurtma sub-statuslari
 
-Free-form sub-state tags that augment the seven canonical order statuses.
+Yetti kanonik buyurtma statusini toʻldiruvchi erkin shakldagi sub-state teglari.
 
-**Storage:** `upload/status_config.txt` (JSON file under the web root). Read at runtime via `ServerSettings::substatuses()` which caches it for the request:
+**Saqlash:** `upload/status_config.txt` (web root ostidagi JSON fayl). Runtime’da uni soʻrov uchun keshlovchi `ServerSettings::substatuses()` orqali oʻqiladi:
 
 ```php
 // protected/models/ServerSettings.php
@@ -244,175 +244,175 @@ public static function substatuses(): array {
 }
 ```
 
-**CRUD UI:** `/settings/params/index` — the dynamic-params screen exposes a JSON editor backed by `GetSubstatusesAction` and `SaveDynamicParamAction`.
+**CRUD UI:** `/settings/params/index` — dinamik params ekrani `GetSubstatusesAction` va `SaveDynamicParamAction` orqali quvvatlanadigan JSON tahrirlovchini ochib beradi.
 
 **RBAC:** `operation.settings.params`.
 
-**Cross-module reads:** `orders/EditController`, `orders/OrdersController`, the `order-status.php` view layout, the sale-detail report.
+**Cross-module oʻqishlar:** `orders/EditController`, `orders/OrdersController`, `order-status.php` view layout’i, sale-detail hisoboti.
 
-**Gotchas:**
-- It is a file, not a table — sd-cs sync skips it. Each tenant maintains its own copy and a fresh tenant ships with an empty array.
-- Adding a substatus requires the parent status to exist already — the JSON shape is keyed by parent `STATUS` ID with an array of label strings (see the code block above and the literal `upload/status_config.txt` sample shipped with each tenant).
-- The mobile app caches the list per session — a substatus rename takes effect only after the agent re-syncs.
-- Substatus changes do not trigger status hooks (no royalty calc, no notification fan-out). They are purely a UI label.
+**Gotcha’lar:**
+- Bu fayl, jadval emas — sd-cs sync uni oʻtkazib yuboradi. Har bir tenant oʻz nusxasini saqlaydi va yangi tenant boʻsh massiv bilan yetkaziladi.
+- Sub-status qoʻshish ota statusning allaqachon mavjudligini talab qiladi — JSON shakli ota `STATUS` ID boʻyicha kalitlangan va yorliq satrlari massivi bilan (yuqoridagi kod bloki va har tenant bilan yetkazilgan literal `upload/status_config.txt` namunasiga qarang).
+- Mobil ilova roʻyxatni per session keshlaydi — sub-status nomini oʻzgartirish faqat agent qayta sinxronlashganda kuchga kiradi.
+- Sub-status oʻzgarishlari status hooklarini triggerlamaydi (royalti hisob-kitobi yoʻq, bildirishnoma fan-out’i yoʻq). Ular faqat UI yorlig'i.
 
-## 10. Tax and VAT settings
+## 10. Soliq va QQS sozlamalari
 
-sd-main does not maintain a dedicated tax-rate dictionary table. Instead VAT is stored **per product** and the client tax-ID is stored on the client.
+sd-main alohida soliq stavkasi lugʻat jadvalini saqlamaydi. Buning oʻrniga QQS **har mahsulot uchun** saqlanadi va mijozning soliq ID’si mijozda saqlanadi.
 
-| Column | Lives on | Meaning |
+| Ustun | Yashaydi | Maʼnosi |
 | --- | --- | --- |
-| `Product.VAT_RATE` | `{{product}}` | Percentage VAT rate for this SKU. NULL means VAT-exempt. |
-| `Product.EXCISE_RATE`, `Product.EXCISE_RATE_TYPE` | `{{product}}` | Excise duty rate and "percent vs. absolute" flag. |
-| `Product.IKPU`, `Product.IKPU_PACK_CODE`, `Product.IKPU_UNIT_CODE` | `{{product}}` | Uzbek fiscal classifier (IKPU / MXIK). |
-| `Product.ETTN_CODE`, `Product.GTIN` | `{{product}}` | E-waybill and global trade item number. |
-| `Client.CODE_NDS` | `{{client}}` | The client's NDS (VAT) registration ID. |
+| `Product.VAT_RATE` | `{{product}}` | Bu SKU uchun foiz QQS stavkasi. NULL QQS-ozod degan maʼnoni anglatadi. |
+| `Product.EXCISE_RATE`, `Product.EXCISE_RATE_TYPE` | `{{product}}` | Aktsiz boji stavkasi va "foiz vs. mutlaq" bayrogʻi. |
+| `Product.IKPU`, `Product.IKPU_PACK_CODE`, `Product.IKPU_UNIT_CODE` | `{{product}}` | Oʻzbekiston fiskal tasniflagichi (IKPU / MXIK). |
+| `Product.ETTN_CODE`, `Product.GTIN` | `{{product}}` | E-waybill va global savdo predmeti raqami. |
+| `Client.CODE_NDS` | `{{client}}` | Mijozning QQS roʻyxatdan oʻtish ID’si. |
 
-**CRUD UI:** product card under `/settings/product/update` — fields surface in the "Fiscal" tab. Controller action: `settings/SaveProductAction`.
+**CRUD UI:** `/settings/product/update` ostidagi mahsulot kartasi — maydonlar "Fiscal" tabida koʻrinadi. Kontroller amali: `settings/SaveProductAction`.
 
 **RBAC:** `operation.settings.product`.
 
-**Cross-module reads:** the OFD (fiscal-data operator) integration writes receipts using `Product.VAT_RATE`; the e-waybill exporter reads `ETTN_CODE` and `IKPU`; `api4/PaymeGoCheckAction` and `PaymeGoPayAction` echo VAT into the Payme payload.
+**Cross-module oʻqishlar:** OFD (fiskal maʼlumotlar operatori) integratsiyasi `Product.VAT_RATE`’dan foydalanib kvitansiyalar yozadi; e-waybill eksportchi `ETTN_CODE` va `IKPU`’ni oʻqiydi; `api4/PaymeGoCheckAction` va `PaymeGoPayAction` Payme payload’ida QQS’ni aks ettiradi.
 
-**Gotchas:**
-- `VAT_RATE` is a decimal column — an empty string written from the UI is rejected (see `application.log` errors). Always coerce to `null` or a numeric.
-- A tenant that flips from VAT-registered to non-registered must zero out every product's `VAT_RATE`; the OFD integration will otherwise emit a tax line.
-- `Client.CODE_NDS` is informational only — it does not drive whether an order is VAT-bearing.
+**Gotcha’lar:**
+- `VAT_RATE` — decimal ustun — UI’dan yozilgan boʻsh satr rad etiladi (`application.log` xatolariga qarang). Har doim `null`’ga yoki raqamga keltiring.
+- QQS roʻyxatdan oʻtgandan QQS-roʻyxatdan oʻtmaganga oʻtuvchi tenant har bir mahsulotning `VAT_RATE`’ini nolga oʻzgartirishi kerak; aks holda OFD integratsiyasi soliq qatorini chiqaradi.
+- `Client.CODE_NDS` faqat informatsion — buyurtma QQS olib yurishini boshqarmaydi.
 
 ## 11. MML — Must-Match List
 
-The per-channel mandatory-product list. sd-main does not ship a dedicated `Mml*` model in 2026 — MML is encoded as a flag on the product plus a category attribute, then evaluated by bonus and skidka types 4-9.
+Per-kanal majburiy mahsulotlar roʻyxati. sd-main 2026’da maxsus `Mml*` modelni yetkazmaydi — MML mahsulotdagi bayroq plus kategoriya atributi sifatida kodlangan, soʻngra bonus va skidka turlari 4-9 tomonidan baholanadi.
 
-| Column | Lives on | Meaning |
+| Ustun | Yashaydi | Maʼnosi |
 | --- | --- | --- |
-| `Product.IS_MML` | `{{product}}` | Y/N flag — this SKU is part of the MML basket. |
-| `Product.POWER_SKU` | `{{product}}` | High-priority SKU within the MML basket. |
-| `Bonus.BONUS_TYPE in (4..9)` | rule | MML-evaluating bonus shapes. |
-| `Skidka.SKIDKA_TYPE in (4, 6, 7, 9, 14)` | rule | MML-evaluating discount shapes. |
+| `Product.IS_MML` | `{{product}}` | Y/N bayrog'i — bu SKU MML savatining qismi. |
+| `Product.POWER_SKU` | `{{product}}` | MML savati ichidagi yuqori ustuvor SKU. |
+| `Bonus.BONUS_TYPE in (4..9)` | rule | MML baholaydigan bonus shakllari. |
+| `Skidka.SKIDKA_TYPE in (4, 6, 7, 9, 14)` | rule | MML baholaydigan chegirma shakllari. |
 
-**CRUD UI:** product card flag (`/settings/product/update`); rule rows under `/settings/bonus/admin` and `/settings/skidka/admin`.
+**CRUD UI:** mahsulot kartasi bayrog'i (`/settings/product/update`); qoida qatorlari `/settings/bonus/admin` va `/settings/skidka/admin` ostida.
 
-**RBAC:** same as Section 5 and Section 6.
+**RBAC:** 5 va 6 boʻlimlar bilan bir xil.
 
-**Cross-module reads:** the store-check audit module (`audit/StorecheckController` and `adt/StoreCheckController`) — it lists MML SKUs the agent must verify on shelf. The webapp catalogue (`onlineOrder/WebappBotController`) groups MML at the top.
+**Cross-module oʻqishlar:** doʻkon tekshiruv audit moduli (`audit/StorecheckController` va `adt/StoreCheckController`) — u agent javon ustida tekshirishi kerak boʻlgan MML SKU’larni sanaydi. Webapp katalogi (`onlineOrder/WebappBotController`) MML’ni yuqori qismda guruhlaydi.
 
-**Gotchas:**
-- An MML rule type 4 (min count) **blocks the bonus** when the basket holds fewer than `VALUE` MML units. Use with care — it is "all or nothing".
-- MML category rules (7, 9) read the category from `Product.PRODUCT_CAT_ID` not the dedicated category tag. Re-categorising a product invalidates audit history.
-- The mobile-app sync does not push the MML list as a separate dictionary; it reconstructs it on the fly by filtering `Product.IS_MML='Y'`.
+**Gotcha’lar:**
+- MML qoida turi 4 (min son) savat `VALUE` MML birliklaridan kamroq ushlaganda **bonusni bloklaydi**. Ehtiyot bilan ishlating — bu "hammasi yoki hech narsa".
+- MML kategoriya qoidalari (7, 9) kategoriyani maxsus kategoriya tegidan emas, `Product.PRODUCT_CAT_ID`’dan oʻqiydi. Mahsulotni qayta kategoriyalash audit tarixini bekor qiladi.
+- Mobil ilova sync MML roʻyxatini alohida lugʻat sifatida itarmaydi; u `Product.IS_MML='Y'`’ni filtrlash orqali uni uchayotganda qayta quradi.
 
-## 12. KPI templates
+## 12. KPI shablonlari
 
-Reusable formula templates for the bonus-pool calculation.
+Bonus-pool hisob-kitobi uchun qayta foydalanish mumkin boʻlgan formula shablonlari.
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `KpiTaskTemplate` | `{{kpi_task_template}}` | One formula row — metric, weight, target, payout curve. |
-| `KpiTaskTemplateGroup` | `{{kpi_task_template_group}}` | Bundle of templates assigned to a role or agent pool. |
-| `KpiTask` | `{{kpi_task}}` | Per-agent per-period instance of a template (created when a period opens). |
-| `Kpi`, `KpiGroup`, `KpiGroupLink` | legacy KPI tables | Older flat KPI tables — being phased out in favour of the template engine. |
-| `ExpeditorKpiSetup`, `ExpeditorKpiJob` | expeditor variant | Separate KPI configuration for delivery drivers (paid per drop). |
+| `KpiTaskTemplate` | `{{kpi_task_template}}` | Bitta formula qatori — koʻrsatkich, ogʻirlik, maqsad, toʻlov egri chizigʻi. |
+| `KpiTaskTemplateGroup` | `{{kpi_task_template_group}}` | Rol yoki agent havzasiga belgilangan shablonlar to‘plami. |
+| `KpiTask` | `{{kpi_task}}` | Shablonning per-agent per-davr nusxasi (davr ochilganda yaratiladi). |
+| `Kpi`, `KpiGroup`, `KpiGroupLink` | legacy KPI jadvallari | Eski tekis KPI jadvallari — shablon motori foydasiga bosqichma-bosqich olib tashlanmoqda. |
+| `ExpeditorKpiSetup`, `ExpeditorKpiJob` | ekspeditor varianti | Yetkazib berish haydovchilari uchun alohida KPI konfiguratsiyasi (har tushishda toʻlanadi). |
 
-**CRUD UI:** `/settings/kpi*` admin pages. The template designer is a SPA living under `modules/settings/views/kpi*`.
+**CRUD UI:** `/settings/kpi*` admin sahifalari. Shablon dizayneri `modules/settings/views/kpi*` ostida yashaydigan SPA.
 
 **RBAC:** `operation.settings.kpi`.
 
-**Cross-module reads:** the dashboard `kpi/*` controllers, the period-close batch job (period close instantiates a `KpiTask` from every active template), the payroll exporter.
+**Cross-module oʻqishlar:** dashboard `kpi/*` kontrollerlari, davr-yopilishi batch job (davr yopilishi har faol shablondan `KpiTask`’ni instansiyalaydi), payroll eksportchi.
 
-**Gotchas:**
-- Templates are versioned by `TIMESTAMP_X` — editing a template after the period opens does not retroactively change running `KpiTask` rows.
-- The bonus pool formula is encoded as a JSON `formula` field on the template (parsed by the KPI evaluator). Mis-quoted JSON silently zeroes out an agent's payout.
-- A template can target a "role + branch + city" intersection — leaving a column blank means "all values match", which is often unintended.
-- The expeditor KPI is a separate stack (`ExpeditorKpiSetup`) because delivery drivers do not have per-period targets — they are paid per drop.
+**Gotcha’lar:**
+- Shablonlar `TIMESTAMP_X` boʻyicha versiyalangan — davr ochilgandan keyin shablonni tahrirlash ishlayotgan `KpiTask` qatorlarini orqaga oʻzgartirmaydi.
+- Bonus-pool formulasi shablondagi JSON `formula` maydoni sifatida kodlangan (KPI baholovchi tomonidan tahlil qilinadi). Notoʻgʻri kotirovkalangan JSON agentning toʻlovini jimgina nolga aylantiradi.
+- Shablon "rol + filial + shahar" kesishuvini maqsad qilishi mumkin — ustunni boʻsh qoldirish "barcha qiymatlar mos keladi"’ni anglatadi, bu koʻpincha kutilmagan.
+- Ekspeditor KPI alohida stack (`ExpeditorKpiSetup`), chunki yetkazib berish haydovchilari per-davr maqsadlariga ega emas — ular har tushishda toʻlanadi.
 
-## 13. Visit plan
+## 13. Tashrif rejasi
 
-Weekly visit schedules — which agent visits which client on which weekday.
+Haftalik tashrif jadvallari — qaysi agent qaysi mijozni qaysi hafta kuni tashrif qiladi.
 
-| Model | Table | Purpose |
+| Model | Jadval | Maqsadi |
 | --- | --- | --- |
-| `Plan` | `{{plan}}` | Header — name, month, year, completion target. |
-| `PlanProduct` | `{{plan_product}}` | Product-mix target per plan (push these SKUs first). |
-| `AgentPlan` | `{{agent_plan}}` | Per-agent weekly recurrence — which clients on which weekday. |
-| `OutletPlan` | `{{outlet_plan}}` | Per-outlet monthly target volume (sales target). |
-| `OutletFact` | `{{outlet_fact}}` | Actual sales — populated by the order processor at period close. |
-| `DoPlanning` (obsolete) | — | Legacy planning model, kept only for read-only history. |
+| `Plan` | `{{plan}}` | Header — nomi, oyi, yili, bajarish maqsadi. |
+| `PlanProduct` | `{{plan_product}}` | Reja uchun mahsulot aralashmasi maqsadi (avval bu SKU’larni itaring). |
+| `AgentPlan` | `{{agent_plan}}` | Per-agent haftalik takrorlanish — qaysi mijozlar qaysi hafta kunida. |
+| `OutletPlan` | `{{outlet_plan}}` | Per-sotuv nuqtasi oylik maqsad hajmi (sotuv maqsadi). |
+| `OutletFact` | `{{outlet_fact}}` | Haqiqiy sotuvlar — davr yopilishida buyurtma protsessori tomonidan toʻldiriladi. |
+| `DoPlanning` (eskirgan) | — | Legacy rejalashtirish modeli, faqat read-only tarix uchun saqlangan. |
 
-**CRUD UI:** `/planning/plan` and `/planning/outlet`. (Legacy `/settings/plan` is `.obsolete`.) Controllers: `planning/OutletController`, route-planning screens.
+**CRUD UI:** `/planning/plan` va `/planning/outlet`. (Legacy `/settings/plan` `.obsolete`.) Kontrollerlar: `planning/OutletController`, marshrut rejalashtirish ekranlari.
 
 **RBAC:** `operation.planning.plan`, `operation.planning.outlet`.
 
-**Cross-module reads:** the GPS module compares the agent's actual route against the plan; the daily-report engine flags missed visits; the manager dashboard shows fact-vs-plan deltas.
+**Cross-module oʻqishlar:** GPS moduli agentning haqiqiy marshrutini rejaga taqqoslaydi; kunlik hisobot motori oʻtkazib yuborilgan tashriflarni belgilaydi; menejer dashboardi fakt-vs-reja farqlarini koʻrsatadi.
 
-**Gotchas:**
-- `Plan.PLAN` is a comma-list of client IDs scheduled for the period. Editing a live plan mid-month renumbers visit-sequence indices the mobile app caches.
-- `AgentPlan` carries weekday flags as a bitfield string — bit 1 is Monday, bit 7 is Sunday. The mobile app expects exactly seven characters; shorter strings are treated as "no plan" and the client list disappears from the agent's screen.
-- `OutletPlan` is set at the start of the month and frozen on period-close. Changing it mid-month corrupts the dashboard's fact-vs-plan ratio.
+**Gotcha’lar:**
+- `Plan.PLAN` — davr uchun rejalashtirilgan mijoz ID’larining vergul-roʻyxati. Live rejani oyning oʻrtasida tahrirlash mobil ilova keshlaydigan tashrif ketma-ketligi indekslarini qayta raqamlaydi.
+- `AgentPlan` hafta kuni bayroqlarini bitfield satr sifatida olib yuradi — bit 1 dushanba, bit 7 yakshanba. Mobil ilova aniq yetti belgini kutadi; qisqa satrlar "reja yoʻq" sifatida koʻriladi va mijozlar roʻyxati agent ekranidan yoʻqoladi.
+- `OutletPlan` oy boshida oʻrnatiladi va davr-yopilishida muzlatiladi. Uni oy oʻrtasida oʻzgartirish dashboardning fakt-vs-reja nisbatini buzadi.
 
-## 13a. Bonus vs Skidka — when to use which
+## 13a. Bonus vs Skidka — qachon qaysi birini ishlatish
 
-Both engines look near-identical on disk. The rule of thumb sd-main operators use in practice:
+Ikkala motor diskda deyarli bir xil koʻrinadi. sd-main operatorlari amalda foydalanadigan asosiy qoida:
 
-- Pick **Bonus** when the trigger consumes inventory: "buy 10 bottles, get 1 free". The free unit goes onto the order as a zero-priced line and is decremented from stock.
-- Pick **Skidka** when nothing is gifted, only money: "buy 10 bottles, get 5 percent off". The discount is applied to the existing line — no extra stock movement.
-- Pick **Skidka type 10** (kit) over **Bonus type 10** (block) when the multi-product trigger does not gift a separate SKU.
-- A manager who wants to override pricing for one client (e.g. a strategic deal) should use `SkidkaManual` — not edit `Skidka` — so the override does not leak into other clients.
+- Trigger inventarni isteʼmol qilganda **Bonus**’ni tanlang: "10 shisha sotib oling, 1’ni bepul oling". Bepul birlik buyurtmaga nol narxli qator sifatida boradi va stockdan ayriladi.
+- Hech narsa sovgʻa qilinmaganda, faqat pul boʻlganda **Skidka**’ni tanlang: "10 shisha sotib oling, 5 foiz chegirma oling". Chegirma mavjud qatorga qoʻllaniladi — qoʻshimcha stock harakati yoʻq.
+- Koʻp-mahsulotli trigger alohida SKU sovgʻa qilmagan boʻlsa, **Bonus turi 10** (blok)’dan koʻra **Skidka turi 10** (kit)’ni tanlang.
+- Bitta mijoz uchun (masalan, strategik bitim) narxlashni bekor qilishni xohlaydigan menejer override boshqa mijozlarga sizib chiqmasligi uchun `Skidka`’ni tahrirlamasdan `SkidkaManual`’ni ishlatishi kerak.
 
-The materialised tables `BonusOrder` and `SkidkaOrder` carry an audit trail of which rule fired and what the engine computed. They are the first place to look when an agent complains about a "missing gift" or "wrong discount".
+`BonusOrder` va `SkidkaOrder` materialized jadvallari qaysi qoida ishlaganligi va motor nimani hisoblaganligi audit izini olib yuradi. Agent "yoʻqolgan sovgʻa" yoki "notoʻgʻri chegirma" haqida shikoyat qilganda birinchi qaragan joy.
 
-## 14. Migration tips (Excel and fresh-tenant seed)
+## 14. Migratsiya maslahatlari (Excel va yangi tenant urug‘i)
 
-When you bulk-load these tables (Excel import, `Smartup` sync, or `Smartup5x` from a sister tenant) keep this order:
+Bu jadvallarni bulk-yuklashda (Excel import, `Smartup` sync yoki egachi tenantdan `Smartup5x`) bu tartibga rioya qiling:
 
-1. **Filial first.** Create the branch row and its `FilialDetail` before anything else. Bad branch wiring corrupts every subsequent insert because `FilialBehavior` filters reads by the active branch.
-2. **Region then City then Territory.** Foreign-key chain. Cities reference regions; clients reference cities.
-3. **Currency, then PriceType, then Price.** PriceType requires a currency; Price requires a price type and a product.
-4. **TradeDirection then Product.** Products reference a trade direction.
-5. **ClientCategory, ClientClass, ClientChannel, ClientType.** All four must exist before clients are imported (clients reference all four).
-6. **Cashbox before Currency edits and before any finance import.** Cashbox creation is gated by currency.
-7. **Bonus and Skidka last.** Both reference product, client, currency, channel and city — they must be imported after every lookup is in place.
-8. **KPI templates and Visit plans last of all.** They reference agents (users) and clients which should already be loaded.
+1. **Avval Filial.** Hammasidan oldin filial qatorini va uning `FilialDetail`’ini yarating. Yomon filial ulanishi har bir keyingi qoʻshilishni buzadi, chunki `FilialBehavior` faol filial boʻyicha oʻqishlarni filtrlaydi.
+2. **Region keyin City keyin Territory.** Foreign-key zanjiri. Shaharlar regionlarga havola qiladi; mijozlar shaharlarga havola qiladi.
+3. **Currency, soʻngra PriceType, soʻngra Price.** PriceType valyuta talab qiladi; Price narx turi va mahsulotga muhtoj.
+4. **TradeDirection keyin Product.** Mahsulotlar savdo yoʻnalishiga havola qiladi.
+5. **ClientCategory, ClientClass, ClientChannel, ClientType.** Mijozlar import qilinmasdan oldin barcha toʻrttasi mavjud boʻlishi kerak (mijozlar barcha toʻrttasiga havola qiladi).
+6. **Cashbox Currency tahriridan oldin va har qanday moliya importidan oldin.** Cashbox yaratish valyuta tomonidan himoyalangan.
+7. **Bonus va Skidka oxirgi.** Ikkalasi ham mahsulot, mijoz, valyuta, kanal va shaharga havola qiladi — ular har bir lookup oʻrnatilgandan keyin import qilinishi kerak.
+8. **KPI shablonlari va Tashrif rejalari eng oxirida.** Ular allaqachon yuklangan boʻlishi kerak boʻlgan agentlar (foydalanuvchilar) va mijozlarga havola qiladi.
 
-Recommended sanity checks after a bulk load:
+Bulk yuklashdan keyin tavsiya etilgan tekshirishlar:
 
-- Run `Catalog::warmupAll()` to rebuild the cached product list — without this the mobile app sees stale price types.
-- Re-run `FilialComponent::invalidateCache()` after any `Filial` insert so the domain-to-branch resolver picks up the new row.
-- Open `/settings/priceType/admin` and confirm every active price type has at least one row in `Price` — empty price types silently fall back to manual mode in the mobile UI.
-- Run a dry order from the admin panel and confirm `Bonus`, `Skidka` and `MML` shapes evaluate as expected. Materialised tables (`BonusOrder`, `SkidkaOrder`) reveal which rules fired.
-- Sync a single agent device against the tenant and confirm `status_config.txt` substatuses load — a missing file silently disables the substatus dropdown rather than throwing.
-- Open the period-close screen and confirm one `KpiTask` row per agent per active template was generated.
+- Keshlangan mahsulotlar roʻyxatini qayta qurish uchun `Catalog::warmupAll()`’ni ishga tushiring — bunsiz mobil ilova eskirgan narx turlarini koʻradi.
+- Domain-to-branch resolver yangi qatorni olishi uchun har qanday `Filial` qoʻshilgandan keyin `FilialComponent::invalidateCache()`’ni qayta ishga tushiring.
+- `/settings/priceType/admin`’ni oching va har faol narx turi `Price`’da kamida bir qatorga ega ekanligini tasdiqlang — boʻsh narx turlari mobil UI’da jimgina qoʻlda rejimga qaytadi.
+- Admin paneldan dry buyurtmani ishga tushiring va `Bonus`, `Skidka` va `MML` shakllari kutilganidek baholanishini tasdiqlang. Materialized jadvallar (`BonusOrder`, `SkidkaOrder`) qaysi qoidalar ishlaganini ochib beradi.
+- Bitta agent qurilmasini tenantga sinxronlashtiring va `status_config.txt` sub-statuslari yuklanishini tasdiqlang — yetishmagan fayl sub-status dropdown’ni jimgina oʻchiradi.
+- Davr yopish ekranini oching va har faol shablon uchun har agent uchun bitta `KpiTask` qatori yaratilganligini tasdiqlang.
 
-Finally — when **seeding a new tenant** prefer cloning a known-good template tenant via the `Smartup5x` cross-tenant copier rather than crafting these tables by hand. The copier preserves all foreign-key references and re-prefixes `XML_ID` columns automatically. Hand-built tenants typically miss the `BonusOrder` / `SkidkaOrder` materialised tables which the runtime expects to exist (empty is fine, missing is not).
+Nihoyat — **yangi tenantni urugʻlashda** bu jadvallarni qoʻlda yaratishdan koʻra, `Smartup5x` cross-tenant copier orqali maʼlum-yaxshi shablon tenantni klonlashni afzal koʻring. Copier barcha foreign-key havolalarini saqlaydi va `XML_ID` ustunlarini avtomatik qayta prefiks qiladi. Qoʻlda qurilgan tenantlar odatda runtime mavjud deb kutgan `BonusOrder` / `SkidkaOrder` materialized jadvallarini oʻtkazib yuboradi (boʻsh yaxshi, yetishmagan emas).
 
-## 15. Quick-reference table — controllers and access strings
+## 15. Tez maʼlumotnoma — kontrollerlar va kirish satrlari
 
-| Group | Controller | Admin URL | Access string |
+| Guruh | Kontroller | Admin URL | Kirish satri |
 | --- | --- | --- | --- |
-| Price types | `PriceTypeController` | `/settings/priceType/admin` | `operation.settings.priceType` |
-| Prices (per product) | `PricesController` | `/settings/prices/index` | `operation.settings.price`, `operation.settings.changePrice` |
-| Currencies | `CurrencyController` | `/settings/currency/admin` | `operation.settings.currency` |
-| Cashboxes | (embedded in `clients/FinansController`) | `/clients/finans/*` | role-gated by `KASSIR`, `ACCESS_CASHBOX` flag |
-| Bonuses | `BonusController` | `/settings/bonus/admin` | `operation.settings.bonus` |
-| Discounts (rule) | `SkidkaController` | `/settings/skidka/admin` | `operation.settings.skidka` |
-| Discounts (manual) | `SkidkaManualController` | `/settings/skidkaManual/admin` | `operation.settings.skidkaManual` |
-| Trade direction | `TradeDirectionController` | `/settings/tradeDirection/admin` | `operation.settings.tradeDirection` |
-| Client channel | `ChannelController` | `/settings/channel/admin` | `operation.settings.channel` |
-| Client category | `ClientCategoryController` | `/settings/clientCategory/admin` | `operation.settings.clientCategory` |
-| Client class | `ClientClassController` | `/settings/clientClass/admin` | `operation.settings.clientClass` |
-| Client type | `ClientTypeController` | `/settings/clientType/admin` | `operation.settings.clientType` |
+| Narx turlari | `PriceTypeController` | `/settings/priceType/admin` | `operation.settings.priceType` |
+| Narxlar (per mahsulot) | `PricesController` | `/settings/prices/index` | `operation.settings.price`, `operation.settings.changePrice` |
+| Valyutalar | `CurrencyController` | `/settings/currency/admin` | `operation.settings.currency` |
+| Kassalar | (`clients/FinansController`’ga oʻrnatilgan) | `/clients/finans/*` | `KASSIR`, `ACCESS_CASHBOX` bayrogʻi bilan rol himoyalangan |
+| Bonuslar | `BonusController` | `/settings/bonus/admin` | `operation.settings.bonus` |
+| Chegirmalar (qoida) | `SkidkaController` | `/settings/skidka/admin` | `operation.settings.skidka` |
+| Chegirmalar (qoʻlda) | `SkidkaManualController` | `/settings/skidkaManual/admin` | `operation.settings.skidkaManual` |
+| Savdo yoʻnalishi | `TradeDirectionController` | `/settings/tradeDirection/admin` | `operation.settings.tradeDirection` |
+| Mijoz kanali | `ChannelController` | `/settings/channel/admin` | `operation.settings.channel` |
+| Mijoz kategoriyasi | `ClientCategoryController` | `/settings/clientCategory/admin` | `operation.settings.clientCategory` |
+| Mijoz klassi | `ClientClassController` | `/settings/clientClass/admin` | `operation.settings.clientClass` |
+| Mijoz turi | `ClientTypeController` | `/settings/clientType/admin` | `operation.settings.clientType` |
 | Region | `RegionController` | `/settings/region/admin` | `operation.settings.region` |
-| City | `CityController` | `/settings/city/admin` | `operation.settings.city` |
-| Filial | filial admin (staff module) | `/staff/filial/*` | head-office branch only |
-| Substatuses | `ParamsController` (params SPA) | `/settings/params/index` | `operation.settings.params` |
-| Product (VAT, IKPU) | `ProductController` and `ViewController` | `/settings/product/update` | `operation.settings.product` |
-| Bonus / Skidka (MML) | `BonusController`, `SkidkaController` | as above | as above |
-| KPI templates | `kpi/*` controllers | `/settings/kpi/*` | `operation.settings.kpi` |
-| Visit plan | `planning/OutletController` (and route planner) | `/planning/outlet/*` | `operation.planning.plan`, `operation.planning.outlet` |
+| Shahar | `CityController` | `/settings/city/admin` | `operation.settings.city` |
+| Filial | filial admin (staff moduli) | `/staff/filial/*` | faqat bosh ofis filiali |
+| Sub-statuslar | `ParamsController` (params SPA) | `/settings/params/index` | `operation.settings.params` |
+| Mahsulot (QQS, IKPU) | `ProductController` va `ViewController` | `/settings/product/update` | `operation.settings.product` |
+| Bonus / Skidka (MML) | `BonusController`, `SkidkaController` | yuqoridagidek | yuqoridagidek |
+| KPI shablonlari | `kpi/*` kontrollerlari | `/settings/kpi/*` | `operation.settings.kpi` |
+| Tashrif rejasi | `planning/OutletController` (va marshrut rejalovchi) | `/planning/outlet/*` | `operation.planning.plan`, `operation.planning.outlet` |
 
-## Related references
+## Bogʻliq maʼlumotnomalar
 
-- [Settings module overview](../../modules/settings.md)
-- [Global server toggles](./index.md)
-- [Filial concept](../../concepts/filial.md)
-- [Period close mechanics](../../concepts/period-close.md)
-- [KPI period close mechanics](../../concepts/period-close.md)
+- [Settings moduli umumiy maʼlumoti](../../modules/settings.md)
+- [Global server bayroqlari](./index.md)
+- [Filial konsepsiyasi](../../concepts/filial.md)
+- [Davrni yopish mexanikasi](../../concepts/period-close.md)
+- [KPI davr yopish mexanikasi](../../concepts/period-close.md)

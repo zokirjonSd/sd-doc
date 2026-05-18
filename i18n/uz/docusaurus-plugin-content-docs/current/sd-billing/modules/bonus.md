@@ -1,68 +1,70 @@
 ---
 sidebar_position: 8
-title: "bonus · Internal sales commissions"
-audience: Backend engineers, SalesDoctor finance / HR ops
-summary: 10 controllers, 32 actions. Quarterly bonus tier system for SalesDoctor's own sales staff — Bonus5 / Bonus6 tiers, mentor bonuses, KPI targets, leaderboards, team rollups and the payout report.
+title: "bonus · Ichki savdo komissiyalari"
+audience: Backend muhandislari, SalesDoctor moliya / HR operatsiyalari
+summary: 10 kontroller, 32 amal. SalesDoctor'ning o'z savdo xodimlari uchun choraklik bonus daraja tizimi — Bonus5 / Bonus6 darajalari, mentor bonuslari, KPI maqsadlari, liderlar jadvali, jamoa yig'malari va to'lov hisoboti.
 topics: [sd-billing, bonus, internal, quarterly, kpi, mentor, leaderboard, plan-sales]
 ---
 
-# `bonus` module
+# `bonus` moduli
 
-`sd-billing/protected/modules/bonus/` is the **internal commission
-ledger** for SalesDoctor's own sales staff. It is not a customer-facing
-feature — dealers do not see this module. It exists so HR and finance
-can calculate each quarter's payout to the people who sold licences to
-those dealers.
+`sd-billing/protected/modules/bonus/` — SalesDoctor'ning o'z savdo
+xodimlari uchun **ichki komissiya defteri**. Bu mijozga yo'naltirilgan
+xususiyat emas — dilerlar bu modulni ko'rmaydi. U HR va moliyaga
+har chorakda bu dilerlarga litsenziya sotgan odamlarga to'lovni
+hisoblash imkonini berish uchun mavjud.
 
-Two parallel tier schemes (`Bonus5` and `Bonus6`) run side-by-side
-because the formula changed once and the older tier survives for
-back-compat on legacy quarters. A mentor bonus rides on top for senior
-staff who supervise juniors. A KPI table sets the per-quarter target.
-A leaderboard ranks salesmen. A team rollup aggregates everything for
-managers. A separate `Quarters` table holds the period definitions and
-`PlanSales` holds the per-salesman targets used by all of the above.
+Ikkita parallel daraja sxemasi (`Bonus5` va `Bonus6`) yonma-yon ishlaydi,
+chunki formula bir marta o'zgargan va eski daraja eski choraklar uchun
+orqaga moslik uchun saqlanib qolgan. Kichik xodimlarni nazorat qiluvchi
+katta xodimlar uchun mentor bonusi yuqoridan boradi. KPI jadvali har
+chorakda maqsadni belgilaydi. Liderlar jadvali sotuvchilarni
+reytinglaydi. Jamoa yig'masi menejerlar uchun hammasini birlashtiradi.
+Alohida `Quarters` jadvali davr ta'riflarini saqlaydi va `PlanSales`
+yuqoridagilarning barchasi ishlatadigan sotuvchi bo'yicha maqsadlarni
+saqlaydi.
 
-## Why two tier controllers (Bonus5 + Bonus6)
+## Nima uchun ikkita daraja kontrolleri (Bonus5 + Bonus6)
 
 | | `Bonus5Controller` | `Bonus6Controller` |
 |---|---|---|
-| Origin | Original tier scheme (5-step ladder) | Revised tier scheme (6-step ladder) |
-| Activation window | Pre-2024 quarters | 2024-onward quarters |
-| Action shape | `actionIndex` + `actionGetDetail` | `actionIndex` + `actionGetDetail` |
-| Access constant | `operation.bonus.index3` | `operation.bonus.index4` |
-| Detail render | 9-month rolling window from `2022-08` | 9-month rolling window from a later anchor |
+| Kelib chiqishi | Asl daraja sxemasi (5-bosqichli) | Qayta ko'rilgan daraja sxemasi (6-bosqichli) |
+| Faollashtirish oynasi | 2024 dan oldingi choraklar | 2024 dan keyingi choraklar |
+| Amal shakli | `actionIndex` + `actionGetDetail` | `actionIndex` + `actionGetDetail` |
+| Kirish konstantasi | `operation.bonus.index3` | `operation.bonus.index4` |
+| Tafsilot renderi | `2022-08` dan boshlab 9 oylik aylanma oyna | Keyinroqdan boshlab 9 oylik aylanma oyna |
 
-The two controllers are intentionally near-identical — they branch on
-a tier formula constant inside `actionGetDetail`. Old quarters keep
-running through `Bonus5` so historical payouts reconcile against the
-formula they were paid under at the time.
+Ikkala kontroller atayin deyarli bir xil — ular `actionGetDetail`
+ichida daraja formulasi konstantasi bo'yicha shoxlanadi. Eski choraklar
+`Bonus5` orqali ishlashda davom etadi, shuning uchun tarixiy to'lovlar
+o'sha paytda to'langan formula bilan solishtiriladi.
 
-## Controller catalog
+## Kontroller katalogi
 
-10 controllers, 32 actions total. Sorted by action count:
+Jami 10 ta kontroller, 32 ta amal. Amallar soni bo'yicha tartiblangan:
 
-| Controller | Purpose | # actions |
+| Kontroller | Maqsadi | # amal |
 |---|---|---:|
-| `MentorController` | Mentor-bonus admin — attach / detach junior salesmen to a mentor, compute the override per mentor per quarter. | 6 |
-| `PlanSalesController` | Target setting — per-salesman, per-quarter plan rows (`amount`, `country`). Full CRUD. | 5 |
-| `QuartersController` | Period table — defines quarter rows (start, end, status). Full CRUD via Ajax forms. | 5 |
-| `TeamController` | Team-level rollup — manager view of all subordinates in one quarter. CRUD on team membership. | 4 |
-| `KpiController` | KPI targets per salesman per quarter — the goal column the tier formulas read. | 3 |
-| `Bonus5Controller` | Legacy 5-tier bonus ladder — older quarters' payouts. | 2 |
-| `Bonus6Controller` | Current 6-tier bonus ladder — current quarter payouts. | 2 |
-| `KpiLeaderController` | KPI leaderboard — ranking salesmen by KPI achievement %. | 2 |
-| `MentorKpiController` | Mentor KPI leaderboard — same shape, scoped to mentors only. | 2 |
-| `ReportController` | End-quarter payout report — single `actionCustomerSalesReport` Excel export. | 1 |
+| `MentorController` | Mentor-bonus admin — kichik sotuvchilarni mentorga biriktirish/ajratish, mentor bo'yicha har chorakda override hisoblash. | 6 |
+| `PlanSalesController` | Maqsadni belgilash — sotuvchi va chorak bo'yicha plan qatorlari (`amount`, `country`). To'liq CRUD. | 5 |
+| `QuartersController` | Davr jadvali — chorak qatorlarini (start, end, status) belgilaydi. Ajax formalar orqali to'liq CRUD. | 5 |
+| `TeamController` | Jamoa darajasidagi yig'ma — menejerning bir chorakdagi barcha qo'l ostidagilarni ko'rish. Jamoa a'zoligi bo'yicha CRUD. | 4 |
+| `KpiController` | Chorak bo'yicha har bir sotuvchi uchun KPI maqsadlari — daraja formulalari o'qiydigan maqsad ustuni. | 3 |
+| `Bonus5Controller` | Legacy 5-darajali bonus narvon — eski choraklar to'lovlari. | 2 |
+| `Bonus6Controller` | Joriy 6-darajali bonus narvon — joriy chorak to'lovlari. | 2 |
+| `KpiLeaderController` | KPI liderlar jadvali — sotuvchilarni KPI bajarish foizi bo'yicha reytinglash. | 2 |
+| `MentorKpiController` | Mentor KPI liderlar jadvali — bir xil shakl, faqat mentorlar uchun. | 2 |
+| `ReportController` | Chorak oxirida to'lov hisoboti — yagona `actionCustomerSalesReport` Excel eksport. | 1 |
 
-Source: `protected/modules/bonus/controllers/*Controller.php`. Action
-totals from `grep -c "public function action"`.
+Manba: `protected/modules/bonus/controllers/*Controller.php`. Amallar
+yig'indisi `grep -c "public function action"` dan.
 
-## Where the data flows
+## Ma'lumot qayerga oqadi
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant HR as Finance / HR
+  participant HR as Moliya / HR
   participant Q as QuartersController
   participant P as PlanSalesController
   participant K as KpiController
@@ -71,94 +73,96 @@ sequenceDiagram
   participant T as TeamController
   participant R as ReportController
 
-  HR->>Q: Define this-quarter row (start, end)
-  HR->>P: Set per-salesman plan target
-  HR->>K: Set per-salesman KPI target
-  Note over B,T: During the quarter — read-only views
-  HR->>B: Inspect tier progress per salesman
-  HR->>M: Attach junior salesmen to a mentor
-  HR->>T: View team rollup
-  Note over R: End of quarter
-  HR->>R: Export payout Excel for the finance team
+  HR->>Q: Joriy chorak qatorini aniqlash (start, end)
+  HR->>P: Sotuvchi bo'yicha plan maqsadini belgilash
+  HR->>K: Sotuvchi bo'yicha KPI maqsadini belgilash
+  Note over B,T: Chorak davomida — faqat o'qish uchun ko'rinishlar
+  HR->>B: Sotuvchi bo'yicha daraja taraqqiyotini tekshirish
+  HR->>M: Kichik sotuvchilarni mentorga biriktirish
+  HR->>T: Jamoa yig'masini ko'rish
+  Note over R: Chorak oxiri
+  HR->>R: Moliya jamoasi uchun to'lov Excel ni eksport qilish
 ```
 
-The data feed for every view is the `d0_payment` ledger filtered by
-`SALE_ID` (the salesman owning the dealer). The tier formula in
-`Bonus5Controller::actionGetDetail` and `Bonus6Controller::actionGetDetail`
-joins `Payment` against `Diler.SALE_ID` and bins amounts into the 9
-rolling months the UI displays.
+Har bir ko'rinish uchun ma'lumotlar manbai — `SALE_ID` (dilerga
+egalik qiluvchi sotuvchi) bo'yicha filtrlangan `d0_payment` defteri.
+`Bonus5Controller::actionGetDetail` va `Bonus6Controller::actionGetDetail`
+dagi daraja formulasi `Payment` ni `Diler.SALE_ID` bilan birlashtiradi
+va summalarni UI ko'rsatadigan 9 aylanma oyga ajratadi.
 
-## Top 3 controllers in detail
+## Top 3 kontroller tafsilotda
 
-### `MentorController` (6 actions)
+### `MentorController` (6 amal)
 
-Backs the mentor-bonus admin. A mentor (`User.ROLE = 8`) gets a
-percentage override on the bonus earned by every junior salesman
-attached to them, per quarter.
+Mentor-bonus admin'ni qo'llab-quvvatlaydi. Mentor (`User.ROLE = 8`)
+har chorakda unga biriktirilgan har bir kichik sotuvchi tomonidan
+qozonilgan bonusda foizli override oladi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Render the mentor admin Vue shell (`indexUpdate` view). |
-| `actionFilter` | Returns the mentor dropdown — `User` rows where `ROLE = 8 AND ACTIVE = 1`. |
-| `actionGetData` | Main data feed — joins `Payment`, `Diler`, `MonthMentor` for the chosen mentor + month range. |
-| `actionAttach` | Attach a single junior salesman to a mentor for a given month. |
-| `actionDetach` | Reverse — drop a junior from a mentor's roster for a month. |
-| `actionMultiAttach` | Bulk attach — many juniors to one mentor in one round-trip. |
+| `actionIndex` | Mentor admin Vue qobig'ini render qiladi (`indexUpdate` ko'rinishi). |
+| `actionFilter` | Mentor dropdown ni qaytaradi — `ROLE = 8 AND ACTIVE = 1` bo'lgan `User` qatorlari. |
+| `actionGetData` | Asosiy ma'lumotlar feedi — tanlangan mentor + oy oralig'i uchun `Payment`, `Diler`, `MonthMentor` ni birlashtiradi. |
+| `actionAttach` | Bir kichik sotuvchini mentorga berilgan oy uchun biriktirish. |
+| `actionDetach` | Aksincha — kichik sotuvchini mentor ro'yxatidan bir oy uchun olib tashlash. |
+| `actionMultiAttach` | Ommaviy biriktirish — bir round-tripda ko'p kichik sotuvchilarni bir mentorga. |
 
-Access constant: `operation.month.mentor`. The model that owns the
-mapping is `MonthMentor` — keyed by `(MENTOR_ID, SALESMAN_ID, MONTH)`.
+Kirish konstantasi: `operation.month.mentor`. Mapping ga egalik
+qiladigan model `MonthMentor` — `(MENTOR_ID, SALESMAN_ID, MONTH)` ga
+kalitlangan.
 
-### `PlanSalesController` (5 actions)
+### `PlanSalesController` (5 amal)
 
-Target-setting screen. Finance enters the expected sales volume each
-salesman should book in a given quarter. The tier formulas in
-`Bonus5/Bonus6` read these rows to compute achievement %.
+Maqsadni belgilash ekrani. Moliya har bir sotuvchining berilgan
+chorakda buyurtma qilishi kerak bo'lgan kutilgan savdo hajmini kiritadi.
+`Bonus5/Bonus6` dagi daraja formulalari bajarish foizini hisoblash
+uchun bu qatorlarni o'qiydi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Vue shell. |
-| `actionGetData` | List plan rows for the chosen quarter / country filter. |
-| `actionGetDataForForm` | Dropdown sources for the edit form (salesman, currency, country). |
-| `actionCreateOrUpdate` | Upsert a single plan row — keyed by `(salesman, quarter, country)`. |
-| `actionDelete` | Soft-delete a plan row. |
+| `actionIndex` | Vue qobig'i. |
+| `actionGetData` | Tanlangan chorak / davlat filtri uchun plan qatorlarini ro'yxatlash. |
+| `actionGetDataForForm` | Tahrirlash formasi uchun dropdown manbalari (sotuvchi, valyuta, davlat). |
+| `actionCreateOrUpdate` | Bir plan qatorini upsert — `(salesman, quarter, country)` ga kalitlangan. |
+| `actionDelete` | Plan qatorini yumshoq o'chirish. |
 
-`PlanSales` model rows are `(SALESMAN_ID, QUARTER_ID, COUNTRY_ID,
-AMOUNT)`. There is no per-month plan — the quarter is the smallest
-plan unit. Per-month achievement is derived by linear interpolation in
-the tier formula.
+`PlanSales` model qatorlari `(SALESMAN_ID, QUARTER_ID, COUNTRY_ID,
+AMOUNT)` dir. Oy bo'yicha plan yo'q — chorak eng kichik plan birligi.
+Oy bo'yicha bajarish daraja formulasidagi chiziqli interpolatsiya
+orqali olinadi.
 
-### `QuartersController` (5 actions)
+### `QuartersController` (5 amal)
 
-The period table. Every other controller in this module reads
-`Quarters` to know what "this quarter" means.
+Davr jadvali. Bu moduldagi har bir boshqa kontroller "bu chorak" nima
+ekanini bilish uchun `Quarters` ni o'qiydi.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | List all quarter rows. |
-| `actionReturnAjaxForm` | Render the create / edit modal partial. |
-| `actionCreateAjax` | Create a new quarter row. |
-| `actionUpdateAjax` | Edit an existing quarter — start, end, status. |
-| `actionDelete` | Remove a quarter (only if no `PlanSales` or `Payment` references it). |
+| `actionIndex` | Barcha chorak qatorlarini ro'yxatlash. |
+| `actionReturnAjaxForm` | Yaratish / tahrirlash modal partial ni render qilish. |
+| `actionCreateAjax` | Yangi chorak qatorini yaratish. |
+| `actionUpdateAjax` | Mavjud chorakni tahrirlash — start, end, status. |
+| `actionDelete` | Chorakni o'chirish (faqat agar unga `PlanSales` yoki `Payment` murojaat qilmasa). |
 
-The model is `Quarter` (table `d0_quarter`). Fields: `ID`, `NAME`,
-`DATE_START`, `DATE_END`, `STATUS`. Status drives whether the
-leaderboards / tier views show the row in the dropdown.
+Model — `Quarter` (jadval `d0_quarter`). Maydonlar: `ID`, `NAME`,
+`DATE_START`, `DATE_END`, `STATUS`. Status liderlar jadvali / daraja
+ko'rinishlari dropdownda bu qatorni ko'rsatishini boshqaradi.
 
-## Cross-module touchpoints
+## Boshqa modullar bilan aloqa nuqtalari
 
-### Reads (sd-billing default DB)
+### O'qishlar (sd-billing standart DB)
 
-| Controller family | Tables read |
+| Kontroller oilasi | O'qiladigan jadvallar |
 |---|---|
 | `Bonus5`, `Bonus6`, `KpiLeader`, `MentorKpi` | `d0_payment`, `d0_diler`, `d0_user`, `d0_quarter`, `d0_plan_sales`, `d0_kpi` |
 | `Mentor` | `d0_month_mentor`, `d0_payment`, `d0_diler`, `d0_user` |
 | `Team` | `d0_team`, `d0_user`, `d0_payment` |
-| `Kpi`, `PlanSales`, `Quarters` | their own master tables only |
-| `Report` | `d0_payment`, `d0_diler`, `d0_user`, `d0_quarter`, `d0_plan_sales` — joined into the Excel writer |
+| `Kpi`, `PlanSales`, `Quarters` | faqat o'z master jadvallari |
+| `Report` | `d0_payment`, `d0_diler`, `d0_user`, `d0_quarter`, `d0_plan_sales` — Excel writer ga birlashtirilgan |
 
-### Writes
+### Yozishlar
 
-| Controller | Writes to |
+| Kontroller | Qayerga yozadi |
 |---|---|
 | `PlanSalesController` | `d0_plan_sales` |
 | `QuartersController` | `d0_quarter` |
@@ -166,63 +170,66 @@ leaderboards / tier views show the row in the dropdown.
 | `MentorController` | `d0_month_mentor` |
 | `KpiController` | `d0_kpi` |
 
-None of these controllers write to `d0_payment` — payments come from
-the `operation.payment` flow. The bonus module is read-mostly against
-the payment ledger and write-only against its own config tables.
+Bu kontrollerlarning hech biri `d0_payment` ga yozmaydi — to'lovlar
+`operation.payment` oqimidan keladi. Bonus moduli to'lov defteriga
+nisbatan asosan o'qiydi va o'zining konfiguratsiya jadvallariga nisbatan
+faqat yozadi.
 
-### Touchpoints elsewhere
+### Boshqa joydagi aloqa nuqtalari
 
-- `DilerController::actionGetBonus` / `actionSaveBonus` in `dashboard`
-  attaches a per-dealer bonus override (e.g. a 5% discount on a
-  specific quarter) that the tier formula respects.
-- `DealerController::actionBonus` / `actionSaveBonus` in `dashboard`
-  is the equivalent screen for the Vue-based dealer admin.
-- `sd-cs` has its own `Bonus`, `BonusSale`, and `SummaryBonus`
-  reporting controllers — those are HQ rollups across dealers and are
-  separate from this internal-payout module. See the
-  [sd-cs report module](/docs/sd-cs/modules/report).
+- `dashboard` dagi `DilerController::actionGetBonus` / `actionSaveBonus`
+  diler bo'yicha bonus overrideni (masalan, ma'lum bir chorakda 5%
+  chegirma) biriktiradi, uni daraja formulasi hurmat qiladi.
+- `dashboard` dagi `DealerController::actionBonus` / `actionSaveBonus`
+  Vue asosidagi diler admin uchun ekvivalent ekran.
+- `sd-cs` o'zining `Bonus`, `BonusSale` va `SummaryBonus` hisobot
+  kontrollerlariga ega — bular dilerlar bo'ylab HQ yig'malari va bu
+  ichki to'lov modulidan ajralgan. [sd-cs report moduli](/docs/sd-cs/modules/report) ga qarang.
 
-## Gotchas
+## Tuzoqlar
 
-- **Two tier controllers, one URL family.** Pre-2024 quarters resolve
-  through `Bonus5Controller` (URL `/bonus/bonus5/*`), current quarters
-  through `Bonus6Controller` (URL `/bonus/bonus6/*`). The UI hides
-  the inactive one based on the quarter dropdown. Direct deep-links
-  to the wrong controller for the chosen quarter render zeros.
-- **Tier formulas read `Diler.SALE_ID`, not `Payment.SALE_ID`.** A
-  payment's salesman attribution comes from the dealer it credits.
-  Reassigning a dealer to a new salesman retroactively shifts every
-  past payment's bonus attribution — including closed quarters.
-  Finance keeps a manual log of `SALE_ID` changes outside the app.
-- **`MonthMentor` is per-month, not per-quarter.** The mentor mapping
-  is keyed by month, so a junior can be attached to mentor A in
-  January and mentor B in February inside the same quarter. The
-  leaderboard sums across the quarter — both mentors get a slice.
-- **`PlanSales.AMOUNT` is in the salesman's local currency.** Mixing
-  USD and UZS plans in one country filter produces a meaningless
-  total. The UI does not warn — the filter drop-down silently
-  combines them.
-- **`ReportController::actionCustomerSalesReport` is the only Excel
-  export in this module.** It re-computes the tier ladder in PHP from
-  scratch per request — no cached values. For a closed quarter the
-  numbers can drift if a back-dated payment lands after the original
-  payout was made. The export always reflects the current state of
-  `d0_payment`, not the state at quarter-close.
-- **`KpiLeader` and `MentorKpi` look identical but are not.**
-  `KpiLeader` ranks every salesman; `MentorKpi` ranks only `ROLE = 8`
-  mentors. Don't confuse them in the route map.
-- **Access constants are inconsistent across controllers.** Bonus5
-  uses `operation.bonus.index3`, Bonus6 uses `operation.bonus.index4`,
-  Mentor uses `operation.month.mentor`. There is no single
-  `operation.bonus.*` grant that opens the whole module. Each tier
-  needs its own row in `d0_access_operation`.
+- **Ikkita daraja kontrolleri, bitta URL oilasi.** 2024 dan oldingi
+  choraklar `Bonus5Controller` (URL `/bonus/bonus5/*`) orqali,
+  joriy choraklar `Bonus6Controller` (URL `/bonus/bonus6/*`) orqali
+  hal qilinadi. UI chorak dropdown asosida faol bo'lmaganini yashiradi.
+  Tanlangan chorak uchun noto'g'ri kontrollerga to'g'ridan-to'g'ri
+  chuqur havolalar nollarni render qiladi.
+- **Daraja formulalari `Diler.SALE_ID` ni o'qiydi, `Payment.SALE_ID`
+  emas.** To'lovning sotuvchiga atributsiyasi u kreditlanadigan
+  dilerdan keladi. Dilerni yangi sotuvchiga qayta tayinlash retroaktiv
+  ravishda har bir o'tgan to'lovning bonus atributsiyasini siljitadi —
+  yopiq choraklar bilan birga. Moliya ilova tashqarisida `SALE_ID`
+  o'zgarishlarining qo'lda jurnalini saqlaydi.
+- **`MonthMentor` — oy bo'yicha, chorak bo'yicha emas.** Mentor mapping
+  oy bo'yicha kalitlangan, shuning uchun kichik sotuvchi yanvarda
+  mentor A ga va fevralda mentor B ga bir chorak ichida biriktirilishi
+  mumkin. Liderlar jadvali chorak bo'ylab yig'adi — ikkala mentor ham
+  ulush oladi.
+- **`PlanSales.AMOUNT` sotuvchining mahalliy valyutasida.** Bir davlat
+  filtrida USD va UZS planlarini aralashtirish ma'nosiz jami beradi.
+  UI ogohlantirmaydi — filtr dropdown ularni jim ravishda birlashtiradi.
+- **`ReportController::actionCustomerSalesReport` bu moduldagi yagona
+  Excel eksport.** U har bir so'rovda daraja narvonini PHP da noldan
+  qayta hisoblaydi — keshlangan qiymatlar yo'q. Yopiq chorak uchun
+  asl to'lov amalga oshirilgandan keyin orqaga sanali to'lov kelsa
+  raqamlar siljishi mumkin. Eksport har doim `d0_payment` ning joriy
+  holatini aks ettiradi, chorak yopilishidagi holatini emas.
+- **`KpiLeader` va `MentorKpi` bir xil ko'rinadi, lekin emas.**
+  `KpiLeader` har bir sotuvchini reytinglaydi; `MentorKpi` faqat
+  `ROLE = 8` mentorlarni reytinglaydi. Marshrut xaritasida ularni
+  chalkashtirib yubormang.
+- **Kirish konstantalari kontrollerlar bo'ylab nomuvofiq.** Bonus5
+  `operation.bonus.index3` ni ishlatadi, Bonus6 `operation.bonus.index4`
+  ni, Mentor `operation.month.mentor` ni. Butun modulni ochadigan bitta
+  `operation.bonus.*` grant yo'q. Har bir darajaga `d0_access_operation`
+  da o'z qatori kerak.
 
-## See also
+## Shuningdek qarang
 
-- [`operation.payment` workflow](../workflows/operation-payment.md) — the
-  ledger the tier formulas read.
+- [`operation.payment` workflow](../workflows/operation-payment.md) —
+  daraja formulalari o'qiydigan defter.
 - [Domain model](../domain-model.md) — `Quarter`, `PlanSales`, `Kpi`,
-  `MonthMentor`, `Team` schemas.
-- [Balance & money math](../balance-and-money-math.md) — how
-  `Diler.BALANS` (the input to the tier formulas) is maintained.
-- Source: `protected/modules/bonus/controllers/`.
+  `MonthMentor`, `Team` sxemalari.
+- [Balance & money math](../balance-and-money-math.md) — `Diler.BALANS`
+  (daraja formulalariga kirish) qanday saqlanadi.
+- Manba: `protected/modules/bonus/controllers/`.

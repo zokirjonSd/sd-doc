@@ -1,49 +1,49 @@
 ---
 sidebar_position: 4
-title: Period close (month-end mechanics)
+title: Davrni yopish (oy oxiri mexanikasi)
 audience: All
-summary: End-to-end month-end choreography — how settings flips the close flag, how orders freeze, how KPI locks, how bonuses pay out, how the new month opens fresh.
+summary: Oy oxiri xoreografiyasi boshidan oxirigacha — sozlamalar yopish bayrog'ini qanday almashtiradi, buyurtmalar qanday muzlaydi, KPI qanday bloklanadi, bonuslar qanday to'lanadi, yangi oy qanday toza ochiladi.
 topics: [flow, cross-module, settings, orders, finans, payment, rating, report, period-close]
 ---
 
-# Period close
+# Davrni yopish
 
-Month-end is a coordinated cut-over across six modules. This page traces the choreography from the admin clicking **Save** on the Closed-day settings form to the new month's first agent visit.
+Oy oxiri oltita modul bo'ylab muvofiqlashtirilgan o'tish. Bu sahifa admin Yopilgan-kun sozlamalar formasida **Saqlash** ni bosishidan yangi oyning birinchi agent tashrifigacha xoreografiyani kuzatadi.
 
-## Purpose
+## Maqsadi
 
-At the end of every calendar month, the dealer must close the books. Orders older than the cut-off freeze: no edits to status, totals or lines are allowed. KPI evaluations are recomputed one last time and locked. Variable-pay bonuses are calculated against the locked KPI and posted to the payment journal. The next month opens with a clean balance carried forward.
+Har kalendar oyining oxirida diler kitoblarni yopishi kerak. Kesish sanasidan eski buyurtmalar muzlaydi: holat, jami yoki qatorlarni tahrirlash mumkin emas. KPI baholashlari oxirgi marta qayta hisoblanadi va bloklanadi. O'zgaruvchan to'lov bonuslari bloklangan KPIga qarshi hisoblanadi va to'lov jurnaliga joylashtiriladi. Keyingi oy keyingi keladigan toza balans bilan ochiladi.
 
-The conceptual definition of what "closed" means lives in [Period close (concept)](/docs/concepts/period-close). This page is the *operational* trace — which module reads which flag, in what order, with what failure modes.
+"Yopilgan" nima ma'noni anglatishi haqidagi kontseptual ta'rif [Davrni yopish (kontsepsiya)](/docs/concepts/period-close) da yashaydi. Bu sahifa *operatsion* iz — qaysi modul qaysi bayroqni o'qiydi, qanday tartibda, qanday muvaffaqiyatsizlik rejimlari bilan.
 
-The same mechanism handles *rolling close* (every order older than N days is read-only, rolls forward daily) and *hard close* (admin pins a specific date or day, anything before it is permanently read-only). Both write to the same `Closed` table.
+Xuddi shu mexanizm *aylanish yopilishi* (N kundan eski har bir buyurtma faqat o'qish uchun, har kuni oldinga aylanadi) va *qattiq yopilish* (admin aniq sanani yoki kunni mahkamlaydi, undan oldingi hamma narsa doimiy ravishda faqat o'qish uchun) ni boshqaradi. Ikkalasi ham xuddi shu `Closed` jadvaliga yozadi.
 
-## Modules involved
+## Ishtirok etgan modullar
 
-| Module | What it does in this flow | Key file path |
+| Modul | Bu oqimdagi vazifasi | Asosiy fayl yo'li |
 |---|---|---|
-| settings — Closed | The admin form that writes the `Closed` rows per-model | `protected/modules/settings/controllers/ClosedController.php` |
-| Closed (model) | Per-model freeze record: MODEL, DATE, DAY, ROLES | `protected/models/Closed.php` |
-| ServerSettings | Static helpers — `maxDaysBetweenDateAndDateLoad()` reads `limitDayChangeDateload` from per-tenant params | `protected/models/ServerSettings.php` |
-| orders | Order edit, create, delete paths check `Closed` and the rolling window | `protected/modules/orders/controllers/EditController.php`, `OrdersController.php` |
-| finans | Payments, expenses, cashbox movements check `Closed` | `protected/modules/finans/`, `protected/modules/clients/controllers/FinansController.php` |
-| payment | Bonus payout, approval flow, posts the bonus journal | `protected/modules/payment/controllers/ApprovalController.php` |
-| rating | Monthly KPI evaluation, freeze, bonus emission | `protected/modules/rating/` |
-| report / sd-cs report | Period reports — re-readable because Closed is enforced | `protected/modules/report/`, sd-cs `modules/report/` |
-| api3 (mobile) | Mobile order create blocked when the period is closed | `protected/modules/api3/controllers/OrderController.php` |
-| commands | Cron jobs that run between months (lot, queue, order restore) | `protected/commands/LotCommand.php`, `OrderCommand.php`, `QueueCommand.php` |
+| settings — Closed | Modul bo'yicha `Closed` qatorlarini yozadigan admin formasi | `protected/modules/settings/controllers/ClosedController.php` |
+| Closed (model) | Modul bo'yicha muzlatish yozuvi: MODEL, DATE, DAY, ROLES | `protected/models/Closed.php` |
+| ServerSettings | Statik yordamchilar — `maxDaysBetweenDateAndDateLoad()` per-tenant paramsdan `limitDayChangeDateload` ni o'qiydi | `protected/models/ServerSettings.php` |
+| orders | Buyurtmani tahrirlash, yaratish, o'chirish yo'llari `Closed` va aylanish oynasini tekshiradi | `protected/modules/orders/controllers/EditController.php`, `OrdersController.php` |
+| finans | To'lovlar, xarajatlar, kassa harakatlari `Closed` ni tekshiradi | `protected/modules/finans/`, `protected/modules/clients/controllers/FinansController.php` |
+| payment | Bonus to'lovi, tasdiqlash oqimi, bonus jurnalini joylashtiradi | `protected/modules/payment/controllers/ApprovalController.php` |
+| rating | Oylik KPI baholash, muzlatish, bonus chiqarish | `protected/modules/rating/` |
+| report / sd-cs report | Davr hisobotlari — `Closed` qo'llanilgani uchun qayta o'qish mumkin | `protected/modules/report/`, sd-cs `modules/report/` |
+| api3 (mobile) | Davr yopilganda mobil buyurtma yaratish bloklanadi | `protected/modules/api3/controllers/OrderController.php` |
+| commands | Oylar orasida ishlaydigan cron ishlari (lot, navbat, buyurtmani tiklash) | `protected/commands/LotCommand.php`, `OrderCommand.php`, `QueueCommand.php` |
 
-## End-to-end sequence
+## Boshidan oxirigacha ketma-ketlik
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Admin
-    actor Accountant
-    actor Manager
-    actor Agent
+    actor Admin as Admin
+    actor Accountant as Hisobchi
+    actor Manager as Menejer
+    actor Agent as Agent
     participant Set as settings Closed
-    participant CT as Closed table
+    participant CT as Closed jadvali
     participant SS as ServerSettings
     participant Ord as orders
     participant Fin as finans
@@ -52,240 +52,240 @@ sequenceDiagram
     participant Rep as report / sd-cs
     participant Mob as api3 mobile
 
-    Note over Admin,Set: Last day of month — admin opens close-day form
-    Admin->>Set: navigate /settings/closed
-    Set->>CT: load existing rows for this filial
-    Admin->>Set: choose by_date or by_day per model
-    Admin->>Set: assign ROLES that can still edit (admin only)
-    Admin->>Set: Save
-    Set->>CT: upsert one row per checked MODEL
-    Set->>CT: delete rows for unchecked MODELs
+    Note over Admin,Set: Oyning oxirgi kuni — admin yopish-kun formasini ochadi
+    Admin->>Set: /settings/closed ga o'tish
+    Set->>CT: bu filial uchun mavjud qatorlarni yuklash
+    Admin->>Set: modul bo'yicha by_date yoki by_day tanlash
+    Admin->>Set: hali tahrirlay oladigan ROLES tayinlash (faqat admin)
+    Admin->>Set: Saqlash
+    Set->>CT: belgilangan har bir MODEL uchun bitta qator upsert
+    Set->>CT: belgilanmagan MODELlar uchun qatorlarni o'chirish
 
-    Note over SS,Ord: Rolling window is independent — read from params on every edit
+    Note over SS,Ord: Aylanish oynasi mustaqil — har bir tahrirlashda paramsdan o'qiladi
     Ord->>SS: maxDaysBetweenDateAndDateLoad
-    SS->>SS: read params limitDayChangeDateload (default 21)
-    Ord->>Ord: reject edit if abs(date - dateload) over window
+    SS->>SS: params limitDayChangeDateload ni o'qish (sukut bo'yicha 21)
+    Ord->>Ord: agar abs(date - dateload) oynadan kattaroq bo'lsa tahrirni rad etish
 
-    Note over Accountant,Rat: Accountant runs settlement before locking finance
-    Accountant->>Fin: reconcile cashbox per filial
-    Accountant->>Rat: trigger month-end KPI evaluation
-    Rat->>Rat: pull actuals from Visit / Audit / Order
-    Rat->>Rat: pick MARK..MARK7 tier per task
-    Rat->>Pay: emit bonus amount per agent
-    Pay->>Pay: ApprovalController gates the journal post
-    Pay->>Fin: post bonus journal entry
+    Note over Accountant,Rat: Hisobchi moliyani bloklashdan oldin hisob-kitobni ishga tushiradi
+    Accountant->>Fin: filial bo'yicha kassani solishtirish
+    Accountant->>Rat: oy oxiri KPI baholashini ishga tushirish
+    Rat->>Rat: Visit / Audit / Order dan haqiqiyni olib chiqish
+    Rat->>Rat: vazifa bo'yicha MARK..MARK7 darajasini tanlash
+    Rat->>Pay: har agent uchun bonus summasini chiqarish
+    Pay->>Pay: ApprovalController jurnal postini boshqaradi
+    Pay->>Fin: bonus jurnali yozuvini joylashtirish
 
-    Note over Admin,CT: After settlement — admin pins the hard close
-    Admin->>Set: choose by_date 2026-04-30
+    Note over Admin,CT: Hisob-kitobdan keyin — admin qattiq yopilishni mahkamlaydi
+    Admin->>Set: by_date 2026-04-30 ni tanlash
     Set->>CT: Closed.MODEL=order, DATE=2026-04-30
     Set->>CT: Closed.MODEL=finans, DATE=2026-04-30
-    Set->>CT: Closed.MODEL=purchase, exchange, etc.
+    Set->>CT: Closed.MODEL=purchase, exchange va boshqalar
 
-    Note over Manager,Mob: From this point — edits to closed rows fail
-    Manager->>Ord: try to edit April order
-    Ord->>CT: lookup Closed for MODEL=order
-    CT-->>Ord: DATE >= order DATE — locked
-    Ord-->>Manager: 403 or validation error
+    Note over Manager,Mob: Bu nuqtadan keyin — yopilgan qatorlarni tahrirlash muvaffaqiyatsiz tugaydi
+    Manager->>Ord: aprel buyurtmasini tahrirlashga urinish
+    Ord->>CT: MODEL=order uchun Closed ni qidirish
+    CT-->>Ord: DATE >= order DATE — bloklangan
+    Ord-->>Manager: 403 yoki tekshirish xatosi
 
-    Agent->>Mob: try to post backdated order
-    Mob->>CT: lookup Closed
-    CT-->>Mob: locked
-    Mob-->>Agent: rejected at API layer
+    Agent->>Mob: orqaga sanalangan buyurtmani yuborishga urinish
+    Mob->>CT: Closed ni qidirish
+    CT-->>Mob: bloklangan
+    Mob-->>Agent: API qatlamida rad etildi
 
-    Note over Rep,Admin: New month opens fresh — reports stay reproducible
-    Admin->>Rep: re-run April report
-    Rep->>CT: confirms April locked
-    Rep->>Rep: returns identical numbers every run
+    Note over Rep,Admin: Yangi oy toza ochiladi — hisobotlar takrorlanadigan bo'lib qoladi
+    Admin->>Rep: aprel hisobotini qayta ishga tushirish
+    Rep->>CT: aprel bloklanganligini tasdiqlaydi
+    Rep->>Rep: har ishga tushirishda bir xil raqamlarni qaytaradi
 ```
 
-## Phase-by-phase narrative
+## Bosqichma-bosqich tavsif
 
-### Phase 1 — Pre-close housekeeping (last 2 or 3 days of month)
+### Bosqich 1 — Yopishdan oldingi uy-ro'zg'or (oyning oxirgi 2 yoki 3 kuni)
 
-Before the admin locks anything, ops walks a checklist:
+Admin hech narsani bloklashdan oldin, ops ro'yxat bo'yicha o'tadi:
 
-- Every agent has synced (no devices stuck offline). Mobile sync flow is in [sync flow QA](/docs/quality/mobile/sync-flow).
-- Every order in pending status has been promoted or cancelled. Pending orders that stay in `STATUS = 1` get carried forward to the next month — they are not locked, only frozen if backdated.
-- Every defect, return and replace is resolved. Defects on closed periods are rejected (see [Defect vs reject](/docs/concepts/defect-vs-reject)).
-- Cashbox per filial is reconciled — payment receipts match `Order.PAID`.
+- Har bir agent sinxronlashdi (oflayn tiqilib qolgan qurilmalar yo'q). Mobil sinxronlash oqimi [sinxronlash oqimi QA](/docs/quality/mobile/sync-flow) da.
+- pending holatdagi har bir buyurtma ko'tarildi yoki bekor qilindi. `STATUS = 1` da qoladigan pending buyurtmalar keyingi oyga olib o'tiladi — ular bloklanmaydi, faqat orqaga sanalangan bo'lsa muzlatiladi.
+- Har bir brak, qaytarish va almashtirish hal qilindi. Yopilgan davrlardagi braklar rad etiladi (qarang [Brak vs qaytarish](/docs/concepts/defect-vs-reject)).
+- Filial bo'yicha kassa solishtirildi — to'lov kvitansiyalari `Order.PAID` ga mos keladi.
 
-The rolling-window check (`ServerSettings::maxDaysBetweenDateAndDateLoad`, default 21 days, sourced from `Yii::app()->params['limitDayChangeDateload']`) has been quietly rejecting edits more than 21 days back the whole month. The hard close is additive on top of that.
+Aylanish-oynasi tekshiruvi (`ServerSettings::maxDaysBetweenDateAndDateLoad`, sukut bo'yicha 21 kun, `Yii::app()->params['limitDayChangeDateload']` dan manba) butun oy davomida 21 kundan oldingi tahrirlarni jim ravishda rad etib kelgan. Qattiq yopilish bu yuqorida qo'shimcha.
 
-### Phase 2 — Settlement run (rating to payment to finans)
+### Bosqich 2 — Hisob-kitob ishga tushirish (ratingdan paymentga finansga)
 
-Before pinning the hard close, the accountant triggers month-end. Rating walks every active `Kpi` row whose `DATE_FROM..DATE_TO` covers the closing month:
+Qattiq yopilishni mahkamlashdan oldin, hisobchi oy oxirini ishga tushiradi. Rating yopilayotgan oyni qamrab oluvchi `DATE_FROM..DATE_TO` bo'lgan har bir aktiv `Kpi` qatori bo'ylab o'tadi:
 
-- Pulls actuals from `Visit`, `Audit`, `Order`, `Finans`.
-- For each `KpiTask`, picks the bonus tier — the highest `MARK..MARK7` threshold the actual exceeded.
-- Writes the bonus amount on the task.
+- `Visit`, `Audit`, `Order`, `Finans` dan haqiqiyni olib chiqadi.
+- Har bir `KpiTask` uchun bonus darajasini tanlaydi — haqiqiy oshib o'tgan eng yuqori `MARK..MARK7` chegarasi.
+- Vazifaga bonus summasini yozadi.
 
-Payment then walks each agent's bonus total. `ApprovalController` (see `protected/modules/payment/controllers/ApprovalController.php`) gates the journal post — a second approver must sign. On approve, finans posts a cashbox-out movement on the payout date (typically the 10th of the following month).
+Payment keyin har bir agentning bonus jamisi bo'ylab o'tadi. `ApprovalController` (qarang `protected/modules/payment/controllers/ApprovalController.php`) jurnal postini boshqaradi — ikkinchi tasdiqlovchi imzolashi kerak. Tasdiqlashda finans to'lov sanasida (odatda keyingi oyning 10-kunida) kassa-tashqi harakatini joylashtiradi.
 
-The variable-pay journal post must complete *before* hard-close, because once finans is locked the journal cannot accept rows dated inside the locked window.
+O'zgaruvchan to'lov jurnali posti qattiq-yopilishdan *oldin* tugashi kerak, chunki finans bloklangach jurnal bloklangan oyna ichida sanalangan qatorlarni qabul qila olmaydi.
 
-### Phase 3 — Hard close write (settings)
+### Bosqich 3 — Qattiq yopilish yozuvi (settings)
 
-Admin opens `/settings/closed`. The form lets them set, per model:
+Admin `/settings/closed` ni ochadi. Forma ularga modul bo'yicha o'rnatishga imkon beradi:
 
-- `by_date` — a specific cutoff date (e.g. 2026-04-30). Everything on or before is locked.
-- `by_day` — a relative "N days back" (e.g. 30). Recomputed daily.
-- `ROLES` — comma-separated roles that may still edit (typically only role 1 — admin).
-- `DESCRIPTION` — free-text reason.
+- `by_date` — aniq kesish sanasi (masalan, 2026-04-30). Bu sanada yoki undan oldin hamma narsa bloklangan.
+- `by_day` — nisbiy "N kun orqaga" (masalan, 30). Har kuni qayta hisoblanadi.
+- `ROLES` — vergul bilan ajratilgan, hali tahrirlay oladigan rollar (odatda faqat 1-rol — admin).
+- `DESCRIPTION` — sabab uchun erkin matn.
 
-`ClosedController::actionIndex` iterates the seven canonical models:
+`ClosedController::actionIndex` ettita kanonik modul bo'ylab iteratsiya qiladi:
 
-- `order` — Sale: orders, replaces, returns
-- `finans` — Cashbox: payments and expenses
-- `purchase` — Warehouse: goods receipts
-- `exchange` — Warehouse: stock transfers
-- `corrector` — Warehouse: stock corrections
-- `excretion` — Warehouse: write-offs
-- `purchase_refund` — Warehouse: supplier returns
+- `order` — Savdo: buyurtmalar, almashtirishlar, qaytarishlar
+- `finans` — Kassa: to'lovlar va xarajatlar
+- `purchase` — Ombor: mol qabul qilish
+- `exchange` — Ombor: qoldiq o'tkazmalari
+- `corrector` — Ombor: qoldiq tuzatishlari
+- `excretion` — Ombor: hisobdan chiqarish
+- `purchase_refund` — Ombor: yetkazib beruvchiga qaytarishlar
 
-For each checked model it upserts a `Closed` row; for each unchecked model it deletes any pre-existing row. The table is per-filial — `Closed extends BaseFilial`.
+Belgilangan har bir modul uchun u `Closed` qatorini upsert qiladi; belgilanmagan har bir modul uchun har qanday oldindan mavjud qatorni o'chiradi. Jadval har-filial — `Closed extends BaseFilial`.
 
-### Phase 4 — Enforcement on edit paths
+### Bosqich 4 — Tahrirlash yo'llarida qo'llash
 
-Every write-side controller that touches a closable model consults `Closed` before persisting:
+Yopilishi mumkin bo'lgan modulga teguvchi har bir yozuv tomonidagi kontroller saqlashdan oldin `Closed` bilan maslahatlashadi:
 
-- `orders/EditController` — `actionEdit`, `actionLines`, `actionStatus` all call `ServerSettings::maxDaysBetweenDateAndDateLoad()` first, then check `Closed.DATE` against the order's `DATE`.
-- `orders/OrdersController` — the bulk-edit and bulk-status paths use `Yii::app()->params['limitDayChangeDateload']` directly with `time() - $accessTime` math.
-- `clients/FinansController` and `clients/ShipperFinansController` — payment edit, refund.
-- `finans/ConsumptionController` — expense entry.
-- `payment/ApprovalController` — bonus journal.
-- `onlineOrder/PaymentController` — partner-side payment.
-- `api3/OrderController` — mobile order create or edit; rejection lands on the device as an API error.
+- `orders/EditController` — `actionEdit`, `actionLines`, `actionStatus` avval `ServerSettings::maxDaysBetweenDateAndDateLoad()` ni chaqiradi, keyin buyurtmaning `DATE` ga qarshi `Closed.DATE` ni tekshiradi.
+- `orders/OrdersController` — bulk-edit va bulk-status yo'llari `Yii::app()->params['limitDayChangeDateload']` ni `time() - $accessTime` matematikasi bilan to'g'ridan-to'g'ri ishlatadi.
+- `clients/FinansController` va `clients/ShipperFinansController` — to'lov tahriri, qaytarish.
+- `finans/ConsumptionController` — xarajat kiritish.
+- `payment/ApprovalController` — bonus jurnali.
+- `onlineOrder/PaymentController` — hamkor tomonidagi to'lov.
+- `api3/OrderController` — mobil buyurtma yaratish yoki tahrirlash; rad etish qurilmaga API xatosi sifatida tushadi.
 
-If `Closed` rejects, the controller returns a validation error like *"Order is in closed period — cannot edit"*. Reports continue to read these rows; only writes are blocked.
+Agar `Closed` rad etsa, kontroller *"Buyurtma yopilgan davrda — tahrirlab bo'lmaydi"* kabi tekshirish xatosini qaytaradi. Hisobotlar bu qatorlarni o'qishda davom etadi; faqat yozuvlar bloklangan.
 
-### Phase 5 — Carry-forward
+### Bosqich 5 — Olib o'tish
 
-Pending orders (`STATUS = 1`) in the closing month *do not* get auto-closed. They:
+Yopilayotgan oydagi pending buyurtmalar (`STATUS = 1`) *avtomatik yopilmaydi*. Ular:
 
-- Stay in their original month for reporting (April pending order remains an April order).
-- Are still editable for the limited subset of fields that do not break ledger consistency (e.g. delivery date), provided their `DATE` is inside the rolling window or the order's row is not yet covered by `Closed`.
-- Get billed to the carry-forward bucket in the next month's opening balance.
+- Hisobot uchun o'zlarining asl oyida qoladi (aprel pending buyurtmasi aprel buyurtmasi bo'lib qoladi).
+- Reestr muvofiqligini buzmaydigan cheklangan maydonlar to'plami uchun hali tahrirlanadigan (masalan, yetkazib berish sanasi), `DATE` ulari aylanish oynasi ichida yoki buyurtma qatori hali `Closed` bilan qoplanmagan bo'lsa.
+- Keyingi oyning ochilish balansida olib o'tish chelagiga hisoblanadi.
 
-Stock side: `LotCommand` cron runs between months to fold lots forward (see [Lot management concept](/docs/concepts/lot-management)).
+Stok tomoni: `LotCommand` cron oylar orasida lotlarni oldinga yig'ish uchun ishlaydi (qarang [Lot boshqaruvi kontsepsiyasi](/docs/concepts/lot-management)).
 
-### Phase 6 — KPI freeze
+### Bosqich 6 — KPI muzlatish
 
-Once the hard close is in place, the rating module's monthly evaluation is final. The `Kpi` row is locked from the controller side — `KpiNewController` will refuse to re-evaluate a month whose `Closed.MODEL = order` row covers its `DATE_TO`. KPI exports (PDF, Excel) re-read the locked data and must be reproducible.
+Qattiq yopilish o'rnatilgach, rating modulining oylik baholashi yakuniy. `Kpi` qatori kontroller tomonidan bloklanadi — `KpiNewController` `Closed.MODEL = order` qatori uning `DATE_TO` ni qamrab oluvchi oyni qayta baholashni rad etadi. KPI eksportlari (PDF, Excel) bloklangan ma'lumotlarni qayta o'qiydi va takrorlanadigan bo'lishi kerak.
 
-### Phase 7 — Bonus payout (payment journal posts to finans)
+### Bosqich 7 — Bonus to'lovi (payment jurnali finans ga joylanadi)
 
-Whether bonus is paid on the last day of the closing month or in early next month depends on dealer policy. Either way, the journal posting must respect both:
+Bonus yopilayotgan oyning oxirgi kunida yoki keyingi oyning boshida to'lanishi dilerlik siyosatiga bog'liq. Har qanday holatda jurnal postlash ikkalasini ham hurmat qilishi kerak:
 
-- The `Closed.MODEL = finans` cutoff — payout date cannot fall before it.
-- The rolling window — if more than 21 days have elapsed since the agent's accrual, manual override (admin role) is required.
+- `Closed.MODEL = finans` kesish — to'lov sanasi undan oldin bo'lishi mumkin emas.
+- Aylanish oynasi — agar agentning hisoblashidan 21 kundan ko'p o'tgan bo'lsa, qo'lda bekor qilish (admin roli) talab qilinadi.
 
-### Phase 8 — Reports
+### Bosqich 8 — Hisobotlar
 
-`report` (sd-main) and sd-cs `modules/report/` re-read live rows on every page load. Period close does not create a snapshot — it relies on the absence of writes to make the data reproducible. A report for April run on May 1 and May 31 should return identical numbers; if they do not, something bypassed `Closed` (usually an admin override).
+`report` (sd-main) va sd-cs `modules/report/` har sahifa yuklanishida jonli qatorlarni qayta o'qiydi. Davrni yopish snapshot yaratmaydi — u ma'lumotlarni takrorlanadigan qilish uchun yozuvlarning yo'qligiga tayanadi. 1-mayda va 31-mayda ishga tushirilgan aprel uchun hisobot bir xil raqamlarni qaytarishi kerak; agar yo'q bo'lsa, nimadir `Closed` ni chetlab o'tdi (odatda admin bekor qilish).
 
-### Phase 9 — New month opens
+### Bosqich 9 — Yangi oy ochiladi
 
-No code path "opens" a month explicitly. The new month is simply the rows with `DATE` after the closure cutoff. The first agent visit on May 1 lands on a new `Visit` row (`PLANED = 1` via the planner cron) and the first order writes to `{{order}}` without consulting `Closed` (May is not covered).
+Hech qanday kod yo'li oyni aniq "ochmaydi". Yangi oy shunchaki yopilish kesish sanasidan keyin `DATE` bo'lgan qatorlar. 1-maydagi birinchi agent tashrifi yangi `Visit` qatoriga tushadi (`PLANED = 1` rejalashtiruvchi cron orqali) va birinchi buyurtma `Closed` bilan maslahatlashmasdan `{{order}}` ga yoziladi (may qoplanmagan).
 
-## State changes
+## Holat o'zgarishlari
 
-State of one Order row as the month closes around it, plus sibling-table states.
+Oy uning atrofida yopilganda bitta Order qatorining holati, plyus qardosh-jadval holatlari.
 
-| Phase | Order row | Closed table | Kpi row | payment journal |
+| Bosqich | Order qatori | Closed jadvali | Kpi qatori | payment jurnali |
 |---|---|---|---|---|
-| 1 — open month | STATUS variable; editable | rows from last close | active for current month | not yet posted |
-| 2 — settlement run | unchanged | unchanged | actuals computed, tier picked | pending approval |
-| 3 — hard close write | unchanged | new rows: order, finans, purchase, etc. with DATE = 2026-04-30 | unchanged | unchanged |
-| 4 — edit attempt | rejected at controller | row blocks the edit | unchanged | unchanged |
-| 5 — pending carry-fwd | STATUS = 1; row kept in April | unchanged | unchanged | unchanged |
-| 6 — KPI freeze | unchanged | unchanged | locked — no re-eval | bonus amount stable |
-| 7 — bonus payout | unchanged | finans cutoff respected | unchanged | journal posted dated after cutoff |
-| 8 — report re-run | unchanged | confirms April locked | unchanged | unchanged |
-| 9 — new month | new May order writes freely | April rows still locked | new Kpi for May created | next month's bonus accrues |
+| 1 — ochiq oy | STATUS o'zgaruvchan; tahrirlanadigan | oxirgi yopilishdan qatorlar | joriy oy uchun aktiv | hali joylashtirilmagan |
+| 2 — hisob-kitob ishga tushirildi | o'zgarmagan | o'zgarmagan | haqiqiy hisoblandi, daraja tanlandi | tasdiqlash kutilmoqda |
+| 3 — qattiq yopilish yozuvi | o'zgarmagan | yangi qatorlar: order, finans, purchase va boshqalar DATE = 2026-04-30 bilan | o'zgarmagan | o'zgarmagan |
+| 4 — tahrirga urinish | kontrollerda rad etildi | qator tahrirni bloklaydi | o'zgarmagan | o'zgarmagan |
+| 5 — pending olib o'tish | STATUS = 1; qator aprelda saqlandi | o'zgarmagan | o'zgarmagan | o'zgarmagan |
+| 6 — KPI muzlatish | o'zgarmagan | o'zgarmagan | bloklangan — qayta baholash yo'q | bonus summasi barqaror |
+| 7 — bonus to'lovi | o'zgarmagan | finans kesish hurmat qilingan | o'zgarmagan | jurnal kesish sanasidan keyin sanalangan postlangan |
+| 8 — hisobotni qayta ishga tushirish | o'zgarmagan | aprel bloklanganligini tasdiqlaydi | o'zgarmagan | o'zgarmagan |
+| 9 — yangi oy | yangi may buyurtmasi erkin yoziladi | aprel qatorlari hali bloklangan | may uchun yangi Kpi yaratildi | keyingi oy bonusi hisoblanadi |
 
-State of the `Closed` row itself:
+`Closed` qatorining o'zining holati:
 
-| Column | Example | Meaning |
+| Ustun | Misol | Ma'no |
 |---|---|---|
-| MODEL | order | Which model class the row freezes |
-| DATE | 2026-04-30 | Hard date — on or before this is locked |
-| DAY | 30 | Or, rolling — N days back from today |
-| ROLES | 1 | Comma-separated role IDs that may still edit |
-| DESCRIPTION | April hard close | Free-text reason |
-| CREATE_AT, UPDATE_AT, CREATE_BY, UPDATE_BY | audit timestamps | who and when |
+| MODEL | order | Qatorni qaysi model klassi muzlatadi |
+| DATE | 2026-04-30 | Qattiq sana — bu sanada yoki undan oldin bloklangan |
+| DAY | 30 | Yoki aylanish — bugundan N kun orqaga |
+| ROLES | 1 | Vergul bilan ajratilgan rol IDlari hali tahrirlay oladi |
+| DESCRIPTION | Aprel qattiq yopilish | Sabab uchun erkin matn |
+| CREATE_AT, UPDATE_AT, CREATE_BY, UPDATE_BY | audit vaqt tamg'alari | kim va qachon |
 
-## Failure modes and recovery
+## Muvaffaqiyatsizlik rejimlari va tiklash
 
-### Period closed before all agents have synced
+### Barcha agentlar sinxronlamasdan oldin davr yopildi
 
-Same as the [Visit-to-KPI flow](./visit-to-kpi) failure mode — a device offline since the 28th uploads on the 2nd. The visits land on a closed Visit window but `Closed.MODEL = order` blocks any *order* writes dated in April. Audit-only payloads pass because `audit` is not on the seven-model list. Recovery: extend the close cutoff by a day or two, or accept the late visits will miss the KPI roll-up.
+[Visit-to-KPI oqimi](./visit-to-kpi) muvaffaqiyatsizlik rejimi bilan bir xil — 28-kundan beri oflayn qurilma 2-kunda yuklanadi. Tashriflar yopilgan Visit oynasiga tushadi, lekin `Closed.MODEL = order` aprelda sanalangan har qanday *order* yozuvlarini bloklaydi. Faqat-audit yuklari o'tadi, chunki `audit` yetti-modul ro'yxatida emas. Tiklash: yopilish kesish sanasini bir yoki ikki kunga uzaytiring, yoki kech tashriflar KPI yig'imini o'tkazib yuborishini qabul qiling.
 
-### Bonus journal cannot post — finans closed too early
+### Bonus jurnali joylasha olmaydi — finans juda erta yopildi
 
-If the admin sets `Closed.MODEL = finans` to 2026-04-30 *before* the bonus journal posts, `payment/ApprovalController` will fail validation. Recovery: open finans temporarily (delete the row), post the journal, re-create the row. Audit-trail is intact because both writes are stamped.
+Agar admin bonus jurnali joylashtirilishidan *oldin* `Closed.MODEL = finans` ni 2026-04-30 ga o'rnatsa, `payment/ApprovalController` tekshirishni muvaffaqiyatsiz qiladi. Tiklash: finans ni vaqtincha oching (qatorni o'chiring), jurnalni joylashtiring, qatorni qayta yarating. Audit-iz buzilmagan, chunki ikkala yozuv ham vaqt tamg'asi bilan.
 
-### Two close definitions disagree
+### Ikki yopilish ta'rifi rozi emas
 
-The rolling window (per-tenant `limitDayChangeDateload`) and the hard close (`Closed` row) are independent. A 21-day rolling window plus an open `Closed` table means today minus 21 days is locked; a 60-day rolling window plus `Closed.DATE = 2026-04-30` means everything in April is locked but March is editable. Most dealers want both. Document the policy.
+Aylanish oynasi (har-tenant `limitDayChangeDateload`) va qattiq yopilish (`Closed` qatori) mustaqil. 21-kunlik aylanish oynasi plyus ochiq `Closed` jadval bugun minus 21 kun bloklangan deganidir; 60-kunlik aylanish oynasi plyus `Closed.DATE = 2026-04-30` aprelda hamma narsa bloklangan, lekin mart tahrirlanadigan deganidir. Aksariyat dilerlar ikkalasini ham xohlaydi. Siyosatni hujjatlashtiring.
 
-### Reports return different numbers on consecutive runs
+### Hisobotlar ketma-ket ishga tushirishlarda turli raqamlarni qaytaradi
 
-If two consecutive runs of the same April report disagree, an admin has bypassed `Closed`. The admin path goes through controller code with role 1; the bypass is intentional but should be logged. Look at `Closed.UPDATE_BY` and the order's `UPDATE_AT` to identify what changed.
+Agar aprel hisobotining ikki ketma-ket ishga tushirilishi rozi bo'lmasa, admin `Closed` ni chetlab o'tdi. Admin yo'li 1-rol bilan kontroller kodi orqali o'tadi; chetlab o'tish ataylab, ammo loglanishi kerak. Nima o'zgarganini aniqlash uchun `Closed.UPDATE_BY` va buyurtmaning `UPDATE_AT` ga qarang.
 
-### Mobile app keeps trying to post a closed-period order
+### Mobil ilova yopilgan davr buyurtmasini yuborishga harakat qilishda davom etadi
 
-The mobile app does not have visibility into the dealer's `Closed` table. It keeps retrying on the next sync cycle. The agent sees a generic "sync failed" toast. Recovery: surface the close-date in the agent's app config so the device suppresses backdated submissions. Until then, ops resolves manually.
+Mobil ilovaning dilerning `Closed` jadvaliga ko'rinishi yo'q. U keyingi sinxronlash siklida qayta urinishda davom etadi. Agent umumiy "sinxronlash muvaffaqiyatsiz" tostni ko'radi. Tiklash: yopilish-sanasini agentning ilova konfiguratsiyasida ko'rsating, shunda qurilma orqaga sanalangan yuborishlarni bostiradi. Shu paytgacha ops qo'lda hal qiladi.
 
-### KPI templates edited after close
+### Yopilishdan keyin KPI shablonlari tahrirlandi
 
-If an admin edits a `KpiTaskTemplate` (changes a `MARK` threshold) *after* close, the live data still reads the new threshold but the locked `KpiTask` row keeps the old bonus amount — until somebody clicks "recalculate" and gets rejected by the `Closed` check. The system is consistent but confusing. Mitigation: lock template edits behind admin-only and document the rule that templates are versioned by date, not by edit.
+Agar admin yopilishdan *keyin* `KpiTaskTemplate` ni (`MARK` chegarasini o'zgartirsa) tahrirlasa, jonli ma'lumotlar yangi chegarani o'qishda davom etadi, lekin bloklangan `KpiTask` qatori eski bonus summasini saqlaydi — kimdir "qayta hisoblash" ni bosib `Closed` tekshiruvi tomonidan rad etilmaguncha. Tizim izchil, lekin chalkash. Yumshatish: shablon tahrirlarini faqat admin orqasida bloklash va shablonlar tahrirlash bo'yicha emas, sana bo'yicha versiyalanadi degan qoidani hujjatlashtirish.
 
-### Period close not propagated to sd-cs
+### Davr yopilishi sd-cs ga tarqalmadi
 
-sd-cs read-replicas pull from sd-main but the `Closed` rows are per-filial. If a sd-cs report aggregates across filials whose close dates differ, the "April" total mixes locked and partially-open data. Recovery: filter sd-cs reports by *all filials closed* — or accept the lag.
+sd-cs read-replicalari sd-main dan tortadi, lekin `Closed` qatorlari har-filial. Agar sd-cs hisoboti yopilish sanalari farq qiladigan filiallar bo'ylab yig'sa, "aprel" jami bloklangan va qisman-ochiq ma'lumotlarni aralashtiradi. Tiklash: sd-cs hisobotlarini *barcha filiallar yopilgan* bo'yicha filtrlang — yoki kechikishni qabul qiling.
 
-### Forgetting purchase or exchange in the seven-model list
+### Yetti-modul ro'yxatida purchase yoki exchange ni unutish
 
-The Closed form covers seven models but stock adjustments via direct SQL (rare, admin-only) bypass it. Audit logs catch this if anyone is watching. Recovery: avoid direct SQL; route every write through the controllers.
+Closed forma yetti modulni qamrab oladi, lekin to'g'ridan-to'g'ri SQL orqali (kam, faqat admin) qoldiq tuzatishlari uni chetlab o'tadi. Audit loglari kuzatayotgan kishi bo'lsa buni ushlaydi. Tiklash: to'g'ridan-to'g'ri SQLdan qoching; har bir yozuvni kontrollerlar orqali yo'naltiring.
 
-## Timing — a typical month-end calendar
+## Vaqt — oddiy oy oxiri kalendari
 
-For a dealer running on rolling-21-day plus monthly hard close:
+rolling-21-day plyus oylik qattiq yopilish bo'yicha ishlaydigan diler uchun:
 
-| Day | Event |
+| Kun | Hodisa |
 |---|---|
-| -3 (28th of closing month) | Ops checklist starts; all field staff push final sync. |
-| -2 (29th) | Reconcile cashbox per filial; resolve all pending defects. |
-| -1 (30th) | Last day for agent visits to land in this month's KPI. |
-| 0 (1st of next month) | Settlement run — rating evaluates KPI, payment emits bonus. |
-| +1 (2nd) | Bonus journal approved by second approver. |
-| +2 (3rd) | Hard close written — `Closed.MODEL = order, finans, purchase, exchange, corrector, excretion, purchase_refund` all pinned to the last day of the closing month. |
-| +5 (6th) | Auditor spot-check; manager dashboard reviewed; any straggler corrections requested before lock. |
-| +10 (11th) | Bonus payout day — finans cashbox-out movement posts. |
-| +15 (16th) | Period reports distributed to HQ via sd-cs. |
+| -3 (yopilayotgan oyning 28-kuni) | Ops ro'yxati boshlanadi; barcha dala xodimlari yakuniy sinxronlashni amalga oshiradi. |
+| -2 (29-kun) | Filial bo'yicha kassani solishtirish; barcha pending braklarni hal qilish. |
+| -1 (30-kun) | Agent tashriflarining bu oyning KPIsiga tushishi uchun oxirgi kun. |
+| 0 (keyingi oyning 1-kuni) | Hisob-kitob ishga tushirish — rating KPIni baholaydi, payment bonusni chiqaradi. |
+| +1 (2-kun) | Bonus jurnali ikkinchi tasdiqlovchi tomonidan tasdiqlandi. |
+| +2 (3-kun) | Qattiq yopilish yozildi — `Closed.MODEL = order, finans, purchase, exchange, corrector, excretion, purchase_refund` hammasi yopilayotgan oyning oxirgi kuniga mahkamlangan. |
+| +5 (6-kun) | Auditor spot-tekshirish; menejer dashboard ko'rib chiqildi; bloklashdan oldin har qanday kechiqqan tuzatishlar so'raldi. |
+| +10 (11-kun) | Bonus to'lash kuni — finans kassa-tashqi harakati joylashadi. |
+| +15 (16-kun) | Davr hisobotlari sd-cs orqali HQga tarqaltirildi. |
 
-Dealers vary — some close on the 1st and pay on the 10th, others close on the 5th and pay on the 15th. The mechanics are the same.
+Dilerlar farq qiladi — ba'zilari 1-kunda yopiladi va 10-kunda to'laydi, boshqalari 5-kunda yopiladi va 15-kunda to'laydi. Mexanika bir xil.
 
-## Interaction with sync flow
+## Sinxronlash oqimi bilan o'zaro ta'sir
 
-The mobile sync flow (see [sync flow QA](/docs/quality/mobile/sync-flow)) does not consult `Closed`; it pushes all queued payloads as they come in. The server-side controller is the gate. This means:
+Mobil sinxronlash oqimi (qarang [sinxronlash oqimi QA](/docs/quality/mobile/sync-flow)) `Closed` bilan maslahatlashmaydi; u kelganidek barcha navbatdagi yuklarni push qiladi. Server tomonidagi kontroller darvoza. Bu shuni anglatadi:
 
-- An agent's queued April-29 order, uploaded on May 4, lands cleanly *if* April is not yet hard-closed.
-- The same payload uploaded on May 6 (after hard close) is rejected with a sync-error toast.
-- Recovery: extend the hard-close cutoff window past the worst-case sync lag, or manually relax the close row for an hour to drain the queue, then re-close.
+- Agentning navbatga qo'yilgan aprel-29 buyurtmasi, 4-mayda yuklangan, agar aprel hali qattiq-yopilmagan bo'lsa, *toza* tushadi.
+- Xuddi shu yuk 6-mayda (qattiq yopilishdan keyin) yuklanganda sinxronlash xatosi tosti bilan rad etiladi.
+- Tiklash: qattiq-yopilish kesish oynasini eng yomon sinxronlash kechikishidan uzoqlashtiring, yoki navbatni bo'shatish uchun yopilish qatorini bir soatga qo'lda bo'shating, keyin qayta yoping.
 
-## See also
+## Shuningdek qarang
 
-- [Period close concept](/docs/concepts/period-close) — what closed *means*.
-- [Visit to KPI flow](./visit-to-kpi.md) — the upstream agent flow whose roll-up freezes here.
-- [Defect vs reject](/docs/concepts/defect-vs-reject) — defect rules on closed periods.
-- [KPI](/docs/concepts/kpi) — the bonus model that locks at close.
-- [Lot management](/docs/concepts/lot-management) — stock carry-forward across months.
-- [Settings module](/docs/modules/settings-access-staff)
-- [Server toggles and period close — QA workflow](/docs/quality/settings/server-toggles-and-period-close)
-- [Settlement — QA workflow](/docs/quality/finans/settlement)
-- [Manual correction — QA workflow](/docs/quality/finans/manual-correction)
-- Source files:
+- [Davrni yopish kontsepsiyasi](/docs/concepts/period-close) — yopilgan nimani *anglatadi*.
+- [Visit to KPI oqimi](./visit-to-kpi.md) — bu yerda yig'imi muzlaydi oldingi agent oqimi.
+- [Brak vs qaytarish](/docs/concepts/defect-vs-reject) — yopilgan davrlardagi brak qoidalari.
+- [KPI](/docs/concepts/kpi) — yopilishda bloklanadigan bonus modeli.
+- [Lot boshqaruvi](/docs/concepts/lot-management) — oylar bo'ylab stokni olib o'tish.
+- [Settings moduli](/docs/modules/settings-access-staff)
+- [Server tugmalari va davrni yopish — QA workflow](/docs/quality/settings/server-toggles-and-period-close)
+- [Hisob-kitob — QA workflow](/docs/quality/finans/settlement)
+- [Qo'lda tuzatish — QA workflow](/docs/quality/finans/manual-correction)
+- Manba fayllar:
   - `protected/modules/settings/controllers/ClosedController.php`
   - `protected/models/Closed.php`
   - `protected/models/ServerSettings.php`

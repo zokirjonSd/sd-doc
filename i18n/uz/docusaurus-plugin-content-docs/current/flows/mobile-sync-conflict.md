@@ -1,312 +1,308 @@
 ---
 sidebar_position: 5
-title: Mobile sync conflict resolution
+title: Mobil sinxronlash nizolarini hal qilish
 audience: ops, dev, support
-summary: How the SalesDoctor mobile app reconciles offline work with the server when the same client, order, or stock state has changed on both sides.
+summary: Bir xil mijoz, buyurtma yoki qoldiq holati ikkala tomonda o'zgargan bo'lsa, SalesDoctor mobil ilovasi oflayn ishni server bilan qanday solishtiradi.
 topics: [sync, api3, orders, clients, stock, audit, conflict-resolution]
 ---
 
-## Purpose
+## Maqsadi
 
-A field agent on a SalesDoctor mobile device routinely works offline. Visits are
-logged, orders are written, photos are taken, and client edits are queued
-locally. When the phone re-establishes connectivity, the agent's queue is
-flushed to the server through the `api3` HTTP endpoints. By the time the queue
-flushes, the same entities may have moved on the server side: an office user
-may have edited the same client, another agent may have already shipped from
-the same stock, or the same mobile-generated order ID may already exist
-because an earlier retry already landed.
+SalesDoctor mobil qurilmasida dala agenti muntazam ravishda oflayn ishlaydi. Tashriflar
+yoziladi, buyurtmalar tuziladi, suratlar olinadi va mijoz tahrirlari mahalliy
+ravishda navbatga qo'yiladi. Telefon ulanishni qayta tiklaganda, agentning navbati
+`api3` HTTP endpointlari orqali serverga yuboriladi. Navbat yuborilgunga qadar
+xuddi shu obyektlar server tomonida harakatlanishi mumkin: ofis foydalanuvchisi
+xuddi shu mijozni tahrirlagan bo'lishi mumkin, boshqa agent allaqachon o'sha qoldiqdan
+jo'natgan bo'lishi mumkin, yoki xuddi shu mobil tomonidan yaratilgan buyurtma IDsi
+allaqachon mavjud bo'lishi mumkin, chunki oldingi qayta urinish allaqachon yetib kelgan.
 
-This flow documents how the sync layer detects those collisions, which side
-wins for each entity, where the idempotency record lives, and what an operator
-or support engineer can do when the automatic resolution is not what the
-business wants.
+Ushbu oqim sinxronlash qatlami ushbu to'qnashuvlarni qanday aniqlashini,
+har bir obyekt uchun qaysi tomon g'alaba qozonishini, idempotentlik yozuvi qayerda yashashini
+va avtomatik hal qilish biznes xohlagan narsa bo'lmasa, operator yoki qo'llab-quvvatlash
+muhandisi nima qila olishini hujjatlashtiradi.
 
-## Projects and modules involved
+## Ishtirok etgan loyihalar va modullar
 
-| Project / Module | Role in this flow | Key file path |
+| Loyiha / Modul | Bu oqimdagi roli | Asosiy fayl yo'li |
 | --- | --- | --- |
-| sd-main / `api3` | Receives mobile batch POSTs, runs the dedup check, applies the change | `protected/modules/api3/controllers/OrderController.php` |
-| sd-main / `api3` | Expeditor delivery confirmations and consignment edits | `protected/modules/api3/controllers/ExpeditorController.php` |
-| sd-main / `api3` | Client create and client update from mobile | `protected/modules/api3/controllers/ClientController.php` |
-| sd-main / `api3` | Auditor visit and photo posts | `protected/modules/api3/controllers/AuditorController.php` |
-| sd-main / `sync` | Lightweight per-tenant sync helpers (config and lookups) | `protected/modules/sync/SyncModule.php` |
-| sd-main / models | Idempotency journal keyed by device, day, mobile order ID | `protected/models/SyncLog.php` |
-| sd-main / `orders` | Server-side order model and status machine | `protected/models/Order.php` |
-| sd-main / `clients` | Client model that is the target of merge-style updates | `protected/models/Client.php` |
-| sd-main / `stock` | Stock and lot models that gate fulfilment | `protected/models/StoreDetail.php` |
-| sd-main / `audit` | Visit and photo write paths from mobile | `protected/models/Visit.php`, `protected/models/Photo.php` |
+| sd-main / `api3` | Mobil batch POSTlarini qabul qiladi, dedup tekshiruvini bajaradi, o'zgarishni qo'llaydi | `protected/modules/api3/controllers/OrderController.php` |
+| sd-main / `api3` | Ekspeditor yetkazib berish tasdiqlari va konsignatsiya tahrirlari | `protected/modules/api3/controllers/ExpeditorController.php` |
+| sd-main / `api3` | Mobildan mijoz yaratish va mijoz yangilash | `protected/modules/api3/controllers/ClientController.php` |
+| sd-main / `api3` | Auditor tashrif va suratlar postlari | `protected/modules/api3/controllers/AuditorController.php` |
+| sd-main / `sync` | Yengil tenant-bo'yicha sinxronlash yordamchilari (konfiguratsiya va qidirish) | `protected/modules/sync/SyncModule.php` |
+| sd-main / modellar | Qurilma, kun, mobil buyurtma IDsi bilan kalitlangan idempotentlik jurnali | `protected/models/SyncLog.php` |
+| sd-main / `orders` | Server tomonidagi buyurtma modeli va holat mashinasi | `protected/models/Order.php` |
+| sd-main / `clients` | Merge-uslubidagi yangilanishlarning maqsadi bo'lgan mijoz modeli | `protected/models/Client.php` |
+| sd-main / `stock` | Bajarishni nazorat qiladigan qoldiq va lot modellari | `protected/models/StoreDetail.php` |
+| sd-main / `audit` | Mobildan tashrif va suratlar yozish yo'llari | `protected/models/Visit.php`, `protected/models/Photo.php` |
 
-## End-to-end sequence
+## Boshidan oxirigacha ketma-ketlik
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant App as Mobile app (offline queue)
-    participant Net as Connectivity
-    participant Api as sd-main api3 controller
-    participant Log as SyncLog table
-    participant Domain as Order / Client / Stock models
-    participant Audit as Audit log
+    participant App as Mob. ilova (oflayn navbat)
+    participant Net as Ulanish
+    participant Api as sd-main api3 kontroller
+    participant Log as SyncLog jadvali
+    participant Domain as Order / Client / Stock modellari
+    participant Audit as Audit jurnali
 
-    App->>Net: connectivity restored
-    Net->>Api: POST batch with mobileOrderId, deviceToken
-    Api->>Log: delete stale "wait" rows older than 20s
-    Api->>Log: SELECT by DAY, DEVICE_TOKEN, MOBILE_ORDER_ID
-    alt no row exists
+    App->>Net: ulanish tiklandi
+    Net->>Api: mobileOrderId, deviceToken bilan POST batch
+    Api->>Log: 20s dan eski eskirgan "wait" qatorlarini o'chirish
+    Api->>Log: DAY, DEVICE_TOKEN, MOBILE_ORDER_ID bo'yicha SELECT
+    alt qator mavjud emas
         Api->>Log: INSERT status=expOrderWait
-        Api->>Domain: apply create/update (status-gated)
-        Domain-->>Api: success or domain error
-        Api->>Log: UPDATE status=expOrderSuccess, fill ORDER_ID
-        Api-->>App: response item ok=true
-    else row exists with status=expOrderWait
-        Api->>Api: sleep(1) and die — prior request still in flight
-        Api-->>App: empty body, app retries later
-    else row exists with status=expOrderSuccess
-        Api->>Api: skip domain work, treat as already synced
-        Api-->>App: response item ok=true (idempotent replay)
+        Api->>Domain: create/update qo'llash (holat tekshirilgan)
+        Domain-->>Api: muvaffaqiyat yoki domen xatosi
+        Api->>Log: UPDATE status=expOrderSuccess, ORDER_IDni to'ldirish
+        Api-->>App: javob elementi ok=true
+    else qator status=expOrderWait bilan mavjud
+        Api->>Api: sleep(1) va die — oldingi so'rov hali yo'lda
+        Api-->>App: bo'sh tana, ilova keyinroq qayta urinadi
+    else qator status=expOrderSuccess bilan mavjud
+        Api->>Api: domen ishini o'tkazib yuborish, allaqachon sinxronlangan deb hisoblash
+        Api-->>App: javob elementi ok=true (idempotent qayta o'ynash)
     end
 
-    Note over Api,Domain: For Client and Visit, the DOMAIN step<br/>also checks server timestamps and applies<br/>last-write-wins or server-wins per field.
-    Api->>Audit: write visit / photo / status change
+    Note over Api,Domain: Client va Visit uchun DOMAIN bosqichi<br/>shuningdek server vaqt tamg'alarini tekshiradi va<br/>maydon bo'yicha last-write-wins yoki server-wins ni qo'llaydi.
+    Api->>Audit: tashrif / surat / holat o'zgarishini yozish
 ```
 
-## The idempotency key
+## Idempotentlik kaliti
 
-The compound key `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)` is the only thing
-standing between "agent retried" and "agent created two orders". The fields
-come from these sources:
+Kompozit kalit `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)` — "agent qayta urindi" va
+"agent ikkita buyurtma yaratdi" o'rtasida turgan yagona narsa. Maydonlar
+ushbu manbalardan keladi:
 
-- `DAY` — server-side `date("Y-m-d")` at the moment the controller runs.
-  Rolling over midnight resets the key space. A retry that crosses midnight
-  is therefore treated as a new write — by design, because the mobile app is
-  not expected to retry indefinitely across day boundaries without operator
-  involvement.
-- `DEVICE_TOKEN` — issued at login, persisted in the mobile keystore. It
-  changes when the user logs out and back in, when the app is reinstalled,
-  or when the user signs in on a different handset. All three of those
-  scenarios are valid "fresh start" signals, which is why the token rotation
-  is allowed to defeat dedup.
-- `MOBILE_ORDER_ID` — a UUID-ish string generated on the device when the
-  order, client, or visit is first created locally. The same value is sent
-  on every retry of the same item, even across app restarts.
+- `DAY` — kontroller ishlayotgan paytdagi server tomonidagi `date("Y-m-d")`.
+  Yarim tundan o'tish kalit maydonini qayta tiklaydi. Yarim tunni kesib o'tadigan qayta urinish
+  shuning uchun yangi yozuv sifatida qaraladi — bu dizayn bo'yicha, chunki mobil ilova
+  operator aralashuvisiz kun chegaralari bo'ylab cheksiz qayta urinish kutilmaydi.
+- `DEVICE_TOKEN` — kirishda berilgan, mobil keystorda saqlangan. U
+  foydalanuvchi chiqib qayta kirgan, ilova qayta o'rnatilgan yoki foydalanuvchi
+  boshqa telefonda kirganda o'zgaradi. Bu uchta stsenariy
+  haqiqiy "yangi boshlash" signallari, shuning uchun token rotatsiyasiga
+  dedupni mag'lub etishga ruxsat beriladi.
+- `MOBILE_ORDER_ID` — buyurtma, mijoz yoki tashrif mahalliy ravishda birinchi marta
+  yaratilganda qurilmada yaratilgan UUIDga o'xshash satr. Bir xil qiymat har bir qayta
+  urinishida, hatto ilova qayta ishga tushirilganda ham yuboriladi.
 
-The `STATUS` column then narrates the lifecycle of one item:
-`expOrderWait` while domain work is in progress, `expOrderSuccess` once the
-domain write commits. The Order controller uses `success` instead of
-`expOrderSuccess`, and the Client controller uses the literal `client`
-string in `STATUS`; the controllers do not share a constant.
+`STATUS` ustuni keyin bir elementning hayot tsiklini tasvirlaydi:
+domen ishi davom etayotganda `expOrderWait`, domen yozuvi qabul qilinganda
+`expOrderSuccess`. Order kontrolleri `expOrderSuccess` o'rniga `success` ishlatadi,
+va Client kontrolleri `STATUS` da literal `client` satrini ishlatadi; 
+kontrollerlar konstantani baham ko'rmaydi.
 
-## Phase-by-phase narrative
+## Bosqichma-bosqich tavsif
 
-1. **Queue flush.** The mobile app keeps an outbox of POST bodies per endpoint
+1. **Navbatni yuborish.** Mobil ilova endpoint bo'yicha POST tanalari outboxini saqlaydi
    (`expeditor/save`, `order/save`, `client/save`, `auditor/visit`,
-   `photo/upload`). When the radio comes back, each outbox is replayed in
-   batches. Every item carries the same `deviceToken` (issued at login) and a
-   client-generated `mobileOrderId` (or `client_id`, `visit_id`) that is stable
-   across retries.
+   `photo/upload`). Radio qaytganda, har bir outbox batchlarda qayta ijro etiladi.
+   Har bir element xuddi shu `deviceToken` (kirishda berilgan) va qayta urinishlar
+   bo'ylab barqaror mijoz tomonidan yaratilgan `mobileOrderId` (yoki `client_id`,
+   `visit_id`) olib yuradi.
 
-2. **Stale-row sweep.** Each controller opens by deleting rows from
-   `sync_log` that match `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)`, are older than
-   20 seconds, and are not in the final `expOrderSuccess` / `success` state.
-   This protects against orphan rows left behind by a network drop mid-write
-   that would otherwise wedge future retries.
+2. **Eskirgan qatorlarni tozalash.** Har bir kontroller `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)`
+   ga mos keladigan, 20 soniyadan eski va yakuniy `expOrderSuccess` / `success`
+   holatida bo'lmagan `sync_log` qatorlarini o'chirish bilan ochiladi.
+   Bu kelajakdagi qayta urinishlarni to'sib qo'yadigan tarmoq tushishidan keyin qoldirilgan
+   yetim qatorlardan himoya qiladi.
 
-3. **Dedup lookup.** The controller selects from `sync_log` keyed by the same
-   three columns. The result drives the branch:
-   - **No row** — first time the server is hearing about this item. Insert a
-     `expOrderWait` (or `success` for client/visit) row and proceed.
-   - **`expOrderWait` younger than 120 seconds** — a previous request is still
-     mid-flight. The handler `sleep(1)` and `die()` so the app retries shortly.
-   - **`expOrderWait` older than 120 seconds** — the prior request died.
-     Delete the wait row and treat as new.
-   - **`expOrderSuccess` / `success`** — already applied. Skip domain work and
-     return the success envelope. The mobile app sees `status: 1, ok: true`
-     and clears the outbox entry.
+3. **Dedup qidirish.** Kontroller xuddi shu uchta ustun bo'yicha kalitlangan `sync_log`
+   dan tanlaydi. Natija filialni boshqaradi:
+   - **Qator yo'q** — server bu element haqida birinchi marta eshitayapti. Yangi
+     `expOrderWait` (yoki mijoz/tashrif uchun `success`) qatorini kiritib davom eting.
+   - **120 soniyadan yosh `expOrderWait`** — oldingi so'rov hali
+     yo'lda. Ishlovchi `sleep(1)` va `die()` ni amalga oshiradi, shunda ilova tezda qayta urinadi.
+   - **120 soniyadan eski `expOrderWait`** — oldingi so'rov o'lgan.
+     Wait qatorini o'chiring va yangi sifatida ko'rib chiqing.
+   - **`expOrderSuccess` / `success`** — allaqachon qo'llanilgan. Domen ishini o'tkazib
+     yuboring va muvaffaqiyat konvertini qaytaring. Mobil ilova `status: 1, ok: true`
+     ni ko'radi va outbox yozuvini tozalaydi.
 
-4. **Domain write under guard.** When the controller crosses into the domain
-   step, it re-checks server-side invariants before mutating:
-   - For an order delivery, the server requires `Order.STATUS == 2` (waiting
-     delivery). If a different expeditor or status is in place, the response
-     is `status: 3` with a localized error message and the wait row is
-     **kept** (so the app stops retrying and surfaces the error to the user).
-   - For a client edit, the controller compares `Client.UPDATED_AT` to the
-     `client.updatedAt` field from the mobile payload. Field-by-field merge:
-     phone, address, GPS, and contact name are server-wins if the server
-     timestamp is newer; everything else is last-write-wins.
-   - For stock-affecting writes (delivery, defect, replace), `StoreDetail`
-     re-reads current quantities under a transaction. A short stock condition
-     yields `status: 3` and a "stock changed" error rather than committing a
-     negative balance.
+4. **Himoya ostida domen yozuvi.** Kontroller domen bosqichiga o'tganda,
+   mutatsiyadan oldin server tomonidagi invariantlarni qayta tekshiradi:
+   - Buyurtmani yetkazib berish uchun server `Order.STATUS == 2` (yetkazib berishni
+     kutmoqda) ni talab qiladi. Boshqa ekspeditor yoki holat o'rnatilgan bo'lsa, javob
+     mahalliylashtirilgan xato xabari bilan `status: 3` va wait qatori
+     **saqlanadi** (shunda ilova qayta urinishni to'xtatadi va xatoni foydalanuvchiga ko'rsatadi).
+   - Mijozni tahrirlash uchun kontroller `Client.UPDATED_AT` ni mobil yukidagi
+     `client.updatedAt` maydoni bilan solishtiradi. Maydonma-maydon merge:
+     telefon, manzil, GPS va kontakt nomi server vaqt tamg'asi yangiroq bo'lsa
+     server-wins; qolgan hammasi last-write-wins.
+   - Qoldiqqa ta'sir qiluvchi yozuvlar uchun (yetkazib berish, brak, almashtirish),
+     `StoreDetail` joriy miqdorlarni tranzaksiya ostida qayta o'qiydi. Yetishmovchilik
+     sharti salbiy balansni qabul qilish o'rniga `status: 3` va "qoldiq o'zgardi"
+     xatosini beradi.
 
-5. **Mobile-generated ID collision.** If the same `mobileOrderId` appears
-   twice in the same `(deviceToken, day)` bucket, the `sync_log` row from the
-   first call short-circuits the second. The order is never duplicated. If a
-   different device replays the same client-generated ID — possible when a
-   handset is restored from a backup — `sync_log` will not match (different
-   `DEVICE_TOKEN`), and the second write creates a second order. Operator
-   recovery for that case is described in **Failure modes** below.
+5. **Mobil tomonidan yaratilgan ID to'qnashuvi.** Agar bir xil `mobileOrderId` xuddi shu
+   `(deviceToken, day)` chelagida ikki marta paydo bo'lsa, birinchi chaqiriqdagi
+   `sync_log` qatori ikkinchisini qisqartiradi. Buyurtma hech qachon ikki marta yaratilmaydi.
+   Boshqa qurilma mijoz tomonidan yaratilgan bir xil IDni qayta ijro etsa —
+   telefonni zaxiradan tiklash mumkin — `sync_log` mos kelmaydi (boshqa
+   `DEVICE_TOKEN`), va ikkinchi yozuv ikkinchi buyurtma yaratadi. Bu holat uchun
+   operator tiklanishi quyidagi **Muvaffaqiyatsizlik rejimlari** da tasvirlangan.
 
-6. **Two agents edit the same client.** The mobile flow that goes through
-   `ClientController` writes `sync_log` with `STATUS=client` rather than the
-   order statuses. The same `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)` triple
-   prevents double-apply within a single device. Conflicts across devices are
-   resolved at field granularity using the server's `UPDATED_AT` column: an
-   office edit that landed five minutes ago is preserved for fields that the
-   office user actually touched, and the mobile payload only overwrites the
-   fields it asserts.
+6. **Ikki agent bir xil mijozni tahrirlaydi.** `ClientController` orqali o'tadigan mobil
+   oqim buyurtma holatlari o'rniga `STATUS=client` bilan `sync_log` ni yozadi. Xuddi
+   shu `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)` uchligi yagona qurilmada
+   ikki marta qo'llashning oldini oladi. Qurilmalararo nizolar serverning `UPDATED_AT`
+   ustuni yordamida maydon granulalik darajasida hal qilinadi: besh daqiqa oldin
+   tushgan ofis tahriri ofis foydalanuvchisi haqiqatan tegadigan maydonlar uchun saqlanadi,
+   va mobil yuk faqat o'zi tasdiqlaydigan maydonlarni qaytadan yozadi.
 
-7. **Photo upload retries.** Photo bodies go through `PhotoController` and are
-   stored by content hash before they are linked to the visit. Re-sending the
-   same photo bytes is therefore a no-op at the filesystem layer; the link
-   row is upserted by `(VISIT_ID, PHOTO_HASH)`. A photo that arrives after the
-   visit has been closed is rejected with a deterministic error so the app
-   stops re-sending.
+7. **Surat yuklashni qayta urinishlar.** Suratlar `PhotoController` orqali o'tadi va
+   tashrifga bog'lashdan oldin kontent xeshi bo'yicha saqlanadi. Xuddi shu surat
+   baytlarini qayta yuborish fayl tizimi qatlamida no-op; bog'lanish qatori
+   `(VISIT_ID, PHOTO_HASH)` bo'yicha upsert qilinadi. Tashrif yopilganidan keyin keladigan
+   surat aniq xato bilan rad etiladi, shunda ilova qayta yuborishni to'xtatadi.
 
-8. **Audit trail.** Every successful write also writes a normal audit-log row
-   (created-by, updated-by, before/after) via the standard sd-main listeners.
-   The `sync_log` row is the idempotency receipt and is **not** the audit
-   record — do not delete it to "redo" a write, because that will let the
-   next mobile retry double-apply.
+8. **Audit izi.** Har bir muvaffaqiyatli yozuv standart sd-main tinglovchilari
+   orqali oddiy audit-log qatorini (yaratilgan-tomonidan, yangilangan-tomonidan, oldin/keyin) ham yozadi.
+   `sync_log` qatori idempotentlik kvitansiyasi va audit yozuvi
+   **emas** — yozuvni "qayta bajarish" uchun uni o'chirmang, chunki bu keyingi
+   mobil qayta urinishga ikki marta qo'llanishga ruxsat beradi.
 
-## State changes
+## Holat o'zgarishlari
 
-| Trigger | `sync_log.STATUS` | Server side | Mobile sees |
+| Trigger | `sync_log.STATUS` | Server tomoni | Mobil ko'radi |
 | --- | --- | --- | --- |
-| First POST, no prior row | `expOrderWait` | row inserted, domain write in progress | nothing yet |
-| Same POST retried within 120s | unchanged | early `die()`, no domain work | empty body, will retry |
-| Domain write succeeds | `expOrderSuccess` | order row updated, audit row written | `ok: true, status: 1` |
-| Domain write fails (status changed, no stock, expeditor swapped) | `expOrderWait` kept | no mutation | `status: 3, errors: [...]` |
-| Same POST retried after success | `expOrderSuccess` | early return, no domain work | `ok: true, status: 1` |
-| Client POST first time | `client` | client row inserted or merged | `ok: true` |
-| Client POST replayed | `client` | early return, no merge | `ok: true` |
-| Visit POST first time | `visit` (or controller-specific) | visit + photos linked | `ok: true` |
-| Photo POST first time | n/a, dedup by file hash | photo stored, linked to visit | `ok: true` |
-| Photo POST replayed | n/a | early return | `ok: true` |
+| Birinchi POST, oldingi qator yo'q | `expOrderWait` | qator kiritildi, domen yozuvi jarayonda | hali hech narsa |
+| Xuddi shu POST 120s ichida qayta urinildi | o'zgarmagan | erta `die()`, domen ishi yo'q | bo'sh tana, qayta urinadi |
+| Domen yozuvi muvaffaqiyatli | `expOrderSuccess` | buyurtma qatori yangilandi, audit qatori yozildi | `ok: true, status: 1` |
+| Domen yozuvi muvaffaqiyatsiz (holat o'zgardi, qoldiq yo'q, ekspeditor almashtirildi) | `expOrderWait` saqlandi | mutatsiya yo'q | `status: 3, errors: [...]` |
+| Xuddi shu POST muvaffaqiyatdan keyin qayta urinildi | `expOrderSuccess` | erta qaytish, domen ishi yo'q | `ok: true, status: 1` |
+| Client POST birinchi marta | `client` | mijoz qatori kiritildi yoki birlashtirildi | `ok: true` |
+| Client POST qayta o'ynaldi | `client` | erta qaytish, birlashish yo'q | `ok: true` |
+| Visit POST birinchi marta | `visit` (yoki kontroller-bo'yicha) | tashrif + suratlar bog'landi | `ok: true` |
+| Photo POST birinchi marta | n/p, fayl xeshi bo'yicha dedup | surat saqlandi, tashrifga bog'landi | `ok: true` |
+| Photo POST qayta o'ynaldi | n/p | erta qaytish | `ok: true` |
 
-## Failure modes and recovery
+## Muvaffaqiyatsizlik rejimlari va tiklash
 
-**Mobile order created twice under different device tokens.** Happens when a
-handset is reflashed or restored from backup and the local outbox replays
-against a freshly issued `DEVICE_TOKEN`. Both calls succeed and the dealer
-ends up with two orders. Recovery: operator opens the orders list, identifies
-the duplicate by `CREATED_AT` and `MOBILE_ORDER_ID`, and cancels the second
-via the usual order-cancel path. The `sync_log` row for the cancelled order
-is left in place so any further retry from the misconfigured device cannot
-revive it.
+**Mobil buyurtma turli qurilma tokenlari ostida ikki marta yaratildi.** Telefon qayta
+flesh qilinganda yoki zaxiradan tiklanganda va mahalliy outbox yangi berilgan
+`DEVICE_TOKEN` ga qarshi qayta o'ynaganda sodir bo'ladi. Ikkala chaqiriq muvaffaqiyatli va
+diler ikkita buyurtma bilan tugaydi. Tiklash: operator buyurtmalar ro'yxatini ochadi,
+`CREATED_AT` va `MOBILE_ORDER_ID` bo'yicha dublikatni aniqlaydi va ikkinchisini
+odatiy buyurtmani bekor qilish yo'li orqali bekor qiladi. Bekor qilingan buyurtma uchun
+`sync_log` qatori joyida qoldiriladi, shunda noto'g'ri sozlangan qurilmadan
+har qanday keyingi qayta urinish uni tirilta olmaydi.
 
-**Sync wedged on a permanent domain error.** When the domain step refuses
-the write (e.g. `Статус заказа изменен`), the `expOrderWait` row stays in
-place and the mobile app keeps retrying because it never sees `ok: true`.
-Recovery: support deletes the offending `sync_log` row by ID, the mobile app
-retries, and the new attempt sees the current server state. If the business
-still wants the mobile-side change to land, the operator first restores the
-prerequisite server state (e.g. revert the order back to `STATUS=2`) before
-deleting the wait row.
+**Sinxronlash doimiy domen xatosida tiqilib qoldi.** Domen bosqichi yozuvni rad etganda
+(masalan, `Статус заказа изменен`), `expOrderWait` qatori joyida qoladi va
+mobil ilova qayta urinishda davom etadi, chunki `ok: true` ni hech qachon ko'rmaydi.
+Tiklash: qo'llab-quvvatlash muammoli `sync_log` qatorini ID bo'yicha o'chiradi, mobil ilova
+qayta urinadi va yangi urinish joriy server holatini ko'radi. Agar biznes hali ham
+mobil tomonidagi o'zgarishning yetishini xohlasa, operator avval oldingi shartli
+server holatini tiklaydi (masalan, buyurtmani `STATUS=2` ga qaytaradi) wait qatorini
+o'chirishdan oldin.
 
-**Two agents edited the same client.** The merge is field-level, so usually
-both sets of edits are kept. When two agents edit the same field, the later
-write wins. Recovery: the audit log shows both edits and the operator can
-manually apply the desired value through the office UI.
+**Ikki agent bir xil mijozni tahrirladi.** Birlashtirish maydon darajasida, shuning uchun
+odatda ikkala tahrirlash to'plami saqlanadi. Ikki agent bir xil maydonni tahrirlaganda,
+keyingi yozuv g'alaba qozonadi. Tiklash: audit-log ikkala tahrirlashni ko'rsatadi va
+operator kerakli qiymatni ofis UI orqali qo'lda qo'llashi mumkin.
 
-**Two agents shipped from the same lot.** The second `ExpeditorController`
-write reads `StoreDetail` under a transaction and refuses to drive the
-balance negative. The first agent's delivery completes; the second's order
-returns `status: 3` and the agent re-collects from another lot. Recovery:
-operator either reallocates stock to the failed order or returns the order
-to "waiting" so it can be re-routed.
+**Ikki agent bir xil partiyadan jo'natdi.** Ikkinchi `ExpeditorController`
+yozuvi `StoreDetail` ni tranzaksiya ostida o'qiydi va balansni salbiyga
+olib borishni rad etadi. Birinchi agentning yetkazib berishi tugaydi; ikkinchining
+buyurtmasi `status: 3` qaytaradi va agent boshqa partiyadan qayta yig'adi. Tiklash:
+operator yo qoldiqlarni muvaffaqiyatsiz buyurtmaga qayta taqsimlaydi yo buyurtmani
+qayta yo'naltirish uchun "kutmoqda" ga qaytaradi.
 
-**Photo never lands.** Repeated photo POSTs that 5xx for hours are usually a
-filesystem permissions or disk-full issue on the SD app, not a sync conflict.
-Recovery: check `protected/runtime/application.log*` on the dealer instance,
-fix the disk, and the next retry from the device clears the queue.
+**Surat hech qachon yetib bormaydi.** Soatlab 5xx qaytaradigan takroriy surat POSTlari odatda
+SD ilovasidagi fayl tizimi ruxsatlari yoki disk to'lib ketgan muammosi, sinxronlash nizosi
+emas. Tiklash: dilerning instansidagi `protected/runtime/application.log*` ni tekshiring,
+diskni tuzating va qurilmadan keyingi qayta urinish navbatni tozalaydi.
 
-**`sync_log` table is huge.** Each successful write leaves a row. The table
-should be partitioned or pruned by `DAY` on a schedule — typically a nightly
-job keeps the last 30 days. Pruning rows older than the device's longest
-expected offline window (usually 7 days) is safe because the device's own
-outbox does not retain items longer than that.
+**`sync_log` jadvali katta.** Har bir muvaffaqiyatli yozuv qator qoldiradi. Jadval
+jadval bo'yicha `DAY` bo'yicha bo'linishi yoki kesilishi kerak — odatda kechki
+ish oxirgi 30 kunni saqlaydi. Qurilmaning eng uzoq kutilgan oflayn oynasidan
+(odatda 7 kun) eskiroq qatorlarni kesish xavfsiz, chunki qurilmaning o'z
+outboxi elementlarni undan uzoqroq saqlamaydi.
 
-**Force-resync from the operator UI.** The operator-facing "resend" action
-on a mobile session deletes today's `sync_log` rows for one device and
-flips a flag in the mobile app to re-flush the outbox. Use sparingly — it
-is intended for cases where the device crashed mid-flush and the operator
-knows the server state is clean.
+**Operator UIdan majburiy qayta-sinxronlash.** Mobil sessiyadagi operatorga ochiq
+"qayta yuborish" amali bir qurilma uchun bugungi `sync_log` qatorlarini o'chiradi va
+outboxni qayta yuborish uchun mobil ilovada bayroqni o'zgartiradi. Tejamkorlik bilan foydalaning — 
+u qurilma yuborish o'rtasida qulagan va operator server holati toza ekanligini
+bilgan holatlar uchun mo'ljallangan.
 
-**Manual merge.** When automatic field-level merge produces the wrong result
-on a client record (e.g. office edited the address, mobile edited the phone,
-but the office user did not realize the agent had also corrected the
-address), the resolution is a manual edit through the office client form.
-The audit log preserves the history; the merge logic does not retroactively
-adjust.
+**Qo'lda birlashtirish.** Mijoz yozuvida avtomatik maydon darajasidagi birlashtirish
+noto'g'ri natija berganda (masalan, ofis manzilni tahrirladi, mobil telefonni tahrirladi,
+ammo ofis foydalanuvchisi agent ham manzilni tuzatganini anglamadi),
+yechim ofis mijoz formasi orqali qo'lda tahrirlash. Audit logi tarixni saqlaydi;
+birlashtirish mantig'i orqaga qarab moslashtirmaydi.
 
-**Cross-day retry.** A mobile device that holds an item in its outbox past
-midnight will not match the previous day's `sync_log` row and will create a
-duplicate. This is rare but real for SIM-roaming agents who lose connectivity
-overnight in the field. Recovery is the same as the device-token rotation
-case: cancel the duplicate manually. If your dealer routinely has agents
-offline overnight, consider extending `sync_log` retention so the operator
-can confirm whether a second write was the intended retry or a fresh order.
+**Kunlararo qayta urinish.** Yarim tundan keyin elementni outboxida ushlab turadigan
+mobil qurilma oldingi kunning `sync_log` qatori bilan mos kelmaydi va dublikat
+yaratadi. Bu kamdan-kam, ammo dalada tunda ulanishni yo'qotgan SIM-rouming
+agentlari uchun haqiqiy. Tiklash qurilma-token rotatsiyasi holati bilan bir xil:
+dublikatni qo'lda bekor qiling. Agar dileringizda muntazam ravishda kechasi oflayn
+agentlar bo'lsa, operator ikkinchi yozuv mo'ljallangan qayta urinishmi yoki yangi
+buyurtmami ekanligini tasdiqlay olishi uchun `sync_log` saqlanishini uzaytirishni o'ylab ko'ring.
 
-## Operator playbook
+## Operator qo'llanmasi
 
-The support engineer's day-to-day for sync incidents is small but
-predictable. The four most common runbooks:
+Qo'llab-quvvatlash muhandisining sinxronlash hodisalari uchun kundalik ishi kichik, ammo
+oldindan aytib bo'ladigan. To'rtta eng keng tarqalgan runbook:
 
-1. **"My order didn't reach the office".** Find the device by agent ID,
-   open today's `sync_log` rows. If the row is in `expOrderWait` and the
-   timestamp is more than two minutes old, the domain write failed
-   silently — check the application log for the matching `MOBILE_ORDER_ID`.
-   Either the order status moved (e.g. cancelled in the office) or stock
-   ran out. Restore the prerequisite and delete the wait row so the next
-   mobile retry can land.
+1. **"Mening buyurtmam ofisga yetib bormadi".** Qurilmani agent IDsi bo'yicha toping,
+   bugungi `sync_log` qatorlarini oching. Agar qator `expOrderWait` da bo'lsa va
+   vaqt tamg'asi ikki daqiqadan eski bo'lsa, domen yozuvi jim ravishda
+   muvaffaqiyatsiz tugagan — mos keladigan `MOBILE_ORDER_ID` uchun ilova logini
+   tekshiring. Buyurtma holati harakatlandi (masalan, ofisda bekor qilindi) yoki
+   qoldiq tugadi. Oldingi shartni tiklang va wait qatorini o'chiring, shunda keyingi
+   mobil qayta urinish yetib kela oladi.
 
-2. **"The same order shows up twice".** Confirm both rows belong to the
-   same dealer, then compare `MOBILE_ORDER_ID` and `DEVICE_TOKEN`. If the
-   tokens differ, the device was reflashed — keep the older order and
-   cancel the newer. If the tokens are equal but the days differ, an
-   overnight retry duplicated the write — same recovery.
+2. **"Xuddi shu buyurtma ikki marta ko'rsatiladi".** Ikkala qatorning bir xil dilerga
+   tegishli ekanligini tasdiqlang, keyin `MOBILE_ORDER_ID` va `DEVICE_TOKEN` ni
+   solishtiring. Agar tokenlar farq qilsa, qurilma qayta flesh qilingan — eski buyurtmani
+   saqlang va yangisini bekor qiling. Agar tokenlar teng, lekin kunlar farq qilsa,
+   tungi qayta urinish yozuvni ko'paytirgan — xuddi shu tiklash.
 
-3. **"Agent says the app keeps spinning on one order".** The app shows a
-   spinner whenever the response body is empty. Empty body means the
-   controller hit the `sleep(1)/die()` branch because the prior `expOrderWait`
-   row is younger than 120 seconds. Wait two minutes and the next retry will
-   either land or surface the actual error.
+3. **"Agent ilova bitta buyurtmada aylanishda davom etayotganini aytadi".** Ilova
+   javob tanasi bo'sh bo'lganda spinner ko'rsatadi. Bo'sh tana kontroller
+   `sleep(1)/die()` filialiga tushganini bildiradi, chunki oldingi `expOrderWait`
+   qatori 120 soniyadan yosh. Ikki daqiqa kuting va keyingi qayta urinish yoki
+   yetib keladi yoki haqiqiy xatoni ko'rsatadi.
 
-4. **"I edited a client and my edits vanished".** Open the audit log for
-   the client and trace the timeline. Field-level merge means a later
-   mobile write only overwrote the fields it asserts. The "missing" fields
-   are usually still present, just on an earlier revision; reapply them
-   manually.
+4. **"Men mijozni tahrirladim va tahrirlarim yo'qoldi".** Mijoz uchun audit logini
+   oching va vaqt jadvalini kuzating. Maydon darajasidagi birlashtirish keyingi
+   mobil yozuv faqat o'zi tasdiqlaydigan maydonlarni qayta yozganini bildiradi.
+   "Yo'qolgan" maydonlar odatda hali ham mavjud, faqat oldingi versiyada;
+   ularni qo'lda qayta qo'llang.
 
-## Glossary
+## Glossariy
 
-- **Idempotency key** — the compound `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)`
-  identifier that lets the server recognize a replayed request.
-- **`expOrderWait` / `expOrderSuccess`** — `sync_log.STATUS` values used by
-  the Expeditor controller for the in-progress and committed states.
-- **`success` / `client`** — the equivalent status values used by the Order
-  and Client controllers respectively.
-- **Last-write-wins (LWW)** — conflict policy where the most recent write
-  overwrites prior values, judged by server-side timestamp.
-- **Server-wins** — conflict policy where the server's existing value is
-  preserved when both sides have changed.
-- **Field-level merge** — applies LWW per field rather than per row, so two
-  agents who edited disjoint fields both keep their edits.
-- **Force-resync** — operator action that clears today's `sync_log` rows
-  for one device and asks the mobile app to re-flush its outbox.
+- **Idempotentlik kaliti** — server qayta o'ynalgan so'rovni taniy oladigan
+  kompozit `(DAY, DEVICE_TOKEN, MOBILE_ORDER_ID)` identifikatori.
+- **`expOrderWait` / `expOrderSuccess`** — jarayondagi va qabul qilingan holatlar
+  uchun Expeditor kontrolleri tomonidan ishlatiladigan `sync_log.STATUS` qiymatlari.
+- **`success` / `client`** — mos ravishda Order va Client kontrollerlari tomonidan
+  ishlatiladigan ekvivalent holat qiymatlari.
+- **Last-write-wins (LWW)** — server tomonidagi vaqt tamg'asiga ko'ra eng so'nggi
+  yozuv oldingi qiymatlarni qaytadan yozadigan nizo siyosati.
+- **Server-wins** — ikkala tomon o'zgargan bo'lsa, serverning mavjud qiymati
+  saqlanadigan nizo siyosati.
+- **Maydon darajasidagi birlashtirish** — LWWni qator o'rniga maydon bo'yicha qo'llaydi,
+  shunda ajratilgan maydonlarni tahrirlagan ikki agent ham o'z tahrirlarini saqlaydi.
+- **Majburiy qayta-sinxronlash** — bir qurilma uchun bugungi `sync_log` qatorlarini
+  tozalaydigan va mobil ilovadan outboxni qayta yuborishni so'raydigan operator amali.
 
-## See also
+## Shuningdek qarang
 
-- [Sync module](/docs/modules/sync) — server-side sync helpers and the
-  `sync_log` table reference.
-- [api/v3-mobile Auditor endpoints](/docs/api/api-v3-mobile/auditor) — the
-  auditor-facing entry points used by the audit team.
-- [api/v3-mobile Expeditor endpoints](/docs/api/api-v3-mobile/expeditor) —
-  the expeditor entry points referenced in this flow.
-- [Visit lifecycle](/docs/concepts/visit-lifecycle) — how a visit moves from
-  "started on phone" to "closed on server".
-- [Trip lifecycle](/docs/concepts/trip-lifecycle) — how visits roll up into
-  a daily trip the mobile app can flush.
-- [Period close](/docs/concepts/period-close) — why some "stale" mobile
-  writes get rejected even when `sync_log` allows them.
+- [Sync moduli](/docs/modules/sync) — server tomonidagi sinxronlash yordamchilari va
+  `sync_log` jadvali ma'lumotnomasi.
+- [api/v3-mobile Auditor endpointlari](/docs/api/api-v3-mobile/auditor) — audit
+  jamoasi tomonidan ishlatiladigan auditorga moslashgan kirish nuqtalari.
+- [api/v3-mobile Expeditor endpointlari](/docs/api/api-v3-mobile/expeditor) — 
+  bu oqimda eslatilgan ekspeditor kirish nuqtalari.
+- [Tashrif hayot tsikli](/docs/concepts/visit-lifecycle) — tashrif "telefonda
+  boshlandi" dan "serverda yopildi" ga qanday o'tadi.
+- [Reys hayot tsikli](/docs/concepts/trip-lifecycle) — tashriflar mobil ilova
+  yuborishi mumkin bo'lgan kunlik reysga qanday yig'iladi.
+- [Davrni yopish](/docs/concepts/period-close) — nima uchun ba'zi "eskirgan" mobil
+  yozuvlar `sync_log` ularga ruxsat bersa ham rad etiladi.

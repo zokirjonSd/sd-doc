@@ -5,53 +5,52 @@ title: Обзор sd-billing
 
 # sd-billing — подписки, лицензии, платежи
 
-**sd-billing** — приложение **вендора платформы**, которое выставляет
-счёт каждому дилеру SalesDoctor (каждому `sd-main`) и каждому HQ
-(каждому `sd-cs`).
+**sd-billing** — это приложение **вендора платформы**, которое выставляет счета
+каждому дилеру SalesDoctor (каждому `sd-main`) и каждой штаб-квартире (каждому `sd-cs`).
 
-Он владеет:
+Оно владеет:
 
-- **Подписки** — какой дилер и какие пакеты может использовать и как
-  долго.
-- **Лицензии** — подписанный токен, который `sd-main` читает при логине,
-  чтобы гейтить фичи.
-- **Платежи** — деньги на входе из шлюзов (Click, Payme, Paynet, MBANK,
-  P2P) и offline (нал, P2P).
-- **Расчёты** — ежедневная сверка балансов дистрибьютор ↔ дилер.
-- **Уведомления** — Telegram + SMS, когда срок лицензии дилера
-  приближается к концу или пришли деньги.
+- **Подписки** — какой дилер может использовать какие пакеты и на какой
+  срок.
+- **Лицензии** — подписанный токен, который `sd-main` читает при логине, чтобы
+  контролировать доступ к функциям.
+- **Платежи** — поступления денег через шлюзы (Click, Payme, Paynet, MBANK,
+  P2P) и оффлайн (наличные, P2P).
+- **Взаиморасчёты** — ежедневная сверка балансов дистрибьютор ↔ дилер.
+- **Уведомления** — Telegram + SMS, когда лицензия дилера скоро истечёт
+  или поступили деньги.
 
-## Технологический стек
+## Стек технологий
 
 | Слой | Технология |
 |-------|------|
-| Фреймворк | **Yii 1.1.15** (vendored под `framework/`) |
+| Фреймворк | **Yii 1.1.15** (vendor-копия в `framework/`) |
 | Язык | PHP (php-fpm 7.x в Docker) |
-| База данных | **MySQL 8**, charset `utf8mb4`, префикс таблиц `d0_` |
-| Кеш / сессии | DB-backed (без Redis-компонента) |
-| Cron | OS cron, запускающий `cron.php` (см. `protected/commands/cronjob.txt`) |
-| Auth | Сессия + cookie (`WebUser` + `UserIdentity`) |
-| Уведомления | Telegram bot proxy на `http://10.0.0.2:3000` |
+| База данных | **MySQL 8**, кодировка `utf8mb4`, префикс таблиц `d0_` |
+| Кеш / сессии | На основе БД (без компонента Redis) |
+| Cron | OS cron запускает `cron.php` (см. `protected/commands/cronjob.txt`) |
+| Авторизация | Сессия + cookie (`WebUser` + `UserIdentity`) |
+| Уведомления | Прокси Telegram-бота по адресу `http://10.0.0.2:3000` |
 | SMS | **Eskiz** (UZ), **Mobizon** (KZ) |
-| Платежи | Payme, Click, Paynet, P2P, MBANK, плюс интеграция 1C |
+| Платежи | Payme, Click, Paynet, P2P, MBANK, плюс интеграция с 1С |
 
 ## Модули
 
-13 Yii-модулей под `protected/modules/`:
+13 модулей Yii в `protected/modules/`:
 
 | Модуль | Назначение |
 |--------|---------|
 | `api` | Входящие интеграции (Click, Payme, Paynet, 1C, License, SMS, Host, Quest, Maintenance) |
 | `dashboard` | Внутренний админ-UI — дилеры, дистрибьюторы, платежи, подписки, графики |
-| `operation` | Доменный CRUD — пакеты, подписки, платежи, тарифы, blacklist, уведомления |
+| `operation` | Доменный CRUD — пакеты, подписки, платежи, тарифы, чёрный список, уведомления |
 | `partner` | Партнёрский self-service портал (ограничен через `PartnerAccessService`) |
-| `cashbox` | Кассы, типы потоков, переводы, расход |
-| `report` | Экраны отчётности |
+| `cashbox` | Кассы, типы потоков, переводы, расходы |
+| `report` | Экраны отчётов |
 | `setting` | Настройки приложения + просмотрщик системного лога |
-| `notification` | In-app уведомления |
-| `sms` | SMS-шаблоны + отправка |
-| `bonus` | Логика бонусов / скидок (квартальные и т.д.) |
-| `access` | Сетка прав по пользователям |
+| `notification` | Внутренние уведомления |
+| `sms` | SMS-шаблоны и отправка |
+| `bonus` | Логика бонусов / скидок (кварталы и т. п.) |
+| `access` | Сетка разрешений на каждого пользователя |
 | `directory` | Справочные данные |
 | `dbservice` | Утилиты обслуживания БД |
 
@@ -59,58 +58,58 @@ title: Обзор sd-billing
 
 ```
 sd-billing/
-├── index.php / cron.php        Web + console entry
-├── _index.php / _constants.php Sample / template entries
-├── docker/, docker-compose.yml Local + prod-like env
-├── doc/                        Ad-hoc notes (security, integrations,
-│                               testing plan)
-├── log/, upload/, runtime/     Runtime artefacts (gitignored)
-├── framework/                  Vendored Yii 1.1.15 (do not edit)
-├── vendors/                    Pinned vendored libs
-└── protected/                  ALL application code
+├── index.php / cron.php        Веб + консольная точка входа
+├── _index.php / _constants.php Шаблонные / sample-точки входа
+├── docker/, docker-compose.yml Локальная + prod-like среда
+├── doc/                        Разрозненные заметки (безопасность, интеграции,
+│                               план тестирования)
+├── log/, upload/, runtime/     Runtime-артефакты (gitignored)
+├── framework/                  Vendor Yii 1.1.15 (не редактировать)
+├── vendors/                    Зафиксированные vendor-библиотеки
+└── protected/                  ВЕСЬ код приложения
     ├── config/
-    │   ├── main.php            Web config
-    │   ├── console.php         Cron config
-    │   ├── db.php              MySQL connection (env-driven)
-    │   └── auth.php            PhpAuthManager rules
-    ├── components/             Cross-cutting services (Curl, Telegram,
+    │   ├── main.php            Веб-конфиг
+    │   ├── console.php         Cron-конфиг
+    │   ├── db.php              Подключение к MySQL (управляется через env)
+    │   └── auth.php            Правила PhpAuthManager
+    ├── components/             Сквозные сервисы (Curl, Telegram,
     │                           Access, …)
     ├── helpers/                ArrayHelper, DateHelper, QueryBuilder,
     │                           Validator
     ├── behaviors/              AjaxCrudBehavior,
     │                           ActiveRecordLogableBehavior
-    ├── actions/                Reusable actions (ApiAction, …)
+    ├── actions/                Переиспользуемые action-ы (ApiAction, …)
     ├── controllers/            SiteController (login / logout / error)
-    ├── models/                 Top-level AR models
+    ├── models/                 Корневые AR-модели
     │                           (Diler, Payment, Subscription, …)
-    ├── modules/                See module table above
-    ├── commands/               Cron / CLI commands
+    ├── modules/                См. таблицу модулей выше
+    ├── commands/               Cron / CLI команды
     ├── migrations/             m*.php (yiic migrate)
     ├── extensions/             paynetuz, …
-    └── views/                  Site views
+    └── views/                  Виды Site
 ```
 
 ## Диаграмма архитектуры
 
 ```mermaid
 flowchart LR
-  subgraph Inbound["Money & data in"]
-    PG[("Payment gateways<br/>Click · Payme · Paynet · MBANK · P2P")]
-    EXT[("1C / external imports")]
-    PORTAL["Partner portal · admin UI"]
+  subgraph Inbound["Деньги и данные на вход"]
+    PG[("Платёжные шлюзы<br/>Click · Payme · Paynet · MBANK · P2P")]
+    EXT[("1C / внешние импорты")]
+    PORTAL["Портал партнёра · админ UI"]
   end
   subgraph Bill["sd-billing (Yii 1.x)"]
-    API["api module"]
-    OP["operation module"]
+    API["модуль api"]
+    OP["модуль operation"]
     DASH["dashboard"]
     PART["partner"]
-    CR["cron commands<br/>(notify, settlement, stat, cleaner, …)"]
+    CR["cron-команды<br/>(notify, settlement, stat, cleaner, …)"]
     NOT["notification + sms"]
   end
-  subgraph Out["Outbound"]
-    TG[("Telegram (bot proxy 10.0.0.2:3000)")]
-    SMS[("SMS gateway (Eskiz / Mobizon)")]
-    LIC["License files → sd-main"]
+  subgraph Out["Исходящие"]
+    TG[("Telegram (прокси бота 10.0.0.2:3000)")]
+    SMS[("SMS-шлюз (Eskiz / Mobizon)")]
+    LIC["Файлы лицензий → sd-main"]
     STAT["Status pings → sd-cs"]
   end
   subgraph DB["MySQL 8 (d0_*)"]
@@ -150,9 +149,9 @@ flowchart LR
 - [Доменная модель](./domain-model.md)
 - [Модули](./modules.md)
 - [Платёжные шлюзы](./payment-gateways.md)
-- [Поток подписки и лицензирования](./subscription-flow.md)
-- [Cron и расчёты](./cron-and-settlement.md)
-- [Auth и доступ](./auth-and-access.md)
-- [Локальная установка](./local-setup.md)
-- [Security landmines](./security-landmines.md)
+- [Поток подписок и лицензирования](./subscription-flow.md)
+- [Cron и взаиморасчёты](./cron-and-settlement.md)
+- [Авторизация и доступ](./auth-and-access.md)
+- [Локальная настройка](./local-setup.md)
+- [Подводные камни безопасности](./security-landmines.md)
 - [Интеграция с sd-main и sd-cs](./integration.md)

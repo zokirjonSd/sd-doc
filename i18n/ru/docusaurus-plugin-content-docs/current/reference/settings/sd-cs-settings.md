@@ -1,61 +1,61 @@
 ---
 sidebar_position: 5
-title: sd-cs settings
-audience: Backend engineers, ops, support
-summary: Every static config file, ACL row, saved-pivot, and role default that shapes the HQ control-plane behaviour in sd-cs.
+title: Настройки sd-cs
+audience: Backend-инженеры, ops, поддержка
+summary: Все статические конфигурационные файлы, ACL-строки, сохранённые сводные таблицы и дефолты ролей, формирующие поведение HQ control-plane в sd-cs.
 topics: [settings, toggles, sd-cs, configuration, acl, filial-visibility, role-defaults, catalog]
 ---
 
-# sd-cs — settings catalog
+# sd-cs — каталог настроек
 
-The HQ control-plane (`sd-cs`, "Country Sales") is the multi-dealer dashboard. A single sd-cs install can swap between several tenant databases at runtime via `Yii::app()->dealer`, present aggregate reports across all of them, and gate visibility per HQ user via a filial-scope ACL. Behaviour is shaped by five layers:
+HQ control-plane (`sd-cs`, "Country Sales") — это multi-dealer dashboard. Одна инсталляция sd-cs может переключаться между несколькими тенантскими БД в runtime через `Yii::app()->dealer`, представлять агрегированные отчёты по всем из них и ограничивать видимость per-HQ-user через ACL области филиалов. Поведение формируется пятью слоями:
 
-1. **Static config files** under `protected/config/` — modules, DB, redis, theme.
-2. **The dealer-swap runtime knob** — `Yii::app()->dealer` is the per-tenant DB connection, swapped per request; not a setting per se but the master knob that decides which tenant's data you are looking at.
-3. **Filial-visibility ACL** — `cs_user_filial` rows scope each HQ user to a set of filials.
-4. **Saved pivot layouts** — the `cs_pivot_config` table stores named JSON layouts per pivot report, keyed by a controller-side `ReportConfigCode`.
-5. **Role + per-action access rows** — `cs_access_role` (one row per role × operation) and `cs_access_user` (per-user overrides), with the canonical operation list hardcoded in `AccessManager::$accesses`.
+1. **Статические конфигурационные файлы** под `protected/config/` — модули, БД, redis, тема.
+2. **Runtime-«рычаг» переключения дилера** — `Yii::app()->dealer` это per-tenant подключение к БД, переключаемое per-request; не сама по себе настройка, но master-«рычаг», определяющий, чьи тенантские данные вы смотрите.
+3. **ACL видимости филиалов** — строки `cs_user_filial` ограничивают каждого HQ-пользователя набором филиалов.
+4. **Сохранённые layout’ы сводных таблиц** — таблица `cs_pivot_config` хранит именованные JSON layout’ы per pivot-отчёт, по ключу `ReportConfigCode` на стороне контроллера.
+5. **Role + per-action access строки** — `cs_access_role` (одна строка на role × operation) и `cs_access_user` (per-user overrides), с каноническим списком операций, захардкоженным в `AccessManager::$accesses`.
 
-## Static config — `protected/config/`
+## Статический конфиг — `protected/config/`
 
-| File | Purpose | What changing it affects |
-|------|---------|--------------------------|
-| `main.php` | Web app bootstrap — modules, components, URL rules, asset manager, theme | Module registration list (`user`, `directory`, `report`, `dashboard`, `pivot`, `api`, `api3`). Adding or removing a module disables every controller under it. |
-| `console.php` | CLI bootstrap — currently still on the Yii skeleton template (sqlite test DB). Production cron uses `db.php` overrides; this file is not actively used in deployed installs. | Almost nothing today — kept for `yiic` shell access. |
-| `db.php` | The **two** database connections. `db` points to the HQ schema (default `cs3_demo`, prefix `cs_`). `dealer` points to one tenant's schema (default `b_demo`, prefix `d0_`). Both inherit `mysql:host=db`, user `jamshid`, password `secret` in the checked-in template — production overwrites this file via deploy. | Which HQ schema and which initial tenant the app reads. The `dealer` connection is reassigned per request — see below. |
-| `db_sample.php` | Template for the above | Nothing — copy to `db.php` on first install. |
-| `test.php` | PHPUnit harness config | Test runs only. |
-| `params.php` | Optional override params, merged into the `params` array in `main.php`. The file is included only `if (file_exists(...))`. | Site-specific values (legacy — most installs do not ship one). |
+| Файл | Назначение | На что влияет его изменение |
+|------|------------|-----------------------------|
+| `main.php` | Bootstrap web-приложения — модули, компоненты, URL-правила, asset manager, тема | Список регистрации модулей (`user`, `directory`, `report`, `dashboard`, `pivot`, `api`, `api3`). Добавление или удаление модуля отключает все контроллеры под ним. |
+| `console.php` | Bootstrap CLI — пока на шаблоне Yii skeleton (sqlite test DB). Продакшн-cron использует переопределения `db.php`; этот файл активно не используется в развёрнутых инсталляциях. | Сегодня почти ничего — сохранён для shell-доступа `yiic`. |
+| `db.php` | **Два** подключения к БД. `db` указывает на HQ-схему (по умолчанию `cs3_demo`, префикс `cs_`). `dealer` указывает на схему одного тенанта (по умолчанию `b_demo`, префикс `d0_`). Оба наследуют `mysql:host=db`, user `jamshid`, password `secret` в шаблоне в репо — продакшн перезаписывает этот файл при деплое. | Какую HQ-схему и какой начальный тенант читает приложение. Подключение `dealer` переназначается per-request — см. ниже. |
+| `db_sample.php` | Шаблон выше | Ничего — скопировать в `db.php` при первой установке. |
+| `test.php` | Конфиг PHPUnit harness | Только тестовые прогоны. |
+| `params.php` | Опциональные override-параметры, мержащиеся в массив `params` в `main.php`. Файл включается только `if (file_exists(...))`. | Site-специфичные значения (legacy — большинство инсталляций без него). |
 
-### `params` in main.php
+### `params` в main.php
 
-| Key | Default | Read where |
-|-----|---------|-----------|
-| `adminEmail` | `tillayev00@gmail.com` | Yii error / cron failure notifications. Merged with whatever `params.php` provides. |
+| Ключ | Default | Где читается |
+|------|---------|--------------|
+| `adminEmail` | `tillayev00@gmail.com` | Yii уведомления об ошибках / падении cron. Мержится с тем, что предоставляет `params.php`. |
 
-### `components` in main.php
+### `components` в main.php
 
-Notable components that act as switches at boot time:
+Заметные компоненты, работающие как переключатели на boot’е:
 
-| Component | Effect |
+| Компонент | Эффект |
 |-----------|--------|
-| `accessManager` (class `user.components.AccessManager`) | Loads the canonical `$accesses` map. Every controller's `hasAccess(...)` call hits this singleton. |
-| `themeManager` with `theme` = `classic` | Switches which `themes/<name>/` layout is rendered. Changing the theme key in `main.php` lets you ship a tenant-specific skin. |
-| `redis_cache` (`hostname` 10.0.0.11, port 6379) | Cache backend. Hardcoded IP. Misroute it and every cache lookup throws. |
-| `session` (class `CCacheHttpSession`, `cacheID` `redis_cache`, `timeout` 7200) | Session storage. Two-hour idle limit. |
-| `assetManager.linkAssets` = `true`, `forceCopy` = `false` | Symlink assets in production for cache invalidation; copy them in dev. Flip to `forceCopy` on shared hosts that disallow symlinks. |
+| `accessManager` (class `user.components.AccessManager`) | Загружает каноническую карту `$accesses`. Каждый вызов `hasAccess(...)` контроллера попадает в этот синглтон. |
+| `themeManager` с `theme` = `classic` | Переключает, какой layout `themes/<name>/` рендерится. Смена ключа темы в `main.php` позволяет поставить tenant-специфичный скин. |
+| `redis_cache` (`hostname` 10.0.0.11, port 6379) | Кэш-бекенд. IP захардкожен. Неправильный маршрут — каждый cache-lookup бросает. |
+| `session` (class `CCacheHttpSession`, `cacheID` `redis_cache`, `timeout` 7200) | Хранение сессий. Двухчасовой idle-лимит. |
+| `assetManager.linkAssets` = `true`, `forceCopy` = `false` | Symlink ассетов в продакшне для cache-инвалидации; копирование в dev. Переключите на `forceCopy` на shared-хостах, не разрешающих symlinks. |
 
-## The dealer-swap runtime knob
+## Runtime-«рычаг» переключения дилера
 
-`Yii::app()->dealer` is a `CDbConnection` registered in `db.php` and reassigned at the start of every request based on which dealer the HQ user has selected. **It is not a setting** — there is no UI field that flips it permanently — but it is the master knob that decides which tenant's data you are reading.
+`Yii::app()->dealer` — это `CDbConnection`, зарегистрированный в `db.php` и переназначаемый в начале каждого запроса в зависимости от того, какого дилера выбрал HQ-пользователь. **Это не настройка** — нет UI-поля, постоянно переключающего его — но это master-«рычаг», определяющий, чьи тенантские данные вы читаете.
 
-It is referenced in dozens of places:
+Он используется в десятках мест:
 
-- `components/SideMenu.php` line 481 — builds the menu from the tenant DB.
-- `components/BaseModel.php` line 165 — loads model lists from the tenant.
-- `components/Report.php` lines 360 and 362 — every aggregated report runs against `dealer`.
-- `commands/IsellmoreCommand.php` and `Isellmore4Command.php` — cron aggregators iterate over every active dealer, rebinding `dealer` on each pass.
-- Every `pivot/*Controller.php` and most of `report/*Controller.php` and `directory/*Controller.php` issue `Yii::app()->dealer->createCommand(...)` directly.
+- `components/SideMenu.php` строка 481 — строит меню из тенантской БД.
+- `components/BaseModel.php` строка 165 — грузит списки моделей из тенанта.
+- `components/Report.php` строки 360 и 362 — каждый агрегированный отчёт выполняется по `dealer`.
+- `commands/IsellmoreCommand.php` и `Isellmore4Command.php` — cron-агрегаторы итерируют по каждому активному дилеру, переназначая `dealer` на каждом проходе.
+- Каждый `pivot/*Controller.php` и большинство `report/*Controller.php` и `directory/*Controller.php` напрямую вызывают `Yii::app()->dealer->createCommand(...)`.
 
 ```mermaid
 flowchart LR
@@ -68,11 +68,11 @@ flowchart LR
     H --> I[Aggregates into cs_ tables]
 ```
 
-Cross-link: see [`/docs/sd-cs/multi-db`](/docs/sd-cs) for the full mechanics, including how the dealer DSN is built from `cs_diler` rows and how the cron walks the active list.
+Перекрёстная ссылка: см. [`/docs/sd-cs/multi-db`](/docs/sd-cs) для полной механики, включая то, как DSN дилера строится из строк `cs_diler` и как cron обходит активный список.
 
-## Filial-visibility ACL — `cs_user_filial`
+## ACL видимости филиалов — `cs_user_filial`
 
-Every HQ user is scoped to a set of filials. The table is small:
+Каждый HQ-пользователь ограничен набором филиалов. Таблица маленькая:
 
 ```sql
 CREATE TABLE cs_user_filial (
@@ -86,23 +86,23 @@ CREATE TABLE cs_user_filial (
 );
 ```
 
-| Column | Meaning |
-|--------|---------|
-| `user_id` | FK to `cs_user.id` — cascading delete |
-| `filial_id` | FK to the tenant's `Filial` rows (lives in the dealer DB, not the HQ DB — no foreign-key constraint at the DB level) |
-| `create_by` | HQ user who granted the scope |
-| `create_time` | When the grant was made |
+| Колонка | Смысл |
+|---------|-------|
+| `user_id` | FK на `cs_user.id` — каскадное удаление |
+| `filial_id` | FK на строки `Filial` тенанта (живут в БД дилера, не в HQ — на уровне БД нет foreign-key constraint) |
+| `create_by` | HQ-пользователь, выдавший область |
+| `create_time` | Когда был выдан грант |
 
-The model `UserFilial` (in `protected/modules/directory/models/UserFilial.php`) exposes two helpers:
+Модель `UserFilial` (в `protected/modules/directory/models/UserFilial.php`) экспонирует двух хелперов:
 
-| Helper | Purpose |
-|--------|---------|
-| `UserFilial::getFilials($prefix, $pre)` | Returns the list of filials the current HQ user can see. **Admins get every active filial** (`Filial::getList(... 'active = "Y"')`); non-admins get only filials with a row in `cs_user_filial`. |
-| `UserFilial::getBonus($prefix, $modelFilial, $id)` | Returns the list of bonus / discount / royalty IDs visible to the user. Admins see all; non-admins see only those whose `FILIAL_ID` is in their scope. Called by `BonusController`, `SkidkaController`, `SkidkaManualController`, `RoyaltyController`. |
+| Хелпер | Назначение |
+|--------|------------|
+| `UserFilial::getFilials($prefix, $pre)` | Возвращает список филиалов, видимых текущему HQ-пользователю. **Админы получают каждый активный филиал** (`Filial::getList(... 'active = "Y"')`); не-админы получают только филиалы со строкой в `cs_user_filial`. |
+| `UserFilial::getBonus($prefix, $modelFilial, $id)` | Возвращает список ID бонусов / скидок / royalty, видимых пользователю. Админы видят всё; не-админы видят только те, чей `FILIAL_ID` в их области. Вызывается из `BonusController`, `SkidkaController`, `SkidkaManualController`, `RoyaltyController`. |
 
-**ACL evaluation pattern:**
+**Паттерн оценки ACL:**
 
-Every gated controller does roughly:
+Каждый защищённый контроллер делает примерно:
 
 ```php
 $access = $this->accessManager->hasAccess('directory.bonus.update');
@@ -114,24 +114,24 @@ if ($access || Yii::app()->user->isAdmin()
 }
 ```
 
-So a non-admin user can edit a bonus if **any** of these is true:
+То есть не-админ может редактировать бонус, если **любое** из:
 
-1. They have the operation row (`directory.bonus.update`) granted.
-2. They created the bonus themselves.
-3. The bonus is attached to a filial in their `cs_user_filial` scope.
+1. У него есть строка операции (`directory.bonus.update`).
+2. Он сам создал бонус.
+3. Бонус привязан к филиалу в его области `cs_user_filial`.
 
-### Other filial-scope tables
+### Другие таблицы области филиалов
 
-These extend the same pattern for specific reference data:
+Они расширяют тот же паттерн для конкретных справочных данных:
 
-| Table | Notes |
-|-------|-------|
-| `cs_filial_detail` | Links filials to territories (and an `alt` label) |
-| `cs_filial_group` | Many-to-many between filials and `cs_group` groupings |
+| Таблица | Заметки |
+|---------|---------|
+| `cs_filial_detail` | Связывает филиалы с территориями (и метка `alt`) |
+| `cs_filial_group` | Many-to-many между филиалами и группировками `cs_group` |
 
-## Saved-pivot semantics — `cs_pivot_config`
+## Семантика сохранённых сводных таблиц — `cs_pivot_config`
 
-Every pivot-style report stores its named layouts (which columns, rows, filters, sorts) in `cs_pivot_config`:
+Каждый pivot-style отчёт хранит свои именованные layout’ы (какие колонки, строки, фильтры, сортировки) в `cs_pivot_config`:
 
 ```sql
 CREATE TABLE cs_pivot_config (
@@ -147,111 +147,111 @@ CREATE TABLE cs_pivot_config (
 );
 ```
 
-Each controller declares its own `const ReportConfigCode` and uses it as the `code` filter when listing or saving. The full set:
+Каждый контроллер объявляет свой `const ReportConfigCode` и использует его как фильтр `code` при листинге или сохранении. Полный набор:
 
-| Controller | `ReportConfigCode` | What the row stores |
-|------------|--------------------|---------------------|
-| `pivot/UserAccessController` | `userAccess` | User-access pivot layouts |
-| `pivot/PlanVisitController` | `planVisit` (also `planVisit_detail`) | Plan-visit summary and detail layouts |
-| `pivot/NewDiscountController` | `sale` | Shared with `NewSaleController` — sale-side pivot layouts |
-| `pivot/NewSaleController` | `sale` | Same code as above — both controllers share saved layouts |
-| `pivot/ExpeditorController` | `expeditor` (plus detail variant) | Expeditor pivot layouts |
-| `pivot/SkuController` | `consumption` | Shared with `ConsumptionController` |
-| `pivot/ConsumptionController` | `consumption` | Same code as above |
-| `pivot/PurchaseController` | `purchase` | Purchase pivot layouts |
-| `pivot/AkbController` | `akb` | AKB pivot layouts |
-| `pivot/LotReportController` | `lot_report` | Lot-tracking pivot layouts |
-| `pivot/TransactionsController` | `transaction` | Transactions pivot layouts |
-| `pivot/SaleDetailController` | `sale_detail` | Sale-detail pivot layouts |
-| `report/PivotInventoryController` | `pivot_inventory` | Inventory pivot layouts |
-| `report/MovementController` | `movement` | Inter-filial movement layouts |
-| `report/PlanningController` | `planning` | Agent-planning pivot layouts |
-| `report/InventoryController` | `inventoryScan` | Inventory-scan pivot |
+| Контроллер | `ReportConfigCode` | Что хранит строка |
+|------------|--------------------|-------------------|
+| `pivot/UserAccessController` | `userAccess` | Layout’ы user-access pivot’а |
+| `pivot/PlanVisitController` | `planVisit` (также `planVisit_detail`) | Layout’ы plan-visit summary и detail |
+| `pivot/NewDiscountController` | `sale` | Делится с `NewSaleController` — layout’ы pivot’а sale-стороны |
+| `pivot/NewSaleController` | `sale` | Тот же код выше — оба контроллера делят сохранённые layout’ы |
+| `pivot/ExpeditorController` | `expeditor` (плюс detail-вариант) | Layout’ы pivot’а экспедитора |
+| `pivot/SkuController` | `consumption` | Делится с `ConsumptionController` |
+| `pivot/ConsumptionController` | `consumption` | Тот же код выше |
+| `pivot/PurchaseController` | `purchase` | Layout’ы pivot’а покупок |
+| `pivot/AkbController` | `akb` | Layout’ы pivot’а AKB |
+| `pivot/LotReportController` | `lot_report` | Layout’ы pivot’а отслеживания лотов |
+| `pivot/TransactionsController` | `transaction` | Layout’ы pivot’а транзакций |
+| `pivot/SaleDetailController` | `sale_detail` | Layout’ы pivot’а sale-detail |
+| `report/PivotInventoryController` | `pivot_inventory` | Layout’ы pivot’а инвентаризации |
+| `report/MovementController` | `movement` | Layout’ы межфилиальных перемещений |
+| `report/PlanningController` | `planning` | Layout’ы pivot’а agent-planning |
+| `report/InventoryController` | `inventoryScan` | Pivot inventory-scan |
 | `report/SummaryBonusController` | `bonus` | Summary-bonus pivot |
 | `report/BonusSaleController` | `bonus-sale` | Bonus-sale pivot |
 | `directory/InventoryController` | `inv` | Directory-inventory pivot |
 
-**Save / delete mechanics** (typical implementation, e.g. `PivotInventoryController::actionSaveReport()` lines 507-543):
+**Механика save / delete** (типичная реализация, например `PivotInventoryController::actionSaveReport()` строки 507–543):
 
-1. POST body is decoded by `getData()`.
-2. If the body carries an `id`, that `PivotConfig` row is loaded and updated; otherwise a new row is inserted.
-3. `name` ← user-supplied title, `config` ← JSON-encoded layout, `code` ← the controller's `ReportConfigCode`.
-4. `actionDeleteReport()` hard-deletes by primary key — no soft-delete, no ownership check beyond what the controller's `allowedActions` whitelist enforces.
+1. POST body декодируется `getData()`.
+2. Если body несёт `id`, эта строка `PivotConfig` загружается и обновляется; иначе вставляется новая строка.
+3. `name` ← заголовок от пользователя, `config` ← JSON-encoded layout, `code` ← `ReportConfigCode` контроллера.
+4. `actionDeleteReport()` физически удаляет по primary key — soft-delete нет, проверки ownership нет дальше того, что прописано в whitelist `allowedActions` контроллера.
 
-**Special-case rows** — a few controllers use `name` + `code` together as a singleton config slot rather than a list:
+**Специальные строки** — несколько контроллеров используют `name` + `code` вместе как singleton config-слот, а не список:
 
-| Row | Used by | Purpose |
-|-----|---------|---------|
-| `name = 'okb_config', code = 'okb_config'` | `report/OkbController` | The single OKB configuration (type + items) — there is only one such row, edited in place |
-| `name = 'nmedov_categories', code = 'nmedov_categories'` | `report/NmedovController` | NMEDOV category whitelist |
-| `name = 'nmedov_filials', code = 'nmedov_filials'` | `report/NmedovController` | NMEDOV filial whitelist |
+| Строка | Используется | Назначение |
+|--------|--------------|------------|
+| `name = 'okb_config', code = 'okb_config'` | `report/OkbController` | Единственная конфигурация OKB (type + items) — есть только одна такая строка, редактируется на месте |
+| `name = 'nmedov_categories', code = 'nmedov_categories'` | `report/NmedovController` | Whitelist категорий NMEDOV |
+| `name = 'nmedov_filials', code = 'nmedov_filials'` | `report/NmedovController` | Whitelist филиалов NMEDOV |
 
-## Role defaults — `AccessManager::$accesses`
+## Дефолты ролей — `AccessManager::$accesses`
 
-The canonical operation list is **hardcoded** in `protected/modules/user/components/AccessManager.php` as a static array. Every entry is `'<module>.<controller>.<action>' => '<Russian label>'`. Granting an operation means inserting a row in `cs_access_role` (per role) or `cs_access_user` (per user) with `name` matching the operation key and `access` = `1`.
+Канонический список операций **захардкожен** в `protected/modules/user/components/AccessManager.php` как static-массив. Каждая запись — `'<module>.<controller>.<action>' => '<Russian label>'`. Выдача операции — вставка строки в `cs_access_role` (per role) или `cs_access_user` (per user) с `name`, совпадающим с ключом операции, и `access` = `1`.
 
-| User role (`User::ROLE_*`) | Value | Default access |
-|----------------------------|-------|----------------|
-| `ROLE_ADMIN` | `1` | **Bypasses every check** — `AccessManager::hasAccess()` short-circuits on `isAdmin()` and returns true. No `cs_access_role` rows are consulted. |
-| `ROLE_MANAGER` | `2` | Only the operations explicitly listed in `cs_access_role` where `role = 2` |
-| `ROLE_OPERATOR` | `3` | Same pattern, `role = 3` |
+| User role (`User::ROLE_*`) | Значение | Доступ по умолчанию |
+|----------------------------|----------|---------------------|
+| `ROLE_ADMIN` | `1` | **Обходит каждую проверку** — `AccessManager::hasAccess()` short-circuit’ит на `isAdmin()` и возвращает true. Строки `cs_access_role` не консультируются. |
+| `ROLE_MANAGER` | `2` | Только операции, явно перечисленные в `cs_access_role` где `role = 2` |
+| `ROLE_OPERATOR` | `3` | Тот же паттерн, `role = 3` |
 
-The full operation namespace (≈ 250 entries) is grouped by module:
+Полное пространство имён операций (≈ 250 записей) сгруппировано по модулям:
 
-| Module | Sample operations | Notes |
-|--------|-------------------|-------|
-| `report.*` | `report.sell.index`, `report.store.index`, `report.okb.index`, `report.akb.index`, `report.debt.index`, `report.inventory.index`, `report.movement.index`, `report.purchase.index`, `report.kpi.index`, `report.nmedov.index`, ... | Each top-level report has at least an `.index` operation. Subsections add `.scan`, `.dashboard`, `.daily`. |
-| `user.default.*` | `user.default.index`, `.create`, `.update`, `.delete` | HQ user CRUD |
-| `dashboard.daily.index` | One row | The single daily dashboard |
-| `directory.<entity>.*` | `directory.region.{index,create,update,delete}`, `directory.territory.*`, `directory.adtAudit.*`, `directory.adtBrand.*`, ..., `directory.bonus.{index,create,update,onlyUsers}`, `directory.skidka.*`, `directory.skidkaManual.*`, `directory.royalty.*`, `directory.rlpBonus.*`, ... | The largest group. Most entities have `.index`, `.create`, `.update`; `.delete` is commented out for many (intentional — soft-delete only). `bonus`, `skidka`, `royalty`, `skidkaManual` each add `.onlyUsers` (show only items attached to current user). |
-| `pivot.<report>.index` | `pivot.sale.index`, `pivot.discount.index`, `pivot.rfm.index`, `pivot.saleDetail.index`, `pivot.defect.index`, `pivot.transactions.index`, `pivot.consumption.index`, `pivot.planVisit.index`, `pivot.expeditor.index`, `pivot.userAccess.index`, `pivot.lotReport.index`, `pivot.purchase.index`, `pivot.akb.index` | Each pivot report needs its own grant |
+| Модуль | Образцы операций | Заметки |
+|--------|------------------|---------|
+| `report.*` | `report.sell.index`, `report.store.index`, `report.okb.index`, `report.akb.index`, `report.debt.index`, `report.inventory.index`, `report.movement.index`, `report.purchase.index`, `report.kpi.index`, `report.nmedov.index`, ... | Каждый top-level отчёт имеет как минимум `.index` операцию. Подсекции добавляют `.scan`, `.dashboard`, `.daily`. |
+| `user.default.*` | `user.default.index`, `.create`, `.update`, `.delete` | CRUD HQ-пользователей |
+| `dashboard.daily.index` | Одна строка | Единый daily-dashboard |
+| `directory.<entity>.*` | `directory.region.{index,create,update,delete}`, `directory.territory.*`, `directory.adtAudit.*`, `directory.adtBrand.*`, ..., `directory.bonus.{index,create,update,onlyUsers}`, `directory.skidka.*`, `directory.skidkaManual.*`, `directory.royalty.*`, `directory.rlpBonus.*`, ... | Самая большая группа. Большинство сущностей имеют `.index`, `.create`, `.update`; `.delete` закомментирован для многих (намеренно — только soft-delete). `bonus`, `skidka`, `royalty`, `skidkaManual` добавляют `.onlyUsers` (показывать только элементы, привязанные к текущему пользователю). |
+| `pivot.<report>.index` | `pivot.sale.index`, `pivot.discount.index`, `pivot.rfm.index`, `pivot.saleDetail.index`, `pivot.defect.index`, `pivot.transactions.index`, `pivot.consumption.index`, `pivot.planVisit.index`, `pivot.expeditor.index`, `pivot.userAccess.index`, `pivot.lotReport.index`, `pivot.purchase.index`, `pivot.akb.index` | Каждый pivot-отчёт нуждается в собственном гранте |
 
-### Hierarchy
+### Иерархия
 
 `AccessManager::hasAccess($operation)`:
 
-1. If user is admin (`User::ROLE_ADMIN = 1`) → return true.
-2. Lazy-load `cs_access_role` rows for the user's role into `$this->_access`.
-3. Then load `cs_access_user` rows for the user — these override role grants.
+1. Если пользователь admin (`User::ROLE_ADMIN = 1`) → return true.
+2. Lazy-загружает строки `cs_access_role` для роли пользователя в `$this->_access`.
+3. Затем грузит строки `cs_access_user` для пользователя — они переопределяют грант роли.
 4. Return `!empty($this->_access[$operation])`.
 
-**Implication:** per-user rows in `cs_access_user` override per-role rows in `cs_access_role`. To revoke a single operation from a single manager without affecting other managers, insert a `cs_access_user` row with `access = 0`.
+**Следствие:** per-user строки в `cs_access_user` переопределяют per-role строки в `cs_access_role`. Чтобы отозвать одну операцию у одного менеджера без влияния на других — вставьте строку `cs_access_user` с `access = 0`.
 
-## Geographic hierarchy reference
+## Справка географической иерархии
 
-Four tables form the geographic tree HQ uses to group filials:
+Четыре таблицы образуют географическое дерево, которое HQ использует для группировки филиалов:
 
-| Table | Columns | FK | Notes |
-|-------|---------|-----|-------|
-| `cs_country` | `id`, `name`, `sort`, `create_by`, `update_by`, `create_time`, `update_time` | — | Top of the hierarchy. Seeded with `('Узбекистан', 1, 1)` on install. |
-| `cs_region` | + `country_id` (default `1`) | `country_id` → `cs_country.id` | Region within a country. |
-| `cs_territory` | + `region_id` | `region_id` → `cs_region.id` | Territory within a region. |
-| `cs_group` | `id`, `name`, `sort` | — | Free-form grouping. Many-to-many with filials via `cs_filial_group`. |
-| `cs_filial_group` | `filial_id`, `group_id` | both | Pivot table. |
-| `cs_filial_detail` | `filial_id`, `territory_id`, `alt` | `territory_id` → `cs_territory.id` | Attaches one territory and a display alias to each filial. |
+| Таблица | Колонки | FK | Заметки |
+|---------|---------|-----|---------|
+| `cs_country` | `id`, `name`, `sort`, `create_by`, `update_by`, `create_time`, `update_time` | — | Вершина иерархии. На установке сидится `('Узбекистан', 1, 1)`. |
+| `cs_region` | + `country_id` (default `1`) | `country_id` → `cs_country.id` | Регион в стране. |
+| `cs_territory` | + `region_id` | `region_id` → `cs_region.id` | Территория в регионе. |
+| `cs_group` | `id`, `name`, `sort` | — | Свободная группировка. Many-to-many с филиалами через `cs_filial_group`. |
+| `cs_filial_group` | `filial_id`, `group_id` | оба | Pivot-таблица. |
+| `cs_filial_detail` | `filial_id`, `territory_id`, `alt` | `territory_id` → `cs_territory.id` | Привязывает одну территорию и display-алиас к каждому филиалу. |
 
-These are pure reference tables — they don't gate anything by themselves, but reports filter by them, and the filial-visibility ACL above scopes through `cs_filial_detail` to derive region / territory aggregates.
+Это чисто справочные таблицы — сами по себе они ничего не защищают, но отчёты фильтруют по ним, и ACL видимости филиалов выше использует `cs_filial_detail`, чтобы вывести агрегаты region / territory.
 
 ## Gotchas
 
-- **The `dealer` connection is not a setting you save — it is a runtime knob.** Confusing the two leads to "I changed the setting and it didn't stick" bug reports. Cross-link: [`/docs/sd-cs/multi-db`](/docs/sd-cs).
-- **`cs_user_filial` has no FK to `cs_filial`** — the `filial` table lives in the dealer DB, not the HQ DB. Deleting a filial in the dealer DB leaves dangling `filial_id` values in HQ. The model silently ignores them in `getFilials()`.
-- **Two controllers share the `sale` code.** `NewSaleController` and `NewDiscountController` both use `ReportConfigCode = 'sale'` for their saved layouts. They share the same `cs_pivot_config` row pool. A layout saved on one shows up in the other. This is intentional but undocumented — verify before "fixing."
-- **Same for `consumption`** — `SkuController` and `ConsumptionController` share the same code.
-- **The `okb_config`, `nmedov_categories`, `nmedov_filials` rows are singletons by convention only.** Nothing at the schema level prevents creating a second row with the same `name`/`code` pair; the controllers always `findByAttributes(['name' => ..., 'code' => ...])` which returns the first match. Cleanup migration recommended if duplicates appear.
-- **Admin bypass is total.** `AccessManager::hasAccess()` returns true for any operation when `Yii::app()->user->isAdmin()`. There is no way to scope an admin to specific filials — admins always see every active filial via `Filial::getList(... 'active = "Y"')`. To restrict, demote the user to manager and grant individual operations.
-- **`role = 1` cannot be assigned through the standard role dropdown.** `User.php` line 36 restricts the `in` range — only existing admins can keep themselves as admins; new admin grants must be done via direct DB edit or by another admin.
-- **`session` timeout is 7200 seconds (2 hours).** Long-running cron-style HQ users (e.g. a dashboard left open) will lose session and need to re-pick the dealer. Their saved pivot layouts persist, but the active dealer selection is lost.
-- **The `redis_cache` hostname `10.0.0.11` is hardcoded.** On a fresh install the redis container is reachable only at that IP. Editing the IP requires `main.php` redeploy — there is no env-var fallback.
-- **`themeManager` defaults to `classic`.** Custom themes ship by adding `themes/<name>/` and changing the top-level `'theme'` key. The change is global — there is no per-tenant theme.
-- **`cs_access_user.access` is a TINYINT(1) but treated as a bitmask in some sd-billing-style code paths.** In sd-cs, `AccessManager` reads it strictly as `(int)$model->access` and uses `!empty(...)` — so any non-zero value grants. Avoid setting it to `2` or `4` thinking it means SHOW vs UPDATE; that only works in sd-billing.
-- **`PivotConfig.deleteByPk` has no soft-delete.** `actionDeleteReport` hard-deletes the row. Lost saved layouts cannot be restored without DB backups.
+- **Подключение `dealer` — не настройка, которую вы сохраняете, а runtime-«рычаг».** Их путать приводит к багрепортам «я изменил настройку, но это не сохранилось». Перекрёстная ссылка: [`/docs/sd-cs/multi-db`](/docs/sd-cs).
+- **`cs_user_filial` не имеет FK на `cs_filial`** — таблица `filial` живёт в БД дилера, не в HQ. Удаление филиала в БД дилера оставляет висящие значения `filial_id` в HQ. Модель молча игнорирует их в `getFilials()`.
+- **Два контроллера делят код `sale`.** `NewSaleController` и `NewDiscountController` оба используют `ReportConfigCode = 'sale'` для своих сохранённых layout’ов. Они делят один пул строк `cs_pivot_config`. Layout, сохранённый в одном, показывается в другом. Это намеренно, но недокументировано — проверьте перед «исправлением».
+- **То же для `consumption`** — `SkuController` и `ConsumptionController` делят один код.
+- **Строки `okb_config`, `nmedov_categories`, `nmedov_filials` — singletons только по соглашению.** Ничто на уровне схемы не препятствует созданию второй строки с той же парой `name`/`code`; контроллеры всегда `findByAttributes(['name' => ..., 'code' => ...])`, что возвращает первое совпадение. Если появятся дубликаты — рекомендуется cleanup-миграция.
+- **Admin bypass тотален.** `AccessManager::hasAccess()` возвращает true для любой операции, когда `Yii::app()->user->isAdmin()`. Нет способа ограничить admin’а конкретными филиалами — админы всегда видят каждый активный филиал через `Filial::getList(... 'active = "Y"')`. Чтобы ограничить — понизьте до менеджера и выдайте индивидуальные операции.
+- **`role = 1` нельзя назначить через стандартный выпадающий список ролей.** `User.php` строка 36 ограничивает диапазон `in` — только существующие админы могут оставаться админами; новые admin-гранты должны делаться через прямую правку БД или другим админом.
+- **Таймаут `session` — 7200 секунд (2 часа).** Long-running cron-style HQ-пользователи (например, оставленный открытым dashboard) потеряют сессию и должны будут заново выбирать дилера. Их сохранённые pivot-layout’ы остаются, но активный выбор дилера теряется.
+- **Hostname `redis_cache` `10.0.0.11` захардкожен.** На свежей установке redis-контейнер доступен только по этому IP. Изменение IP требует редеплоя `main.php` — нет env-var fallback.
+- **`themeManager` по умолчанию `classic`.** Кастомные темы поставляются добавлением `themes/<name>/` и сменой верхнеуровневого ключа `'theme'`. Изменение глобальное — нет per-tenant темы.
+- **`cs_access_user.access` — TINYINT(1), но в некоторых sd-billing-стиле codepath’ах используется как bitmask.** В sd-cs `AccessManager` читает его строго как `(int)$model->access` и использует `!empty(...)` — поэтому любое ненулевое значение даёт доступ. Не ставьте `2` или `4`, думая, что это значит SHOW vs UPDATE; это работает только в sd-billing.
+- **У `PivotConfig.deleteByPk` нет soft-delete.** `actionDeleteReport` физически удаляет строку. Потерянные сохранённые layout’ы нельзя восстановить без бэкапов БД.
 
-## See also
+## См. также
 
-- [`sd-cs` overview](/docs/sd-cs) — the HQ control-plane in detail, including multi-DB mechanics
-- [`sd-cs` modules](/docs/sd-cs) — per-module deep dives (`directory`, `pivot`, `report`, `user`, `api`, `api3`)
-- [`sd-main` server settings](./sd-main-server-settings.md) — tenant-side settings the HQ aggregator reads from
-- [`sd-billing` settings](./sd-billing-settings.md) — vendor-side settings
-- [Security / RBAC](/docs/security/rbac) — how `AccessManager` and `cs_access_role` / `cs_access_user` interact across modules
-- [Settings catalog index](./index.md)
+- [`sd-cs` обзор](/docs/sd-cs) — HQ control-plane детально, включая multi-DB механику
+- [`sd-cs` модули](/docs/sd-cs) — per-module deep-dives (`directory`, `pivot`, `report`, `user`, `api`, `api3`)
+- [`sd-main` серверные настройки](./sd-main-server-settings.md) — настройки на стороне тенанта, которые HQ-агрегатор читает
+- [`sd-billing` настройки](./sd-billing-settings.md) — настройки на стороне вендора
+- [Безопасность / RBAC](/docs/security/rbac) — как `AccessManager` и `cs_access_role` / `cs_access_user` взаимодействуют между модулями
+- [Индекс каталога настроек](./index.md)

@@ -1,36 +1,36 @@
 ---
 sidebar_position: 6
-title: notification module
+title: модуль notification
 audience: [engineering, operations, support]
-summary: In-app notification bell UI and the async NotifyCron queue. Two controllers (ApiController, ViewController) plus nine action classes drive CRUD of the `Notification` table and the survey ("tally") feature. The queued side is consumed by NotifyCommand and dispatches Telegram, license-delete, and visit-write side effects.
+summary: UI in-app колокольчика уведомлений и асинхронная очередь NotifyCron. Два контроллера (ApiController, ViewController) плюс девять классов действий приводят в действие CRUD таблицы `Notification` и функцию опросов ("tally"). Сторону очереди потребляет NotifyCommand и диспетчеризует побочные эффекты Telegram, license-delete и visit-write.
 topics: [sd-billing, notification, queue, telegram, tally]
 ---
 
-# sd-billing `notification` module
+# Модуль `notification` в sd-billing
 
-The `notification` module owns the in-app bell shown in the operations dashboard - the broadcast channel HQ uses to push news, alerts, warnings, and surveys to every dealer logged into the operator UI. Two controllers expose the surface: `ApiController` is the AJAX backend wired to nine action classes, `ViewController` renders the four legacy server-side pages.
+Модуль `notification` владеет in-app колокольчиком, показываемым в операционном дашборде — широковещательным каналом, который HQ использует для пуша новостей, оповещений, предупреждений и опросов каждому дилеру, залогиненному в UI оператора. Два контроллера экспонируют поверхность: `ApiController` — AJAX-бэкенд, соединённый с девятью классами действий, `ViewController` рендерит четыре легаси страницы со стороны сервера.
 
-This module does not own the asynchronous side-channel that the rest of sd-billing uses for outbound messaging - that lives in `models/NotifyCron.php` and is drained by `commands/NotifyCommand.php`. Both surfaces share the same name "notification" in the codebase, so this page covers both and explains where each draws the line.
+Этот модуль не владеет асинхронным побочным каналом, который остальная часть sd-billing использует для исходящих сообщений — он живёт в `models/NotifyCron.php` и осушается `commands/NotifyCommand.php`. Обе поверхности разделяют имя "notification" в кодовой базе, поэтому эта страница покрывает обе и объясняет, где каждая проводит границу.
 
-## Key features
+## Ключевые возможности
 
-| Feature | What it does | Storage |
+| Возможность | Что делает | Хранилище |
 |---|---|---|
-| Operator broadcast | Create a notification (news, alert, warning) targeted by dealer IDs, currencies, distributors, or roles | `Notification` rows with `TYPE` in `{1,2,3}` |
-| In-app bell delivery | Dealers pull unread notifications via the read endpoint; counter decrements as they open | `Notification` joined per-recipient |
-| Survey (tally) campaigns | A "tally" is an external survey URL pushed to a target audience and tracked separately | `Notification` rows with `TYPE = TYPE_TALLY = 4` |
-| Auto-fire dispatch | The `is_auto` flag lets a notification dispatch immediately on save, instead of waiting for manual `send-notification` | `Notification.AUTO` |
-| Edit and delete | Pre-send mutation via `EditNotificationAction` and `DeleteNotificationAction`; sent notifications are soft-deleted via `IS_DELETED` | `Notification.IS_DELETED` |
-| Async outbound queue | A separate table `notify_cron` carries Telegram messages, license-delete signals, and visit-write triggers - drained by the `notify` console command | `notify_cron` table |
+| Широковещание оператора | Создать уведомление (news, alert, warning), нацеленное по ID дилеров, валютам, дистрибьюторам или ролям | строки `Notification` с `TYPE` в `{1,2,3}` |
+| Доставка в in-app колокольчик | Дилеры тянут непрочитанные уведомления через read-эндпоинт; счётчик уменьшается, когда они открывают | `Notification`, соединённый по получателю |
+| Кампании опросов (tally) | "Tally" — внешний URL опроса, отправленный целевой аудитории и отслеживаемый отдельно | строки `Notification` с `TYPE = TYPE_TALLY = 4` |
+| Auto-fire диспетчеризация | Флаг `is_auto` позволяет уведомлению диспетчеризоваться немедленно при сохранении, вместо ожидания ручного `send-notification` | `Notification.AUTO` |
+| Редактирование и удаление | Pre-send мутация через `EditNotificationAction` и `DeleteNotificationAction`; отправленные уведомления soft-удаляются через `IS_DELETED` | `Notification.IS_DELETED` |
+| Асинхронная исходящая очередь | Отдельная таблица `notify_cron` несёт Telegram-сообщения, license-delete сигналы и visit-write триггеры — осушается консольной командой `notify` | таблица `notify_cron` |
 
-## Folder
+## Каталог
 
 ```
 protected/modules/notification/
   NotificationModule.php
   controllers/
-    ApiController.php          # 9 actions registered via actions() (no inline action methods)
-    ViewController.php         # 4 inline actions
+    ApiController.php          # 9 действий зарегистрированы через actions() (нет inline action методов)
+    ViewController.php         # 4 inline действия
   actions/
     notification/
       GetNotificationsAction.php
@@ -44,70 +44,70 @@ protected/modules/notification/
       CreateTallyAction.php
       UpdateTallyAction.php
   views/
-    view/index.php             # bell list
-    view/tally.php             # tally list
-    view/send.php              # tally launch confirm
-    view/delete.php            # tally delete confirm
+    view/index.php             # список колокольчика
+    view/tally.php             # список опросов
+    view/send.php              # подтверждение запуска tally
+    view/delete.php            # подтверждение удаления tally
 
-# Out of module but related
-protected/models/Notification.php       # the row model
-protected/models/NotifyCron.php         # async outbound queue model
-protected/commands/NotifyCommand.php    # cron worker that drains notify_cron
+# За пределами модуля, но связанные
+protected/models/Notification.php       # модель строки
+protected/models/NotifyCron.php         # модель асинхронной исходящей очереди
+protected/commands/NotifyCommand.php    # cron-воркер, осушающий notify_cron
 ```
 
-## Controllers
+## Контроллеры
 
-| Controller | Purpose | Actions | Auth |
+| Контроллер | Назначение | Действия | Авторизация |
 |---|---|---|---|
-| `ApiController` | AJAX backend. Returns JSON. All endpoints are mapped through `actions()` to standalone action classes that extend `ApiAction` | 9 routes via `actions()` map | each action calls `$this->authorize([], ['operation.notification.index', Access::<flag>])` against the access grid |
-| `ViewController` | Server-rendered pages. Just renders views; mutation happens via JS calling `ApiController` | `actionNotification`, `actionTally`, `actionSend`, `actionDelete` | `Access::check('operation.notification.index'` or `'operation.tally.index')` per action |
+| `ApiController` | AJAX-бэкенд. Возвращает JSON. Все эндпоинты мапятся через `actions()` на standalone классы действий, наследующие `ApiAction` | 9 маршрутов через карту `actions()` | каждое действие вызывает `$this->authorize([], ['operation.notification.index', Access::<flag>])` против сетки доступа |
+| `ViewController` | Server-rendered страницы. Просто рендерит представления; мутация происходит через JS, вызывающий `ApiController` | `actionNotification`, `actionTally`, `actionSend`, `actionDelete` | `Access::check('operation.notification.index'` или `'operation.tally.index')` на действие |
 
-### `ApiController` routes
+### Маршруты `ApiController`
 
-The controller has no `actionX` methods - every route is declared in `actions()` and resolved to a class under `application.modules.notification.actions.*`. Routes are kebab-case, not camelCase.
+У контроллера нет методов `actionX` — каждый маршрут объявлен в `actions()` и разрешается в класс под `application.modules.notification.actions.*`. Маршруты в kebab-case, не в camelCase.
 
-| Route | Action class | Permission | What it does |
+| Маршрут | Класс действия | Право | Что делает |
 |---|---|---|---|
-| `/notification/api/get-notifications` | `GetNotificationsAction` | `operation.notification.index` SHOW | Returns the paged notification list, filterable by type, status, date range |
-| `/notification/api/create-notification` | `CreateNotificationAction` | `operation.notification.index` CREATE | Insert a `Notification` row. Type maps from string `news/alert/warning` to constants 1/2/3. Targets: explicit `dealer_ids`, or all dealers in given `currency_ids` and `distributor_ids`. Optional `roles` and `is_auto` flag |
-| `/notification/api/edit-notification` | `EditNotificationAction` | `operation.notification.index` UPDATE | Update title, preview, content, targets pre-send |
-| `/notification/api/send-notification` | `SendNotificationAction` | `operation.notification.index` UPDATE | Flip `STATUS` to dispatched; expand audience filter into per-recipient delivery rows |
-| `/notification/api/delete-notification` | `DeleteNotificationAction` | `operation.notification.index` DELETE | Soft delete by setting `IS_DELETED = 1` |
-| `/notification/api/notification-info` | `GetNotificationInfoAction` | `operation.notification.index` SHOW | One-notification detail incl. delivery counter |
-| `/notification/api/get-tally` | `GetTallyAction` | `operation.tally.index` SHOW | List tallies (`Notification.TYPE = TYPE_TALLY`) |
-| `/notification/api/create-tally` | `CreateTallyAction` | `operation.tally.index` CREATE | Create a tally. Stores survey URL in `DETAIL`, external API key in `PREVIEW` |
-| `/notification/api/edit-tally` | `UpdateTallyAction` | `operation.tally.index` UPDATE | Edit a tally |
+| `/notification/api/get-notifications` | `GetNotificationsAction` | `operation.notification.index` SHOW | Возвращает постраничный список уведомлений с фильтром по типу, статусу, диапазону дат |
+| `/notification/api/create-notification` | `CreateNotificationAction` | `operation.notification.index` CREATE | Вставляет строку `Notification`. Тип мапится из строки `news/alert/warning` в константы 1/2/3. Цели: явные `dealer_ids`, или все дилеры в заданных `currency_ids` и `distributor_ids`. Опционально `roles` и флаг `is_auto` |
+| `/notification/api/edit-notification` | `EditNotificationAction` | `operation.notification.index` UPDATE | Обновляет title, preview, content, targets до отправки |
+| `/notification/api/send-notification` | `SendNotificationAction` | `operation.notification.index` UPDATE | Переключает `STATUS` в отправленное; разворачивает фильтр аудитории в строки доставки на получателя |
+| `/notification/api/delete-notification` | `DeleteNotificationAction` | `operation.notification.index` DELETE | Soft-удаление через установку `IS_DELETED = 1` |
+| `/notification/api/notification-info` | `GetNotificationInfoAction` | `operation.notification.index` SHOW | Детали одного уведомления включая счётчик доставки |
+| `/notification/api/get-tally` | `GetTallyAction` | `operation.tally.index` SHOW | Список опросов (`Notification.TYPE = TYPE_TALLY`) |
+| `/notification/api/create-tally` | `CreateTallyAction` | `operation.tally.index` CREATE | Создать опрос. Хранит URL опроса в `DETAIL`, ключ внешнего API в `PREVIEW` |
+| `/notification/api/edit-tally` | `UpdateTallyAction` | `operation.tally.index` UPDATE | Редактировать опрос |
 
-`is_auto` semantics: when set to 1, the notification is meant to dispatch on save without an explicit `send-notification` call. The flag is persisted; the actual auto-dispatch is wired in the post-save hook on `Notification` (not in the action class).
+Семантика `is_auto`: при установке в 1 уведомление должно диспетчеризоваться при сохранении без явного вызова `send-notification`. Флаг персистится; фактическая авто-диспетчеризация проводится в post-save хуке на `Notification` (не в классе действия).
 
-### `ViewController` actions
+### Действия `ViewController`
 
-| Action | What it does | Permission |
+| Действие | Что делает | Право |
 |---|---|---|
-| `actionNotification` | Renders the notification list view. JS hits `ApiController` endpoints | `operation.notification.index` SHOW |
-| `actionTally` | Renders the tally list view | `operation.tally.index` SHOW |
-| `actionSend` | Renders the per-tally send confirm page. Validates that the tally exists, has `TYPE = TYPE_TALLY`, and is not soft-deleted. Loads a stub progress block (`completed: 0, total: 0`) | `operation.tally.index` SHOW |
-| `actionDelete` | Renders the per-tally delete confirm page | `operation.tally.index` DELETE |
+| `actionNotification` | Рендерит представление списка уведомлений. JS попадает в эндпоинты `ApiController` | `operation.notification.index` SHOW |
+| `actionTally` | Рендерит представление списка опросов | `operation.tally.index` SHOW |
+| `actionSend` | Рендерит страницу подтверждения отправки на опрос. Валидирует, что опрос существует, имеет `TYPE = TYPE_TALLY` и не soft-удалён. Загружает stub блока прогресса (`completed: 0, total: 0`) | `operation.tally.index` SHOW |
+| `actionDelete` | Рендерит страницу подтверждения удаления опроса | `operation.tally.index` DELETE |
 
-Both `actionSend` and `actionDelete` throw `CHttpException(404)` if the row is missing, not a tally, or already soft-deleted.
+И `actionSend`, и `actionDelete` выбрасывают `CHttpException(404)`, если строка отсутствует, не tally или уже soft-удалена.
 
-## In-app bell vs the async NotifyCron queue
+## In-app колокольчик vs асинхронная очередь NotifyCron
 
 ```mermaid
 flowchart LR
-  Op[Operator]
+  Op[Оператор]
   Op -->|"POST create-notification"| API[ApiController]
-  API --> N[(Notification table)]
+  API --> N[(Таблица Notification)]
   Op -->|"POST send-notification"| API
   API --> N
-  N -->|"polled by bell UI"| Bell[Dealer dashboard bell]
+  N -->|"опрашивается UI колокольчика"| Bell[Колокольчик дилерского дашборда]
 
-  Bill[License events,<br/>visit writes,<br/>Telegram alerts]
-  Bill --> NC[(notify_cron queue)]
-  Cron[NotifyCommand cron] -->|"drains"| NC
-  NC -->|"TYPE_TELEGRAM"| TG[Telegram bot]
+  Bill[События лицензии,<br/>записи визитов,<br/>Telegram-оповещения]
+  Bill --> NC[(очередь notify_cron)]
+  Cron[cron NotifyCommand] -->|"осушает"| NC
+  NC -->|"TYPE_TELEGRAM"| TG[Telegram-бот]
   NC -->|"TYPE_LICENSE_DELETE"| LD[Diler::deleteLicense<br/>fan-out]
-  NC -->|"TYPE_VISIT_WRITE"| VW[Visit log write]
+  NC -->|"TYPE_VISIT_WRITE"| VW[Запись лога визита]
 
   classDef ui     fill:#dbeafe,stroke:#1e40af,color:#000
   classDef store  fill:#fef3c7,stroke:#92400e,color:#000
@@ -117,43 +117,43 @@ flowchart LR
   class Cron,Bill,TG,LD,VW worker
 ```
 
-The two systems do not share a table:
+Две системы не делят таблицу:
 
-- **`Notification`** is pull-based. The dealer dashboard polls it. Created and managed by this module's controllers.
-- **`NotifyCron`** is push-based. The cron worker calls out to Telegram, sd-main, etc. Created by callers anywhere in the codebase via `NotifyCron::create($chat_id, $text, ...)` for Telegram, and by dedicated factory methods for `TYPE_LICENSE_DELETE` and `TYPE_VISIT_WRITE`. Drained by `NotifyCommand` (a Yii console command).
+- **`Notification`** — pull-based. Дилерский дашборд её опрашивает. Создаётся и управляется контроллерами этого модуля.
+- **`NotifyCron`** — push-based. Cron-воркер вызывает наружу Telegram, sd-main и т. д. Создаётся вызывающими по всей кодовой базе через `NotifyCron::create($chat_id, $text, ...)` для Telegram и выделенными методами фабрик для `TYPE_LICENSE_DELETE` и `TYPE_VISIT_WRITE`. Осушается `NotifyCommand` (консольная команда Yii).
 
-The three `NotifyCron` types:
+Три типа `NotifyCron`:
 
-| Type constant | Value | Producer | Consumer effect |
+| Константа типа | Значение | Производитель | Эффект потребителя |
 |---|---|---|---|
-| `TYPE_TELEGRAM` | `"telegram"` | `NotifyCron::create(...)` from any module - license expiry warnings, payment receipts, manual operator pings | Sends a Telegram message via `Telegram::sendNow` |
-| `TYPE_LICENSE_DELETE` | `"license_delete"` | License-change events from `LicenseController` and `Diler::deleteLicense` | Calls back to the affected sd-main tenant to force a licence-cache flush |
-| `TYPE_VISIT_WRITE` | `"visit_write"` | Visit-related triggers, typically from operations | Writes a visit log entry on the tenant side |
+| `TYPE_TELEGRAM` | `"telegram"` | `NotifyCron::create(...)` из любого модуля — предупреждения об истечении лицензии, чеки платежей, ручные оповещения оператора | Отправляет Telegram-сообщение через `Telegram::sendNow` |
+| `TYPE_LICENSE_DELETE` | `"license_delete"` | События изменения лицензии из `LicenseController` и `Diler::deleteLicense` | Зовёт обратно затронутый тенант sd-main, чтобы заставить flush кеша лицензий |
+| `TYPE_VISIT_WRITE` | `"visit_write"` | Триггеры, связанные с визитами, обычно из operations | Пишет запись лога визита на стороне тенанта |
 
-`NotifyCommand` (in `protected/commands/NotifyCommand.php`) is the worker. It polls `notify_cron` rows, dispatches per `type`, and on success marks the row as processed.
+`NotifyCommand` (в `protected/commands/NotifyCommand.php`) — воркер. Он опрашивает строки `notify_cron`, диспетчеризует по `type`, и при успехе помечает строку как обработанную.
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-- **`access` module** is the permission backstop. Every `ApiController` route gates on `operation.notification.index` or `operation.tally.index`. See [access module](./access.md).
-- **`operation` module** is where the operator UI for managing notifications lives - the views and JS that call this module's endpoints are part of the operations dashboard.
-- **`api/LicenseController`** is one of the larger producers into `notify_cron` with `TYPE_LICENSE_DELETE` and `TYPE_TELEGRAM` payloads. See [license push workflow](../workflows/license-push.md).
-- **`operation/notification` rules** are the firing side that turns balance and licence events into `notify_cron` rows. See [operation-notification-rules](../workflows/operation-notification-rules.md).
-- **`Telegram` component** (`protected/components/Telegram.php`) is the actual HTTP wrapper. `NotifyCron` posts a `Telegram::sendNow` for every drained row.
+- **Модуль `access`** — бэкстоп прав. Каждый маршрут `ApiController` гейтит на `operation.notification.index` или `operation.tally.index`. См. [модуль access](./access.md).
+- **Модуль `operation`** — где живёт UI оператора для управления уведомлениями — представления и JS, вызывающие эндпоинты этого модуля, — часть операционного дашборда.
+- **`api/LicenseController`** — один из крупных производителей в `notify_cron` с payload'ами `TYPE_LICENSE_DELETE` и `TYPE_TELEGRAM`. См. [workflow license-push](../workflows/license-push.md).
+- **Правила `operation/notification`** — сторона срабатывания, которая превращает события баланса и лицензий в строки `notify_cron`. См. [operation-notification-rules](../workflows/operation-notification-rules.md).
+- **Компонент `Telegram`** (`protected/components/Telegram.php`) — фактическая HTTP-обёртка. `NotifyCron` постит `Telegram::sendNow` на каждую осушенную строку.
 
-## Gotchas
+## Подводные камни
 
-- **Tally is `Notification` with a different TYPE.** There is no separate `tally` table. `Notification.TYPE = 4` flips a row from a broadcast into a survey, and the `PREVIEW`/`DETAIL` columns get reused as `api_key` and `url`. Queries on `Notification` without a TYPE filter mix broadcasts and surveys.
-- **`actionSend` on `ViewController` only renders a confirm page.** The actual send is the JS POST to `/notification/api/send-notification`. The page does not perform the action by itself.
-- **`is_auto` does not fire from `CreateNotificationAction`.** The action persists the flag but does not call the send pipeline inline. The auto-dispatch behavior lives in `Notification` model hooks - verify in `protected/models/Notification.php` before relying on it.
-- **`ApiController` has no inline actions.** Grepping for `actionGetNotifications` in the controller returns nothing. The routes are declared in `actions()` and resolved to standalone classes - this is the standard sd-billing pattern for the AJAX modules but trips up greps.
-- **The two notification systems use the word "notification" interchangeably.** When a ticket says "notification not sent", clarify which: the in-app bell row (`Notification` table) or the async out-bound message (`notify_cron` row). The pages and the storage are independent.
-- **`NotifyCron` rows survive on retry but do not idempotency-key.** If the cron worker dispatches a `TYPE_TELEGRAM` row and Telegram rate-limits, the next worker tick re-sends. There is no `attempts` cap visible in `NotifyCron` - check `NotifyCommand.php` before assuming retry is bounded.
-- **Soft-delete via `IS_DELETED`.** Sent notifications cannot be hard-deleted from the UI. The bell endpoint must filter `IS_DELETED = 0`, otherwise stale rows appear.
+- **Tally — это `Notification` с другим TYPE.** Нет отдельной таблицы `tally`. `Notification.TYPE = 4` переворачивает строку из бродкаста в опрос, и колонки `PREVIEW`/`DETAIL` переиспользуются как `api_key` и `url`. Запросы к `Notification` без фильтра TYPE смешивают бродкасты и опросы.
+- **`actionSend` на `ViewController` только рендерит страницу подтверждения.** Фактическая отправка — это JS POST в `/notification/api/send-notification`. Страница не выполняет действие сама.
+- **`is_auto` не срабатывает из `CreateNotificationAction`.** Действие персистит флаг, но не вызывает send-пайплайн inline. Поведение авто-диспетчеризации живёт в хуках модели `Notification` — проверьте в `protected/models/Notification.php` перед тем, как полагаться на это.
+- **У `ApiController` нет inline действий.** Grep по `actionGetNotifications` в контроллере ничего не возвращает. Маршруты объявлены в `actions()` и разрешаются в standalone классы — это стандартный паттерн sd-billing для AJAX модулей, но он сбивает с толку greps.
+- **Две системы уведомлений используют слово "notification" взаимозаменяемо.** Когда тикет говорит "уведомление не отправлено", уточните, какое: строка in-app колокольчика (таблица `Notification`) или асинхронное исходящее сообщение (строка `notify_cron`). Страницы и хранилище независимы.
+- **Строки `NotifyCron` выживают при повторе, но не имеют idempotency-ключа.** Если cron-воркер диспетчеризует строку `TYPE_TELEGRAM` и Telegram rate-limit'ит, следующий тик воркера переотправляет. Видимого cap'a `attempts` в `NotifyCron` нет — проверьте `NotifyCommand.php` перед предположением, что retry ограничен.
+- **Soft-удаление через `IS_DELETED`.** Отправленные уведомления не могут быть hard-удалены из UI. Эндпоинт колокольчика должен фильтровать `IS_DELETED = 0`, иначе устаревшие строки появляются.
 
-## See also
+## См. также
 
-- [Notifications overview](../notifications.md) - producer side of the bell channel
-- [Operation notification rules](../workflows/operation-notification-rules.md) - the rule-firing engine that creates `notify_cron` rows
-- [License push workflow](../workflows/license-push.md) - the largest source of `TYPE_LICENSE_DELETE` traffic
-- [access module](./access.md) - permissions checked by every endpoint here
-- [Cron and settlement](../cron-and-settlement.md) - the broader cron landscape that `NotifyCommand` is part of
+- [Обзор уведомлений](../notifications.md) — сторона производителя канала колокольчика
+- [Operation notification rules](../workflows/operation-notification-rules.md) — движок срабатывания правил, создающий строки `notify_cron`
+- [License push workflow](../workflows/license-push.md) — крупнейший источник трафика `TYPE_LICENSE_DELETE`
+- [модуль access](./access.md) — права, проверяемые каждым эндпоинтом здесь
+- [Cron and settlement](../cron-and-settlement.md) — более широкий cron-ландшафт, частью которого является `NotifyCommand`

@@ -1,39 +1,39 @@
 ---
 sidebar_position: 1
-title: api module
+title: модуль api
 audience: [engineering, integrators]
-summary: Server-to-server endpoints sd-cs exposes to upstream brand owners, distributor partners, billing, and one Vue-app v2 client.
+summary: Серверные эндпойнты, которые sd-cs предоставляет вышестоящим владельцам брендов, дистрибьюторам-партнёрам, биллингу и одному клиенту Vue-app v2.
 topics: [sd-cs, api, integration, isellmore, cislink, pradata, lianeks]
 ---
 
-# sd-cs `api` module
+# Модуль `api` sd-cs
 
-The `api` module is sd-cs's outbound integration surface. Most controllers
-do not serve a UI — they read from dealer DBs (via the `dealer` connection,
-see [sd-cs - sd-main integration](../sd-main-integration.md)), generate a
-file in a partner-specific format, and either expose it over HTTP or push
-it to the partner. A couple of controllers are operator utilities or
-support endpoints for billing and a Vue mobile client.
+Модуль `api` — это поверхность исходящих интеграций sd-cs. Большинство контроллеров
+не обслуживают UI — они читают из БД дилеров (через соединение `dealer`,
+см. [интеграция sd-cs - sd-main](../sd-main-integration.md)), генерируют
+файл в формате, специфичном для партнёра, и либо отдают его по HTTP, либо
+пушат партнёру. Несколько контроллеров — это служебные утилиты оператора
+или вспомогательные эндпойнты для биллинга и мобильного Vue-клиента.
 
-Twelve controllers, around 80 callable actions total. None of them sit
-behind the normal session/cookie auth — they set `checkIsGuest = false`
-and `checkAccess = false`, and rely on network-level controls (IP allowlist,
-private VPC, partner-side credentials) plus per-controller token logic
-where applicable.
+Двенадцать контроллеров, около 80 вызываемых действий в сумме. Ни один из них
+не использует обычную сессионно-cookie аутентификацию — они выставляют
+`checkIsGuest = false` и `checkAccess = false` и полагаются на сетевые меры
+(IP-whitelist, приватный VPC, учётные данные на стороне партнёра) плюс
+логику токенов в каждом контроллере, где это применимо.
 
-## Key features
+## Ключевые возможности
 
-| Feature | What it does | Caller |
+| Возможность | Что делает | Вызывающая сторона |
 |---|---|---|
-| Partner data feeds | Generate TSV/CSV/text files in partner-specific schema | Distributor integrators (Isellmore, Lianeks, Cislink, Pradata) |
-| Multi-version Isellmore | Four parallel versions of the Isellmore export pipeline live side-by-side for migration safety | Isellmore platform |
-| Mobile v2 RPC | JSON-RPC-style endpoint with HMAC tokens for a Vue mobile client | sd-mobile / Vue app |
-| Operator utilities | One-shot maintenance actions (price-type backfill, log cleaner, photo fixes) | HQ engineer, sometimes cron |
-| Billing handshake | Returns the country-sale server descriptor to sd-billing | sd-billing |
-| Cross-dealer access audit | Builds a single dealer-wide auth assignment report | HQ admin via UI |
-| Telegram reports | Sends scheduled summaries into a Telegram group | cron |
+| Партнёрские фиды данных | Генерируют TSV/CSV/text файлы в схеме, специфичной для партнёра | Дистрибьюторские интеграторы (Isellmore, Lianeks, Cislink, Pradata) |
+| Мультиверсионный Isellmore | Четыре параллельные версии конвейера экспорта Isellmore живут бок о бок ради безопасной миграции | Платформа Isellmore |
+| Mobile v2 RPC | JSON-RPC-эндпойнт с HMAC-токенами для мобильного Vue-клиента | sd-mobile / Vue-приложение |
+| Утилиты оператора | Разовые действия обслуживания (бэкфилл типа цены, очистка логов, исправление фото) | HQ-инженер, иногда cron |
+| Рукопожатие с биллингом | Возвращает дескриптор сервера country-sale для sd-billing | sd-billing |
+| Аудит междилерского доступа | Строит единый отчёт назначений авторизации по всему дилеру | HQ-админ через UI |
+| Telegram-отчёты | Отправляет регулярные сводки в Telegram-группу | cron |
 
-## Folder
+## Папка
 
 ```
 protected/modules/api/
@@ -53,53 +53,53 @@ protected/modules/api/
   views/                             # only for Index/Status admin pages
 ```
 
-## Controllers
+## Контроллеры
 
-| Controller | Purpose | Actions | Caller / trigger | Auth |
+| Контроллер | Назначение | Действий | Вызывающая сторона / триггер | Аутентификация |
 |---|---|---|---|---|
-| `IsellmoreController` | Original Isellmore partner export. Generates customers, products, warehouses, stock balance, sales, returns, receipts as `*.txt` files in `/uploads/isellmore/` | 14 | Cron + Isellmore-side pull | None (filesystem ACL + network) |
-| `Isellmore2Controller` | Variant for a second Isellmore tenant or schema generation. Same action set minus `salesOrigin`, plus `receiptVtorichka` | 13 | Same | None |
-| `Isellmore3Controller` | Third variant adds `generateCheck` (audit/validation pass on generated files) | 14 | Same | None |
-| `Isellmore4Controller` | Fourth variant - currently the newest live one, mirrors v3 | 14 | Same | None |
-| `LianeksstockController` | Same idea for the Lianeks partner. Emits sales/return/receipt/customers/products/warehouses/stockbalance files | 7 | Cron + Lianeks pull | None |
-| `CislinkController` | Distributor integration with cislinkdts.com. Generates files locally, then `actionUpload` posts them to `dapi.cislinkdts.com` | 5 (`index`, `status`, `log`, `generate`, `upload`) | Cron + UI status page | Partner API key (in config) |
-| `PradataController` | Pradata partner integration. `generateReport` writes the report file; `upload` pushes it | 4 | Cron | None |
-| `V2Controller` | Single `actionIndex` that dispatches JSON-RPC-style `method` field: `login`, `getFilials`, `getAgent`, `getClient`, `getVisit`. Pagination via `limit/page/total` | 1 + 5 | Vue mobile client | HMAC-SHA256 token, 30-day TTL, `userId` + `token` per request |
-| `BillingController` | `actionStatus` returns `{status, url, code, type: "countrysale"}` so sd-billing can register the HQ instance | 1 | sd-billing | Implicit (`app=sdmanager` flag) |
-| `OperatorController` | One-shot maintenance: `fixPrices` (backfill `OldPriceType`), `cleaner` (purge `cs_dblog` older than 60/120 days), `fixPhotos`, `fixAppleIcon`, `user`, `getRaw($year)` | 6 | HQ engineer; `cleaner` is cron-eligible | None (admin network only) |
-| `AccessReportController` | Single dealer-wide auth dump: joins `authassignment` + `authitem` across every filial and outputs a table for audit. Reads via the `dealer` connection | 1 | HQ admin via UI | Normal session |
-| `TelegramReportController` | `index` renders config UI; `cron` builds the daily sales summary and posts it to a Telegram chat | 2 | Cron (`cron`), HQ admin (`index`) | None for `cron`; session for `index` |
+| `IsellmoreController` | Оригинальный экспорт для партнёра Isellmore. Генерирует клиентов, продукты, склады, остатки, продажи, возвраты, приходы в виде файлов `*.txt` в `/uploads/isellmore/` | 14 | Cron + pull со стороны Isellmore | Нет (ACL ФС + сеть) |
+| `Isellmore2Controller` | Вариант для второго тенанта Isellmore или генерации схемы. Тот же набор действий минус `salesOrigin`, плюс `receiptVtorichka` | 13 | То же | Нет |
+| `Isellmore3Controller` | Третий вариант добавляет `generateCheck` (проход аудита/валидации над сгенерированными файлами) | 14 | То же | Нет |
+| `Isellmore4Controller` | Четвёртый вариант — сейчас самый новый из живых, зеркало v3 | 14 | То же | Нет |
+| `LianeksstockController` | Та же идея для партнёра Lianeks. Выдаёт файлы продаж/возвратов/приходов/клиентов/продуктов/складов/остатков | 7 | Cron + pull со стороны Lianeks | Нет |
+| `CislinkController` | Интеграция с дистрибьютором cislinkdts.com. Генерирует файлы локально, затем `actionUpload` отправляет их POST на `dapi.cislinkdts.com` | 5 (`index`, `status`, `log`, `generate`, `upload`) | Cron + UI status-страница | API-ключ партнёра (в конфиге) |
+| `PradataController` | Интеграция с партнёром Pradata. `generateReport` пишет файл отчёта; `upload` пушит его | 4 | Cron | Нет |
+| `V2Controller` | Единственный `actionIndex`, диспетчеризующий через поле `method` в стиле JSON-RPC: `login`, `getFilials`, `getAgent`, `getClient`, `getVisit`. Пагинация через `limit/page/total` | 1 + 5 | Мобильный Vue-клиент | Токен HMAC-SHA256, TTL 30 дней, `userId` + `token` на каждый запрос |
+| `BillingController` | `actionStatus` возвращает `{status, url, code, type: "countrysale"}`, чтобы sd-billing мог зарегистрировать HQ-инстанс | 1 | sd-billing | Неявная (флаг `app=sdmanager`) |
+| `OperatorController` | Разовые обслуживания: `fixPrices` (бэкфилл `OldPriceType`), `cleaner` (очистка `cs_dblog` старше 60/120 дней), `fixPhotos`, `fixAppleIcon`, `user`, `getRaw($year)` | 6 | HQ-инженер; `cleaner` может выполняться по cron | Нет (только админ-сеть) |
+| `AccessReportController` | Единый дамп авторизации по всему дилеру: джойнит `authassignment` + `authitem` по каждому филиалу и выводит таблицу для аудита. Читает через соединение `dealer` | 1 | HQ-админ через UI | Обычная сессия |
+| `TelegramReportController` | `index` рендерит UI конфигурации; `cron` строит дневную сводку продаж и постит её в Telegram-чат | 2 | Cron (`cron`), HQ-админ (`index`) | Нет для `cron`; сессия для `index` |
 
-### Isellmore action set (canonical)
+### Канонический набор действий Isellmore
 
-Every `Isellmore*Controller` exposes the same action surface (paths differ
-by controller name):
+Каждый `Isellmore*Controller` выставляет одну и ту же поверхность действий
+(пути различаются именем контроллера):
 
-| Action | Output file | Content |
+| Действие | Выходной файл | Содержимое |
 |---|---|---|
-| `actionCustomers` | `customers.txt` | One TSV-like line per client across all filials |
-| `actionProducts` | `products.txt` | Catalog snapshot |
-| `actionWarehouses` | `warehouses.txt` | Filial-to-warehouse mapping |
-| `actionStockbalance` | `stockbalance.txt` | Per-filial stock |
-| `actionSales` | `sales.txt` | Last 5 days of paid/delivered orders |
-| `actionSalesOrigin` (v1 only) | `salesOrigin.txt` | Pre-rewrite sales feed |
-| `actionReturn` | `return.txt` | Returns |
-| `actionReceipt` | `receipt.txt` | Receipts |
-| `actionReceiptVtorichka` | `receipt_vtorichka.txt` | Secondary-sales receipts |
-| `actionChecksum` | `checksum.txt` | File-level integrity checksums |
-| `actionDocuments` | `documents.txt` | Document index |
-| `actionUploadToISM` | - | POST generated files to the Isellmore endpoint |
-| `actionUpload2` | - | Variant upload path |
-| `actionGenerate` | - | One-shot driver that runs all generators in order |
-| `actionGenerateCheck` (v3, v4) | - | Re-runs generators in dry-run and diffs against last good output |
+| `actionCustomers` | `customers.txt` | Одна TSV-подобная строка на клиента по всем филиалам |
+| `actionProducts` | `products.txt` | Снимок каталога |
+| `actionWarehouses` | `warehouses.txt` | Сопоставление филиал → склад |
+| `actionStockbalance` | `stockbalance.txt` | Остатки на филиал |
+| `actionSales` | `sales.txt` | Последние 5 дней оплаченных/доставленных заказов |
+| `actionSalesOrigin` (только v1) | `salesOrigin.txt` | Фид продаж до перезаписи |
+| `actionReturn` | `return.txt` | Возвраты |
+| `actionReceipt` | `receipt.txt` | Приходы |
+| `actionReceiptVtorichka` | `receipt_vtorichka.txt` | Приходы вторичных продаж |
+| `actionChecksum` | `checksum.txt` | Контрольные суммы целостности файлов |
+| `actionDocuments` | `documents.txt` | Индекс документов |
+| `actionUploadToISM` | - | POST сгенерированных файлов на эндпойнт Isellmore |
+| `actionUpload2` | - | Вариант пути загрузки |
+| `actionGenerate` | - | Одноразовый драйвер, запускающий все генераторы по порядку |
+| `actionGenerateCheck` (v3, v4) | - | Перезапускает генераторы в режиме dry-run и диффит относительно последнего хорошего вывода |
 
-Most actions follow the same shape: `setFilial($prefix)` on each model to
-route the query through the dealer connection, then `addLineToFile()` to
-append a TSV line.
+Большинство действий следуют одной форме: `setFilial($prefix)` на каждой
+модели, чтобы маршрутизировать запрос через соединение `dealer`, затем
+`addLineToFile()` для добавления TSV-строки.
 
-## Notable workflows
+## Заметные сценарии
 
-### Isellmore daily push
+### Ежедневный пуш Isellmore
 
 ```mermaid
 flowchart LR
@@ -122,59 +122,58 @@ flowchart LR
   class G external
 ```
 
-### V2 RPC auth handshake
+### Рукопожатие аутентификации V2 RPC
 
-1. Client POSTs `{method: "login", auth: {login, password}}` to `/api/v2`.
-2. `V2Controller::login` looks up the HQ user, checks `hash` (bcrypt/argon)
-   then `dealer_password` (md5/legacy) as fallback.
-3. On success: returns `{userId: "d0_<id>", token: "<b64u(payload).b64u(sig)>"}`.
-   Token is HMAC-SHA256 over `header.payload` with the secret, 30-day TTL,
+1. Клиент POST-ит `{method: "login", auth: {login, password}}` на `/api/v2`.
+2. `V2Controller::login` ищет HQ-пользователя, проверяет `hash` (bcrypt/argon),
+   затем `dealer_password` (md5/legacy) как запасной вариант.
+3. При успехе: возвращает `{userId: "d0_<id>", token: "<b64u(payload).b64u(sig)>"}`.
+   Токен — HMAC-SHA256 над `header.payload` с секретом, TTL 30 дней,
    KID `salesdoc-v2`.
-4. All subsequent requests pass `{auth: {userId, token}, method, params, ...}`.
-   `verifyToken()` recomputes the HMAC and compares with `hash_equals`.
+4. Все последующие запросы передают `{auth: {userId, token}, method, params, ...}`.
+   `verifyToken()` пересчитывает HMAC и сравнивает через `hash_equals`.
 
-`needAuth()` is the gate for every method except `login`.
+`needAuth()` — это ворота для каждого метода, кроме `login`.
 
-## Cross-module touchpoints
+## Точки соприкосновения с другими модулями
 
-- **`dealer` connection**: every Isellmore/Lianeks/Cislink/Pradata action
-  loops `Filial::model()->findAll()` and reswitches the dealer connection
-  per filial. See [sd-cs - sd-main integration](../sd-main-integration.md).
-- **`cs_dblog`**: `OperatorController::cleaner` purges this table; the
-  audit log writer for every cross-DB read lives here.
-- **`User` table**: V2Controller authenticates against the cs HQ user
-  table, but issues a `d0_<id>` style identifier so the mobile client can
-  share the same id space with sd-main.
-- **sd-billing**: `BillingController::status` is the handshake endpoint
-  the billing service hits when it provisions the country-sale instance.
+- **Соединение `dealer`**: каждое действие Isellmore/Lianeks/Cislink/Pradata
+  итерируется по `Filial::model()->findAll()` и переключает соединение
+  dealer по каждому филиалу. См. [интеграция sd-cs - sd-main](../sd-main-integration.md).
+- **`cs_dblog`**: `OperatorController::cleaner` очищает эту таблицу; запись
+  аудит-лога для каждого межбазового чтения живёт здесь.
+- **Таблица `User`**: V2Controller аутентифицируется по cs HQ user-таблице,
+  но выдаёт идентификатор стиля `d0_<id>`, чтобы мобильный клиент мог
+  делить одно пространство id с sd-main.
+- **sd-billing**: `BillingController::status` — это эндпойнт рукопожатия,
+  на который сервис биллинга стучится при провижининге инстанса country-sale.
 
-## Gotchas
+## Подводные камни
 
-- **Four parallel Isellmore controllers**: kept side-by-side intentionally
-  while partner tenants migrate. When patching schema for one, ask which
-  version each tenant is pinned to before changing the others.
-- **No auth, by design**: most controllers run with
-  `checkIsGuest = false; checkAccess = false;`. The protection is the
-  reverse-proxy IP allowlist plus the fact that the endpoints write to
-  filesystem paths the partner pulls over a separate channel. If you
-  expose any of these on a public host without a firewall, every dealer's
-  data leaks.
-- **`actionGenerate` is heavy**: it runs every sub-action sequentially
-  across every filial. On a 30-filial deployment expect 5-10 minutes
-  wall clock. Don't trigger from a request handler that has a normal
-  timeout - run from CLI or a long-timeout cron worker.
-- **`emulatePrepare = true`** is required on the dealer connection in
-  every loop; missing it causes silent failures when filials are on
-  older MySQL versions.
-- **TelegramReport.cron** schedules itself by reading the `times` and
-  `days` arrays - any change to those constants takes effect on the
-  next cron tick, no deploy needed.
-- **V2 token secret rotation**: rotating `getSecret()` invalidates every
-  outstanding mobile token. Plan for a forced re-login window.
+- **Четыре параллельных контроллера Isellmore**: специально живут бок о бок,
+  пока партнёрские тенанты мигрируют. При патче схемы для одного — спросите,
+  на какую версию запинан каждый тенант, прежде чем менять остальные.
+- **Нет аутентификации, by design**: большинство контроллеров работают с
+  `checkIsGuest = false; checkAccess = false;`. Защита — это IP-whitelist
+  на обратном прокси плюс то, что эндпойнты пишут в пути ФС, которые
+  партнёр забирает по отдельному каналу. Если выставить что-то из этого
+  на публичный хост без файервола — утекают данные каждого дилера.
+- **`actionGenerate` тяжёлый**: запускает каждое суб-действие последовательно
+  по каждому филиалу. На развёртывании с 30 филиалами ожидайте 5-10 минут
+  wall clock. Не триггерьте из обработчика запроса с обычным таймаутом —
+  запускайте из CLI или из cron-воркера с длинным таймаутом.
+- **`emulatePrepare = true`** обязателен на соединении dealer в каждом цикле;
+  без него — тихие сбои, когда филиалы на старых версиях MySQL.
+- **TelegramReport.cron** сам планирует себя, читая массивы `times` и
+  `days` — любое изменение этих констант вступает в силу на следующем
+  тике cron, деплой не нужен.
+- **Ротация секрета V2-токена**: ротация `getSecret()` инвалидирует
+  все непросроченные мобильные токены. Запланируйте окно принудительного
+  ре-логина.
 
-## See also
+## Смотрите также
 
-- [sd-cs - sd-main integration](../sd-main-integration.md)
-- [sd-cs multi-DB connection](../multi-db.md)
-- [Security - auth and roles](../../security/auth-and-roles.md)
-- [api3 module](./api3.md)
+- [интеграция sd-cs - sd-main](../sd-main-integration.md)
+- [Подключение нескольких БД sd-cs](../multi-db.md)
+- [Безопасность - аутентификация и роли](../../security/auth-and-roles.md)
+- [модуль api3](./api3.md)

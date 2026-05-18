@@ -1,65 +1,65 @@
 ---
 sidebar_position: 4
-title: sd-billing settings
-audience: Backend engineers, ops, support
-summary: Every static config file, dynamic setting, user-level flag, and hardcoded toggle that changes behaviour inside the vendor-side billing platform.
+title: Настройки sd-billing
+audience: Backend-инженеры, ops, поддержка
+summary: Все статические конфигурационные файлы, динамические настройки, per-user флаги и захардкоженные переключатели, меняющие поведение внутри вендорской биллинг-платформы.
 topics: [settings, toggles, billing, sd-billing, configuration, flags, catalog]
 ---
 
-# sd-billing — settings catalog
+# sd-billing — каталог настроек
 
-The billing platform (`sd-billing`) is the vendor-side admin app — it manages tenants, licenses, payments, subscriptions, and inter-tenant distributions. Unlike sd-main, it has **no `params.json` runtime store** and no `ServerSettings` table. Behaviour is shaped by four layers instead:
+Биллинг-платформа (`sd-billing`) — это вендорское админ-приложение: оно управляет тенантами, лицензиями, платежами, подписками и межтенантными распределениями. В отличие от sd-main, она **не имеет runtime-хранилища `params.json`** и таблицы `ServerSettings`. Поведение формируется четырьмя слоями:
 
-1. **Static config files** under `protected/config/` — changing them requires a redeploy.
-2. **Dynamic settings** edited through the `setting` module CRUD UI — currencies, classifications, cities, system log.
-3. **Per-user flags** on the `User` row — most importantly `ACCESS_CASHBOX`, the global cashbox override.
-4. **Hardcoded type-constants** on key models — `Payment::TYPE_*`, `NotifyCron::TYPE_*`, `Subscription::DELETED_*` — that act as enums but also as feature gates.
+1. **Статические конфигурационные файлы** под `protected/config/` — их изменение требует редеплоя.
+2. **Динамические настройки**, редактируемые через CRUD UI модуля `setting` — валюты, классификации, города, системный лог.
+3. **Per-user флаги** на строке `User` — в первую очередь `ACCESS_CASHBOX`, глобальный override кассы.
+4. **Захардкоженные type-константы** на ключевых моделях — `Payment::TYPE_*`, `NotifyCron::TYPE_*`, `Subscription::DELETED_*` — работающие как enum’ы, но также как feature-gate’ы.
 
-Plus one notable runtime knob: **`HostController` refuses every non-auth API call during peak hours (08:00-19:00 server time)** to keep that endpoint off the path during the working day.
+Плюс один заметный runtime-«рычаг»: **`HostController` отклоняет каждый non-auth API-вызов в peak-часы (08:00–19:00 серверного времени)**, чтобы держать этот endpoint вне рабочего дня.
 
-## How to read this page
+## Как читать эту страницу
 
-If you came here asking…
+Если вы пришли с вопросом…
 
-| Question | Go to |
-|----------|-------|
-| "Where do I change the currency rate?" | [Dynamic settings — the `setting` module](#dynamic-settings--the-setting-module) (`CurrencyController`) |
-| "Why can this user see every cashbox?" | [Per-user flags](#per-user-flags) (`ACCESS_CASHBOX`) |
-| "Why is the analytics aggregator getting 403s?" | [Operational toggles — peak-hour](#peak-hour-cutoff-in-hostcontroller) |
-| "What's the difference between a license payment and a service payment?" | [Hardcoded type-constants — Payment](#payment-protectedmodelspaymentphp) |
-| "Why does this role inherit from that role?" | [Role tree](#role-tree-authphp) |
-| "Where does the DB connection string come from?" | [Static config — `protected/config/`](#static-config--protectedconfig) (`db.php`) |
-| "Which cron handles license-delete?" | [Hardcoded type-constants — NotifyCron](#notifycron-protectedmodelsnotifycronphp) (`TYPE_LICENSE_DELETE`) |
+| Вопрос | Идите к |
+|--------|---------|
+| «Где сменить курс валюты?» | [Динамические настройки — модуль `setting`](#dynamic-settings--the-setting-module) (`CurrencyController`) |
+| «Почему этот пользователь видит все кассы?» | [Per-user флаги](#per-user-flags) (`ACCESS_CASHBOX`) |
+| «Почему аналитический агрегатор получает 403?» | [Operational toggles — peak-hour](#peak-hour-cutoff-in-hostcontroller) |
+| «В чём разница между лицензионным платежом и сервисным?» | [Захардкоженные type-константы — Payment](#payment-protectedmodelspaymentphp) |
+| «Почему эта роль наследуется от той?» | [Дерево ролей](#role-tree-authphp) |
+| «Откуда берётся строка подключения к БД?» | [Статический конфиг — `protected/config/`](#static-config--protectedconfig) (`db.php`) |
+| «Какой cron обрабатывает удаление лицензии?» | [Захардкоженные type-константы — NotifyCron](#notifycron-protectedmodelsnotifycronphp) (`TYPE_LICENSE_DELETE`) |
 
-## Static config — `protected/config/`
+## Статический конфиг — `protected/config/`
 
-Each file is a Yii 1 array merged into the application bootstrap. Changes require redeploying the container.
+Каждый файл — Yii 1 массив, мержащийся при bootstrap’е приложения. Изменения требуют редеплоя контейнера.
 
-| File | Purpose | What changing it affects |
-|------|---------|--------------------------|
-| `main.php` | Web app bootstrap — modules, components, URL rules, log routes, default params | Module registration list (`api`, `sms`, `bonus`, `access`, `report`, `partner`, `cashbox`, `setting`, `dashboard`, `operation`, `notification`, `directory`, `dbservice`). Adding or removing a module from this list disables every controller under it. |
-| `console.php` | CLI bootstrap — same components, plus the `MigrateCommand` mapping | Cron jobs and `yiic` commands. The console app reads `db-console.php` instead of `db.php`. |
-| `db.php` | Web DB connection. Reads every value from env vars: `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`. Fallbacks: `mysql:3306/billing`, user `root`, empty password. `tablePrefix` is `d0_`. | Everything. The legacy hardcoded local-dev creds are commented out at the bottom of the file. |
-| `db-console.php` | Console DB connection | Cron-only database access. Usually identical to `db.php` in production. |
-| `_db.php` | Disabled template | Nothing. Kept for reference. |
-| `auth.php` | The full Yii RBAC role tree — roles 1 through 10 with their inheritance | Who-inherits-from-whom for billing roles. See the role table below. Used only by `PhpAuthManager`. |
+| Файл | Назначение | На что влияет его изменение |
+|------|------------|-----------------------------|
+| `main.php` | Bootstrap web-приложения — модули, компоненты, URL-правила, log-маршруты, дефолтные params | Список регистрации модулей (`api`, `sms`, `bonus`, `access`, `report`, `partner`, `cashbox`, `setting`, `dashboard`, `operation`, `notification`, `directory`, `dbservice`). Добавление или удаление модуля из этого списка отключает все контроллеры под ним. |
+| `console.php` | Bootstrap CLI — те же компоненты + маппинг `MigrateCommand` | Cron-задания и команды `yiic`. Console-приложение читает `db-console.php` вместо `db.php`. |
+| `db.php` | Web-подключение к БД. Читает каждое значение из env-переменных: `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`. Fallback’и: `mysql:3306/billing`, user `root`, пустой пароль. `tablePrefix` — `d0_`. | Всё. Legacy-захардкоженные local-dev креды закомментированы в конце файла. |
+| `db-console.php` | Подключение к БД для console | Доступ к БД только для cron. Обычно идентичен `db.php` в production. |
+| `_db.php` | Отключённый шаблон | Ничего. Сохранён для справки. |
+| `auth.php` | Полное Yii RBAC дерево ролей — роли 1–10 со своим наследованием | Кто-от-кого наследует для billing-ролей. См. таблицу ролей ниже. Используется только `PhpAuthManager`. |
 
-### `params` in main.php
+### `params` в main.php
 
-The application params at the bottom of `main.php` are minimal:
+Application params в конце `main.php` минимальны:
 
-| Key | Default | Read where |
-|-----|---------|-----------|
-| `adminEmail` | `sherzod.usmon.91@gmail.com` | error / cron failure notifications |
-| `dbPrefix` | `d0_` | helpers that build raw SQL against tenant DBs |
-| `dbName` | `billing` | logging context |
+| Ключ | Default | Где читается |
+|------|---------|--------------|
+| `adminEmail` | `sherzod.usmon.91@gmail.com` | уведомления об ошибках / падении cron |
+| `dbPrefix` | `d0_` | хелперы, собирающие raw SQL по тенантским БД |
+| `dbName` | `billing` | контекст логирования |
 
-These are static — there is no UI to edit them.
+Они статические — нет UI для их редактирования.
 
-### Role tree (`auth.php`)
+### Дерево ролей (`auth.php`)
 
-| Role ID | Name | Inherits from |
-|---------|------|---------------|
+| ID роли | Название | Наследует от |
+|---------|----------|--------------|
 | `1` | Super Administrator | `2` |
 | `2` | Administrator Filial | `3` |
 | `3` | Администратор (Admin) | `4` |
@@ -71,24 +71,24 @@ These are static — there is no UI to edit them.
 | `9` | Ключевой менеджер (Key account) | `4` |
 | `10` | Партнер (Partner) | guest |
 
-These IDs are matched against `User.ROLE` (constants `ROLE_ADMIN = 3`, `ROLE_MANAGER = 4`, `ROLE_OPERATOR = 5`, `ROLE_API = 6`, `ROLE_SALE = 7`, `ROLE_MENTOR = 8`, `ROLE_KEY_ACCOUNT = 9`, `ROLE_PARTNER = 10` in `protected/models/User.php`).
+Эти ID сопоставляются с `User.ROLE` (константы `ROLE_ADMIN = 3`, `ROLE_MANAGER = 4`, `ROLE_OPERATOR = 5`, `ROLE_API = 6`, `ROLE_SALE = 7`, `ROLE_MENTOR = 8`, `ROLE_KEY_ACCOUNT = 9`, `ROLE_PARTNER = 10` в `protected/models/User.php`).
 
-## Dynamic settings — the `setting` module
+## Динамические настройки — модуль `setting`
 
-The `setting` module exposes CRUD pages for reference data the billing admin edits at runtime. Source: `protected/modules/setting/controllers/`. Permissions are checked via `Access::check('operation.<name>', Access::SHOW|CREATE|UPDATE|DELETE)` — see [Security / RBAC](/docs/security/rbac).
+Модуль `setting` экспонирует CRUD-страницы для справочных данных, которые билинг-админ редактирует в runtime. Источник: `protected/modules/setting/controllers/`. Разрешения проверяются через `Access::check('operation.<name>', Access::SHOW|CREATE|UPDATE|DELETE)` — см. [Безопасность / RBAC](/docs/security/rbac).
 
-| Controller | UI label | Underlying table | What it controls | RBAC operation |
-|------------|----------|------------------|------------------|----------------|
-| `CityController` | Cities | `d0_city` | City reference list used by tenants when creating addresses and routing receipts | `operation.setting.city` |
-| `CountryController` | Countries | `d0_country` | Country list joined to currencies and tax modes | `operation.setting.country` |
-| `CurrencyController` | Currencies | `d0_currency` | Currency reference table — code, symbol, rate vs base. Edits here flow to every tenant via the directory sync | `operation.setting.currency` |
-| `ClassificationController` | Classifications | `d0_classification` | Tenant classification labels used by partner-side reporting | `operation.setting.classification` |
-| `SystemLogController` | System log | `d0_system_log` | Read-only viewer over the audit log. No write actions exposed | `operation.setting.systemLog` |
-| `UserController` | Users (catalog) | `d0_user` | Billing-side user list — create, update, delete tokens, assign roles | `operation.setting.user` |
-| `ViewController` | View shell | — | Layout host for the section's tab navigation; not a setting itself | — |
+| Контроллер | UI-метка | Базовая таблица | Чем управляет | Операция RBAC |
+|------------|----------|-----------------|---------------|---------------|
+| `CityController` | Города | `d0_city` | Справочный список городов, используемый тенантами при создании адресов и маршрутизации квитанций | `operation.setting.city` |
+| `CountryController` | Страны | `d0_country` | Список стран, привязанный к валютам и налоговым режимам | `operation.setting.country` |
+| `CurrencyController` | Валюты | `d0_currency` | Справочная таблица валют — код, символ, курс к базовой. Изменения здесь приходят на каждый тенант через directory-sync | `operation.setting.currency` |
+| `ClassificationController` | Классификации | `d0_classification` | Метки классификации тенантов, используемые в отчётах партнёрской стороны | `operation.setting.classification` |
+| `SystemLogController` | Системный лог | `d0_system_log` | Read-only просмотрщик аудит-лога. Без действий записи | `operation.setting.systemLog` |
+| `UserController` | Пользователи (каталог) | `d0_user` | Список биллинг-пользователей — создание, обновление, удаление токенов, назначение ролей | `operation.setting.user` |
+| `ViewController` | View-оболочка | — | Layout-хост для табовой навигации секции; сам по себе не настройка | — |
 
-The `setting` module also has five sub-actions under `actions/user/`:
-`GetUsersAction`, `GetRolesAction`, `CreateUserAction`, `UpdateUserAction`, `CreateTokenAction`. The token action issues the API key returned to a billing user — there is no rotation policy beyond manually deleting and recreating.
+Модуль `setting` также имеет пять подэкшенов под `actions/user/`:
+`GetUsersAction`, `GetRolesAction`, `CreateUserAction`, `UpdateUserAction`, `CreateTokenAction`. Token-экшен выдаёт API-ключ, возвращаемый билинг-пользователю — политики ротации нет, кроме как удалить и пересоздать вручную.
 
 ```mermaid
 flowchart LR
@@ -103,69 +103,69 @@ flowchart LR
     J --> K[Yii authManager loads auth.php<br/>and resolves role hierarchy]
 ```
 
-## Per-user flags
+## Per-user флаги
 
-These live on the `User` row (`protected/models/User.php`) and act as feature gates the admin flips per individual.
+Они живут на строке `User` (`protected/models/User.php`) и работают как feature-gate’ы, которые админ переключает индивидуально.
 
-| Field | Type | Effect |
-|-------|------|--------|
-| `ACCESS_CASHBOX` | int 0/1 | **Global cashbox override.** When `1`, the user can see and operate every cashbox regardless of ownership. Read in `protected/modules/operation/controllers/PaymentController.php` at lines 36 and 168 — either the user owns the cashbox (`$user->USER_ID == $cashbox["ownerId"]`) or this flag is set, otherwise the cashbox is filtered out. The helper `User::hasFullCashboxAccess()` wraps the check (line 121 of `User.php`). |
-| `ROLE` | int | Pointer into `auth.php` role IDs. Drives Yii's authManager inheritance. |
-| `STATUS` | int | Active / inactive — inactive users cannot log in. |
+| Поле | Тип | Эффект |
+|------|-----|--------|
+| `ACCESS_CASHBOX` | int 0/1 | **Глобальный override кассы.** Когда `1`, пользователь видит и оперирует каждую кассу независимо от владения. Читается в `protected/modules/operation/controllers/PaymentController.php` на строках 36 и 168 — либо пользователь владеет кассой (`$user->USER_ID == $cashbox["ownerId"]`), либо установлен этот флаг, иначе касса фильтруется. Хелпер `User::hasFullCashboxAccess()` оборачивает проверку (строка 121 в `User.php`). |
+| `ROLE` | int | Указатель в ID ролей `auth.php`. Управляет наследованием Yii authManager. |
+| `STATUS` | int | Активен / неактивен — неактивные пользователи не могут войти. |
 
-There is no toggle for "block specific cashboxes" — the model is allow-list-by-ownership with `ACCESS_CASHBOX = 1` as the master bypass. Use it sparingly; auditors flag it.
+Нет переключателя «заблокировать конкретные кассы» — модель работает по allow-list-by-ownership, с `ACCESS_CASHBOX = 1` как master bypass. Используйте экономно; аудиторы это помечают.
 
-## Hardcoded type-constants
+## Захардкоженные type-константы
 
-These are class constants on key models. They are not editable from the UI — code changes require a deploy. But they behave like settings because several controllers special-case specific values.
+Это константы классов на ключевых моделях. Их нельзя редактировать из UI — изменения кода требуют деплоя. Но они ведут себя как настройки, потому что несколько контроллеров обрабатывают конкретные значения как особый случай.
 
 ### `Payment` (`protected/models/Payment.php`)
 
-| Constant | Value | Meaning | Behaviour |
-|----------|-------|---------|-----------|
-| `TYPE_CASH` | `1` | Нал (cash) | Standard cash receipt |
-| `TYPE_CASHLESS` | `2` | Безнал (bank transfer) | Standard cashless receipt |
-| `TYPE_P2PCLICK` | `3` | P2P Click | Card-to-card transfer via Click |
-| `TYPE_LICENSE` | `10` | Лицензия (license) | Stripped from `Payment::getTypes()` for the operator UI — only the partner / system can create license payments. Excluded in `Payment.php` line 273. |
-| `TYPE_DISTRIBUTE` | `11` | Распределение (distribution) | Inter-tenant balance transfer. Stripped from the operator type list (line 274) and from the cashbox list (line 303). |
-| `TYPE_PAYMEONLINE` | `12` | Online Payme | Provider webhook only |
-| `TYPE_CLICKONLINE` | `13` | Online Click | Provider webhook only |
-| `TYPE_SERVICE` | `14` | Услуга (service fee) | Stripped from the operator list (line 275). Used by the system to record support / service charges. |
-| `TYPE_PAYNETONLINE` | `15` | Online Paynet | Provider webhook only |
-| `TYPE_MBANK` | `16` | MBANK (KG) | Kyrgyzstan-specific online provider |
+| Константа | Значение | Смысл | Поведение |
+|-----------|----------|-------|-----------|
+| `TYPE_CASH` | `1` | Нал | Стандартная кассовая квитанция |
+| `TYPE_CASHLESS` | `2` | Безнал | Стандартная безналичная квитанция |
+| `TYPE_P2PCLICK` | `3` | P2P Click | Перевод карта-к-карте через Click |
+| `TYPE_LICENSE` | `10` | Лицензия | Исключён из `Payment::getTypes()` для оператора — только партнёр / система могут создавать лицензионные платежи. Исключён в `Payment.php` строка 273. |
+| `TYPE_DISTRIBUTE` | `11` | Распределение | Межтенантный баланс-перевод. Исключён из списка типов оператора (строка 274) и из списка касс (строка 303). |
+| `TYPE_PAYMEONLINE` | `12` | Online Payme | Только провайдер-webhook |
+| `TYPE_CLICKONLINE` | `13` | Online Click | Только провайдер-webhook |
+| `TYPE_SERVICE` | `14` | Услуга (service fee) | Исключён из списка оператора (строка 275). Используется системой для записи поддержки / сервисных платежей. |
+| `TYPE_PAYNETONLINE` | `15` | Online Paynet | Только провайдер-webhook |
+| `TYPE_MBANK` | `16` | MBANK (KG) | Онлайн-провайдер, специфичный для Кыргызстана |
 
-**Why this matters as a setting:** types 10, 11, and 14 are gated. Even if a UI bug allowed posting one of them, the underlying type lists hide them — adding a new license-style payment requires editing the `unset()` calls in `Payment::getTypes()`. Conversely, switching an existing tenant's UI to expose distribute payments requires removing the `unset` for `TYPE_DISTRIBUTE`.
+**Почему это важно как настройка:** типы 10, 11 и 14 защищены. Даже если UI-баг позволил бы их отправить, базовые списки типов их скрывают — добавление нового license-style платежа требует редактирования вызовов `unset()` в `Payment::getTypes()`. И наоборот: чтобы открыть существующему тенанту distribute-платежи в UI, надо удалить `unset` для `TYPE_DISTRIBUTE`.
 
 ### `NotifyCron` (`protected/models/NotifyCron.php`)
 
-| Constant | Value | Used for |
-|----------|-------|----------|
-| `STATUS_DEFAULT` | `0` | Cron row queued, not running |
-| `STATUS_RUN` | `1` | Cron row currently executing — used as a lock against concurrent runs |
-| `TYPE_TELEGRAM` | `'telegram'` | Outbound Telegram bot notification (license expiry warnings) |
-| `TYPE_LICENSE_DELETE` | `'license_delete'` | Scheduled tenant deletion after license expiry grace period |
-| `TYPE_VISIT_WRITE` | `'visit_write'` | Cron that writes back visit aggregates from tenant DBs |
+| Константа | Значение | Используется для |
+|-----------|----------|------------------|
+| `STATUS_DEFAULT` | `0` | Cron-строка в очереди, не выполняется |
+| `STATUS_RUN` | `1` | Cron-строка сейчас выполняется — используется как lock против конкурентных запусков |
+| `TYPE_TELEGRAM` | `'telegram'` | Исходящее уведомление Telegram-бота (предупреждения об истечении лицензии) |
+| `TYPE_LICENSE_DELETE` | `'license_delete'` | Запланированное удаление тенанта после grace-периода после истечения лицензии |
+| `TYPE_VISIT_WRITE` | `'visit_write'` | Cron, который записывает обратно агрегаты визитов из тенантских БД |
 
-The cron dispatcher reads rows by `type` and dispatches to the matching handler. Adding a new cron type means editing `NotifyCron` plus the dispatcher in `commands/`.
+Cron-диспетчер читает строки по `type` и направляет в соответствующий обработчик. Добавление нового типа cron означает редактирование `NotifyCron` плюс диспетчера в `commands/`.
 
-**Lock protocol:** the dispatcher flips `STATUS_DEFAULT` to `STATUS_RUN` before invoking the handler and back to `STATUS_DEFAULT` (or deletes the row) when done. A row stuck at `STATUS_RUN` indicates a crashed prior run — manually flipping it back is safe if the handler has finished externally.
+**Протокол lock’а:** диспетчер переводит `STATUS_DEFAULT` в `STATUS_RUN` перед вызовом обработчика и обратно в `STATUS_DEFAULT` (или удаляет строку) по завершении. Строка, застрявшая в `STATUS_RUN`, указывает на упавший прошлый запуск — ручной перевод обратно безопасен, если обработчик завершился внешне.
 
 ### `Subscription` (`protected/models/Subscription.php`)
 
-| Constant | Value | Meaning |
-|----------|-------|---------|
-| `DELETED_DEFAULT` | `0` | Subscription is logically deleted / inactive |
-| `DELETED_ACTIVE` | `1` | Subscription is active and counted toward the tenant's license usage |
+| Константа | Значение | Смысл |
+|-----------|----------|-------|
+| `DELETED_DEFAULT` | `0` | Подписка логически удалена / неактивна |
+| `DELETED_ACTIVE` | `1` | Подписка активна и считается в лицензионном использовании тенанта |
 
-Soft-delete pattern: rows are flipped, never removed. License-counting queries filter on `DELETED = 1`.
+Soft-delete-паттерн: строки переключаются, никогда не удаляются. Запросы подсчёта лицензий фильтруют по `DELETED = 1`.
 
-**Operational note:** the `Subscription` table grows monotonically. A tenant that has cycled through many license tiers leaves behind a row per cycle with `DELETED = 0`. The license-overview UI groups by tenant + tier and shows only the active row, but the underlying table is a complete history. Useful for billing audits; expect it to be large on long-lived installs.
+**Операционное замечание:** таблица `Subscription` растёт монотонно. Тенант, проциклировавший много lic-тарифов, оставляет за собой по строке на цикл с `DELETED = 0`. UI license-overview группирует по тенанту + тарифу и показывает только активную строку, но базовая таблица — полная история. Полезно для биллинговых аудитов; ожидайте, что она будет большой на долгоживущих инсталляциях.
 
-## Operational toggles — peak-hour and hardcoded creds
+## Operational toggles — peak-hour и захардкоженные креды
 
-### Peak-hour cutoff in `HostController`
+### Peak-hour cutoff в `HostController`
 
-`protected/modules/api/controllers/HostController.php` overrides `beforeAction()`. For any action **except** `auth`, it calls `checkPeakHours()`, which rejects the request with HTTP 403 and message `"This API is not available during peak hours (08:00-19:00)"` when the server hour is between 8 and 19.
+`protected/modules/api/controllers/HostController.php` переопределяет `beforeAction()`. Для любого экшена **кроме** `auth` он вызывает `checkPeakHours()`, который отклоняет запрос с HTTP 403 и сообщением `"This API is not available during peak hours (08:00-19:00)"`, когда серверный час между 8 и 19.
 
 ```php
 protected function checkPeakHours() {
@@ -179,64 +179,64 @@ protected function checkPeakHours() {
 }
 ```
 
-**Implications:**
+**Следствия:**
 
-- Server timezone matters — this uses PHP's `date('H')`, which respects the container's `TZ` env. Misconfigure `TZ` and the cutoff shifts.
-- The `auth` action is exempt, so clients can still acquire tokens during the day. They just cannot call `activeHosts`, `activities`, etc.
-- There is no UI toggle. To disable the cutoff, comment out the `checkPeakHours()` call in `beforeAction()` and redeploy.
-- The cutoff applies only to the `api/host/*` actions. Other modules (`operation`, `partner`, `cashbox`, etc.) ignore it. Inter-tenant payment posts and partner-distribution syncs still run during the day.
-- Affected actions include `activeHosts`, `activities`, `analyticsReport`, and any future HostController action that does not explicitly opt out.
+- Часовой пояс сервера имеет значение — используется PHP `date('H')`, который уважает env `TZ` контейнера. Сконфигурируйте `TZ` неверно — cutoff сдвинется.
+- Экшен `auth` исключён, поэтому клиенты могут получать токены в течение дня. Они просто не могут вызвать `activeHosts`, `activities` и т. д.
+- UI-переключателя нет. Чтобы отключить cutoff — закомментируйте вызов `checkPeakHours()` в `beforeAction()` и редеплойте.
+- Cutoff применяется только к экшенам `api/host/*`. Другие модули (`operation`, `partner`, `cashbox` и т. д.) игнорируют. Межтенантные платежные post’ы и партнёрские distribution-синхронизации работают в течение дня.
+- Затронутые экшены включают `activeHosts`, `activities`, `analyticsReport` и любой будущий HostController-экшен, явно не отказавшийся.
 
-### Hardcoded HTTP Basic creds in `actionActivities`
+### Захардкоженные HTTP Basic креды в `actionActivities`
 
-The same controller's `actionActivities` does multi-curl fan-out across every active dealer and passes a hardcoded Basic auth header:
+В том же контроллере `actionActivities` выполняет multi-curl fan-out по каждому активному дилеру и передаёт захардкоженный Basic auth header:
 
 ```
 CURLOPT_USERPWD => "billing:F0X86tLDJ6OgD6nDZx07SLOzQf5MqgQ8"
 ```
 
-Source: line 80 of `HostController.php`. Every tenant API must accept exactly these creds for the analytics aggregator to work. Rotating them means coordinating a deploy across every tenant.
+Источник: строка 80 в `HostController.php`. Каждый тенантский API должен принимать именно эти креды, чтобы аналитический агрегатор работал. Ротация — это координация деплоя на каждом тенанте.
 
-**Defence in depth is essentially nil here** — the creds are in the repo, the auth scheme is Basic over whatever transport the tenant exposes (HTTPS in production, HTTP in lab installs), and there is no rotation cadence. Treat the analytics endpoint on each tenant as roughly equivalent to "world-readable" and never put sensitive raw data there. The aggregator is meant to fetch only summary metrics.
+**Defence in depth здесь практически нулевая** — креды в репозитории, схема auth — Basic поверх любого транспорта, который тенант экспонирует (HTTPS в production, HTTP в lab-инсталляциях), и нет каденса ротации. Относитесь к аналитическому endpoint на каждом тенанте примерно как к «миру-читаемому» и никогда не кладите туда чувствительные сырые данные. Агрегатор должен извлекать только сводные метрики.
 
-### Other call-outs in the same controller
+### Другие особенности в том же контроллере
 
-| Concern | Where | Notes |
-|---------|-------|-------|
-| `curl_multi_exec` timeout | `CURLOPT_TIMEOUT => 300` per handle | Five-minute per-host ceiling. Slow tenants stall the aggregator. |
-| Empty-domain skip | early in the loop | Hosts with no `DOMAIN` value are silently skipped. Useful for staging dealers. |
-| Token validation | `validateToken()` is called on every non-auth action before the peak-hour gate | The token model is JWT-style — see `User::getToken()`. There is no refresh flow; tokens expire when the User row's secret rotates. |
+| Что | Где | Заметки |
+|-----|-----|---------|
+| Таймаут `curl_multi_exec` | `CURLOPT_TIMEOUT => 300` на handle | Пять-минутный потолок per-host. Медленные тенанты стопорят агрегатор. |
+| Пропуск пустого домена | в начале цикла | Хосты без значения `DOMAIN` молча пропускаются. Полезно для staging-дилеров. |
+| Валидация токена | `validateToken()` вызывается на каждом non-auth экшене перед peak-hour gate | Модель токена — JWT-стиль — см. `User::getToken()`. Нет flow обновления; токены истекают, когда secret строки User ротируется. |
 
 ## Gotchas
 
-- **No `params.json`** — every "is feature X on?" question in sd-billing is answered by either (a) an `if` over a `Payment::TYPE_*` / `User::ACCESS_CASHBOX` flag, or (b) the presence/absence of a row in a reference table. There is no central JSON file like sd-main has.
-- **The `setting` module is admin-only.** All five CRUD controllers gate on `operation.setting.<name>` operations. A user without those operation rows assigned via `AccessUser` sees no menu entries.
-- **`ACCESS_CASHBOX = 1` is silently powerful.** It is the only flag that lets a non-admin enumerate every cashbox in the billing DB. Auditors should sample for non-zero values periodically.
-- **Distribute payments (`TYPE_DISTRIBUTE = 11`) never appear in the operator UI.** If a partner reports "I cannot record a distribution," confirm they have admin rights — the manual route goes through a separate distribution endpoint, not the cashbox payment screen.
-- **Peak hours break the analytics aggregator.** If sd-main's HQ cron tries to call sd-billing's `activeHosts` between 08:00 and 19:00 server time, it gets HTTP 403. Schedule it after hours.
-- **Hardcoded Basic creds are a tenant onboarding step.** A new tenant whose API rejects `billing:F0X86tLDJ6OgD6nDZx07SLOzQf5MqgQ8` is invisible to the analytics aggregator. Verify by hitting `/api/analytics` directly with curl.
-- **`d0_` table prefix is hardcoded in two places** — both `main.php` params and `db.php` `tablePrefix`. Changing one without the other leaves raw-SQL queries in `Access::like()` and elsewhere pointed at the wrong tables.
-- **`auth.php` role IDs are integers, but stored as strings in the array.** The keys are `'1'` through `'10'`, not `1` through `10`. PHP's loose comparison hides this, but a strict-mode authManager extension would not.
-- **`Subscription::DELETED_*` is inverted from `Payment::DELETED`** in some tenant DBs — billing uses `1 = active, 0 = deleted` while older tenant tables sometimes use the opposite. Always confirm with the model constants, not your gut.
-- **No version stamp on currency rates.** Editing `d0_currency.rate` overwrites in place — there is no history. The sd-billing system log only records the fact of an update, not the before/after value. Capture before/after in a side script if a rate change is contentious.
-- **The `setting/view` controller serves layout, not data.** Hitting its URLs directly will render an empty shell. Always go through the named tabs (`/setting/currency`, `/setting/city`, etc.).
-- **`PhpAuthManager` reads `auth.php` at every request** — there is no cache. Changing role inheritance requires only a file edit (no clear-cache step), but it also means a misedit takes effect immediately and can lock out admins. Keep a checked-in copy in version control and never edit on the live box.
-- **`enableProfiling` and `enableParamLogging` are `false` in `db.php`.** Turning either on for diagnostics is safe but verbose — Yii will write every query into the framework log and the response time becomes the slower of "DB query" or "log flush." Turn them off again before walking away.
-- **The `defaultRoles` on `PhpAuthManager` is `['guest']`.** Any user whose `ROLE` is `null`, `0`, or anything not in `auth.php` is treated as a guest and silently blocked from every gated action. Diagnose "user can see no menus" by inspecting `User.ROLE` first.
+- **Нет `params.json`** — любой вопрос «включена ли фича X?» в sd-billing отвечается либо (а) через `if` по флагу `Payment::TYPE_*` / `User::ACCESS_CASHBOX`, либо (б) наличием/отсутствием строки в справочной таблице. Центрального JSON-файла, как у sd-main, нет.
+- **Модуль `setting` — только admin.** Все пять CRUD-контроллеров защищены операциями `operation.setting.<name>`. Пользователь без этих операций, назначенных через `AccessUser`, не видит пунктов меню.
+- **`ACCESS_CASHBOX = 1` тихо мощный.** Это единственный флаг, позволяющий не-админу перечислить каждую кассу в биллинговой БД. Аудиторы должны периодически сэмплировать ненулевые значения.
+- **Distribute-платежи (`TYPE_DISTRIBUTE = 11`) никогда не появляются в UI оператора.** Если партнёр сообщает «не могу записать распределение», подтвердите, что у него админ-права — ручной маршрут идёт через отдельный distribution-endpoint, а не через экран кассовых платежей.
+- **Peak-hours ломают аналитический агрегатор.** Если HQ cron sd-main пытается вызвать `activeHosts` sd-billing между 08:00 и 19:00 серверного времени — получит HTTP 403. Планируйте его на нерабочие часы.
+- **Захардкоженные Basic-креды — шаг онбординга тенанта.** Новый тенант, чей API отклоняет `billing:F0X86tLDJ6OgD6nDZx07SLOzQf5MqgQ8`, невидим для аналитического агрегатора. Проверьте, ударив по `/api/analytics` напрямую curl’ом.
+- **Префикс таблицы `d0_` захардкожен в двух местах** — и в `main.php` params, и в `tablePrefix` `db.php`. Изменение одного без другого оставит raw-SQL-запросы в `Access::like()` и других местах указывающими на неверные таблицы.
+- **ID ролей в `auth.php` — целые числа, но хранятся как строки в массиве.** Ключи `'1'` … `'10'`, не `1`…`10`. Слабое сравнение PHP это скрывает, но строгое расширение authManager — нет.
+- **`Subscription::DELETED_*` инвертирован относительно `Payment::DELETED`** в некоторых тенантских БД — billing использует `1 = active, 0 = deleted`, а старые тенантские таблицы иногда используют обратное. Всегда сверяйтесь с константами модели, не интуицией.
+- **Нет версии у курсов валют.** Редактирование `d0_currency.rate` перезаписывает на месте — истории нет. Системный лог sd-billing записывает только сам факт обновления, не значения до/после. Захватывайте до/после в side-скрипте, если изменение курса спорно.
+- **Контроллер `setting/view` обслуживает layout, не данные.** Удар по его URL’ам напрямую отрендерит пустую оболочку. Всегда заходите через именованные табы (`/setting/currency`, `/setting/city` и т. д.).
+- **`PhpAuthManager` читает `auth.php` на каждом запросе** — кэша нет. Изменение наследования ролей требует только правки файла (без шага clear-cache), но также означает, что мисс-правка вступает в силу немедленно и может заблокировать админов. Держите checked-in копию в version control и никогда не правьте на боевой машине.
+- **`enableProfiling` и `enableParamLogging` в `db.php` — `false`.** Включение любого для диагностики безопасно, но многословно — Yii пишет каждый запрос в лог фреймворка, и время ответа становится медленнее из «DB query» или «log flush». Отключайте их перед уходом.
+- **`defaultRoles` у `PhpAuthManager` — `['guest']`.** Любой пользователь, у которого `ROLE` — `null`, `0` или что-то не из `auth.php`, считается guest’ом и молча блокируется от любых защищённых действий. Диагностируйте «пользователь не видит меню», проверив сначала `User.ROLE`.
 
-## Cross-walk: by symptom
+## Cross-walk: по симптому
 
-| Symptom | First place to look | Then |
-|---------|---------------------|------|
-| "Currency rate is wrong on a tenant" | `d0_currency` row via `CurrencyController` | Confirm the tenant's directory sync ran since the edit |
-| "Cashbox listing is empty for a user" | `User.ACCESS_CASHBOX` + ownership of any cashbox | Then the user's `operation.operation.payment.*` grants |
-| "License-delete cron didn't fire" | `d0_notify_cron` rows with `type = 'license_delete'` and `status = 0` | Then the cron worker logs; check for stuck `status = 1` rows from a crashed prior run |
-| "Distribution payment vanished" | Whether the operator's UI exposed `TYPE_DISTRIBUTE` (it shouldn't) | Then the partner module's distribution log |
-| "Analytics aggregator returns 0 hosts" | `Diler::STATUS = ACTIVE` filter | Then each tenant's response to `billing:F0X...` Basic auth |
-| "Subscription count is wrong" | `Subscription.DELETED` is `1` for active, not `0` | Confirm the count query filters on `DELETED = 1` |
-| "Role inheritance behaves oddly" | `auth.php` array structure — keys are strings, not ints | Then user's `ROLE` value type-coercion |
+| Симптом | Сначала смотрите | Затем |
+|---------|------------------|-------|
+| «Курс валюты неверный на тенанте» | Строку `d0_currency` через `CurrencyController` | Подтвердите, что directory-sync тенанта запускался после правки |
+| «Список касс пуст для пользователя» | `User.ACCESS_CASHBOX` + владение хотя бы одной кассой | Затем гранты пользователя `operation.operation.payment.*` |
+| «License-delete cron не сработал» | Строки `d0_notify_cron` с `type = 'license_delete'` и `status = 0` | Затем логи cron-воркера; проверьте на застрявшие `status = 1` от упавшего прошлого запуска |
+| «Distribution-платёж исчез» | Был ли в UI оператора виден `TYPE_DISTRIBUTE` (не должен) | Затем лог distribution модуля партнёра |
+| «Аналитический агрегатор возвращает 0 хостов» | Фильтр `Diler::STATUS = ACTIVE` | Затем ответ каждого тенанта на Basic auth `billing:F0X...` |
+| «Счёт подписок неверный» | `Subscription.DELETED` — `1` для активных, не `0` | Подтвердите, что count-запрос фильтрует по `DELETED = 1` |
+| «Наследование ролей ведёт себя странно» | Структура массива `auth.php` — ключи строки, не int’ы | Затем type-coercion значения `ROLE` пользователя |
 
-## Layer-by-layer mental model
+## Поуровневая ментальная модель
 
 ```mermaid
 flowchart TB
@@ -273,11 +273,11 @@ flowchart TB
     RUNTIME --> APP
 ```
 
-## See also
+## См. также
 
-- [`sd-billing` modules / setting](/docs/sd-billing) — module-level descriptions and screenshots
-- [`sd-main` server settings](./sd-main-server-settings.md) — the much larger settings layer on the tenant side
-- [Security / RBAC](/docs/security/rbac) — operation strings that gate every `setting` action
-- [Architecture / configuration](/docs/project/configuration) — full file-by-file config breakdown across all three projects
-- [License → tenant lifecycle](/docs/concepts/license-lifecycle) — how `Subscription::DELETED_*` interacts with the license-delete cron
-- [Settings catalog index](./index.md)
+- [`sd-billing` модули / setting](/docs/sd-billing) — модульные описания и скриншоты
+- [`sd-main` серверные настройки](./sd-main-server-settings.md) — гораздо больший слой настроек на стороне тенанта
+- [Безопасность / RBAC](/docs/security/rbac) — строки операций, защищающие каждый `setting`-экшен
+- [Архитектура / конфигурация](/docs/project/configuration) — полный пофайловый разбор конфигурации по трём проектам
+- [Жизненный цикл лицензии → тенанта](/docs/concepts/license-lifecycle) — как `Subscription::DELETED_*` взаимодействует с license-delete cron’ом
+- [Индекс каталога настроек](./index.md)

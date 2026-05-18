@@ -1,240 +1,240 @@
 ---
 sidebar_position: 2
-title: Online order fulfillment (portal / Telegram bot)
+title: Исполнение онлайн-заявок (портал / Telegram-бот)
 audience: All
-summary: B2B portal and Telegram-bot orders, from catalog browse through optional online prepayment to delivery. Crosses onlineOrder, pay (Payme/Click/Apelsin webhooks), api4 (B2B API), orders, vs, finans, integration (Telegram), and notification.
+summary: B2B-портал и заявки Telegram-бота, от просмотра каталога через опциональную онлайн-предоплату до доставки. Пересекает onlineOrder, pay (webhook'и Payme/Click/Apelsin), api4 (B2B API), orders, vs, finans, integration (Telegram) и notification.
 topics: [flow, onlineOrder, pay, gateway, integration, telegram, api4, orders, finans, payment]
 ---
 
-# Online order fulfillment (portal / Telegram bot)
+# Исполнение онлайн-заявок (портал / Telegram-бот)
 
-> **TL;DR** — A client signs in to the **online portal** or opens the **Telegram WebApp bot**, browses the catalog, builds a cart, and submits. Optionally they prepay through **Payme**, **Click**, or **Apelsin**. Each gateway hits a webhook in `protected/modules/pay/controllers/`, which verifies the signature, applies idempotency on the transaction id, and credits the order. The order is mirrored to a regular `Order` row, joins the same delivery flow as a mobile order, and the Telegram bot streams status updates back to the client. The trunk delivery, finans, and payment phases reuse the canonical [order end-to-end](/docs/flows/order-end-to-end) flow — this page covers only the **online-only** segments.
+> **TL;DR** — Клиент входит в **онлайн-портал** или открывает **Telegram WebApp-бот**, просматривает каталог, собирает корзину и отправляет. Опционально предоплачивает через **Payme**, **Click** или **Apelsin**. Каждый шлюз попадает в webhook в `protected/modules/pay/controllers/`, который проверяет подпись, применяет идемпотентность по ID транзакции и кредитует заявку. Заявка отражается в обычной строке `Order`, присоединяется к тому же потоку доставки, что и мобильная заявка, и Telegram-бот стримит обновления статуса обратно клиенту. Магистральные фазы доставки, finans и оплаты переиспользуют канонический поток [order end-to-end](/docs/flows/order-end-to-end) — эта страница покрывает только **онлайн-специфичные** сегменты.
 
-## Purpose
+## Назначение
 
-A retail client (a supermarket buyer, a pharmacy purchasing manager, a HoReCa procurement officer) doesn't want to wait for a sales agent's next visit. They open a browser bookmark or a Telegram bot, log in with their phone number, browse the same catalog the agents see, and place an order themselves. The order might be paid up-front via a Uzbek payment gateway, or marked for cash-on-delivery. Either way it lands in the same office *Orders* list as any agent-placed order, joins a delivery trip, and is fulfilled by the same expeditor.
+Розничный клиент (закупщик супермаркета, менеджер по закупкам аптеки, специалист по закупкам HoReCa) не хочет ждать следующего визита торгового агента. Он открывает закладку браузера или Telegram-бота, входит по номеру телефона, просматривает тот же каталог, который видят агенты, и сам размещает заявку. Заявка может быть оплачена авансом через узбекский платёжный шлюз или отмечена для оплаты при получении. В любом случае она попадает в тот же офисный список *Заявок*, что и любая агентская заявка, присоединяется к рейсу доставки и исполняется тем же экспедитором.
 
-This flow exists for three reasons: it cuts the agent's call/visit cost, it lets clients order outside business hours, and it gives the distributor a B2B portal that competes with marketplace apps. The Telegram WebApp variant is dominant in markets where the client base lives inside Telegram rather than browsers.
+Этот поток существует по трём причинам: он сокращает стоимость звонков/визитов агента, позволяет клиентам заказывать вне рабочих часов и даёт дистрибьютору B2B-портал, конкурирующий с маркетплейс-приложениями. Вариант Telegram WebApp доминирует на рынках, где клиентская база живёт внутри Telegram, а не в браузерах.
 
-## Modules involved
+## Задействованные модули
 
-| Module | What it does in this flow | Key file path |
+| Модуль | Что он делает в этом потоке | Ключевой путь к файлу |
 | --- | --- | --- |
-| `onlineOrder` | Portal frontend; catalog, cart, checkout, order history, Telegram bot bridge | `protected/modules/onlineOrder/controllers/` |
-| `api4` | B2B API used by both the portal frontend and the bot — read catalog, post order, query status | `protected/modules/api4/controllers/` |
-| `pay` | Gateway-specific webhook controllers (Payme, Click, Apelsin) with signature verification and idempotency | `protected/modules/pay/controllers/` and `protected/modules/pay/components/` |
-| `api4/OnlinePaymentController` | Aggregator endpoint for Payme-Go, OptimaQR, OdEngi, Kaspi — used by the bot WebApp | `protected/modules/api4/controllers/OnlinePaymentController.php` |
-| `orders` | Receives the mirrored `Order` row once payment is authorized (or COD selected); same state machine as offline orders | `protected/modules/orders/` |
-| `stock` / `vs` | Validates availability at cart-build time and reserves on order confirm | `protected/modules/stock/`, `protected/modules/vs/` |
-| `finans` | Posts the order debit on delivery (same path as offline) and the gateway credit on webhook | `protected/modules/finans/` |
-| `integration` (Telegram) | Bot worker; receives webapp callbacks, sends status push messages | `protected/modules/integration/` and `onlineOrder/controllers/Telegram*` |
-| `payment` | Cashier-side approval queue if cash is involved (COD or partial cash) | `protected/modules/payment/controllers/ApprovalController.php` |
-| `sms` / notification | Confirmation SMS / Telegram message when the order is accepted, dispatched, delivered | `protected/modules/sms/`, `Order::notifyInoutReporter()` |
+| `onlineOrder` | Фронтенд портала; каталог, корзина, чекаут, история заявок, мост для Telegram-бота | `protected/modules/onlineOrder/controllers/` |
+| `api4` | B2B API, используемый фронтендом портала и ботом — чтение каталога, отправка заявки, запрос статуса | `protected/modules/api4/controllers/` |
+| `pay` | Webhook-контроллеры конкретных шлюзов (Payme, Click, Apelsin) с проверкой подписи и идемпотентностью | `protected/modules/pay/controllers/` и `protected/modules/pay/components/` |
+| `api4/OnlinePaymentController` | Конечная точка-агрегатор для Payme-Go, OptimaQR, OdEngi, Kaspi — используется ботом WebApp | `protected/modules/api4/controllers/OnlinePaymentController.php` |
+| `orders` | Получает отражённую строку `Order` после авторизации платежа (или выбора COD); та же машина состояний, что и у офлайн-заявок | `protected/modules/orders/` |
+| `stock` / `vs` | Проверяет доступность во время сборки корзины и резервирует при подтверждении заявки | `protected/modules/stock/`, `protected/modules/vs/` |
+| `finans` | Размещает дебет заявки при доставке (тот же путь, что и офлайн) и кредит шлюза при webhook'е | `protected/modules/finans/` |
+| `integration` (Telegram) | Бот-воркер; получает обратные вызовы webapp, отправляет push-сообщения статуса | `protected/modules/integration/` и `onlineOrder/controllers/Telegram*` |
+| `payment` | Очередь утверждения кассира, если задействованы наличные (COD или частичная наличная) | `protected/modules/payment/controllers/ApprovalController.php` |
+| `sms` / notification | Подтверждающее SMS / Telegram-сообщение, когда заявка принята, отправлена, доставлена | `protected/modules/sms/`, `Order::notifyInoutReporter()` |
 
-Cross-references — modules: [onlineOrder](/docs/modules/onlineOrder), [pay](/docs/modules/pay), [integration](/docs/modules/integration). API: [api v4 — online-payment](/docs/api/api-v4-online/online-payment). Trunk flow: [order end-to-end](/docs/flows/order-end-to-end).
+Перекрёстные ссылки — модули: [onlineOrder](/docs/modules/onlineOrder), [pay](/docs/modules/pay), [integration](/docs/modules/integration). API: [api v4 — online-payment](/docs/api/api-v4-online/online-payment). Магистральный поток: [order end-to-end](/docs/flows/order-end-to-end).
 
-## End-to-end sequence
+## Сквозная последовательность
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Client
-    participant Web as Portal / Telegram WebApp
+    actor Client as Клиент
+    participant Web as Портал / Telegram WebApp
     participant API4 as api4<br/>Catalog + Order
     participant Online as onlineOrder<br/>OrderController
-    participant Gateway as Gateway<br/>Payme / Click / Apelsin
+    participant Gateway as Шлюз<br/>Payme / Click / Apelsin
     participant Pay as pay<br/>webhook
     participant Orders as orders<br/>Order::save
     participant Hook as Order::afterSave
     participant Stock as stock + vs
     participant Finans as finans<br/>ClientTransaction
-    participant Bot as Telegram bot<br/>(integration)
-    participant Office as Office UI
-    actor Expeditor
+    participant Bot as Telegram-бот<br/>(integration)
+    participant Office as Офисный UI
+    actor Expeditor as Экспедитор
 
-    Client->>Web: Sign in (phone + OTP / Telegram auth)
-    Web->>API4: GET catalog, prices, stock
-    Client->>Web: Build cart, pick delivery slot
+    Client->>Web: Вход (телефон + OTP / Telegram auth)
+    Web->>API4: GET каталог, цены, остатки
+    Client->>Web: Собрать корзину, выбрать слот доставки
     Web->>API4: POST /api4/order (intent=draft)
-    API4->>Online: Create OnlineOrder (STATUS pending)
+    API4->>Online: Создать OnlineOrder (STATUS pending)
 
-    alt Prepay via gateway
-        Web->>Gateway: Redirect / open invoice
-        Client->>Gateway: Enter card / scan QR / pay
+    alt Предоплата через шлюз
+        Web->>Gateway: Редирект / открыть счёт
+        Client->>Gateway: Ввести карту / сканировать QR / заплатить
         Gateway-->>Pay: Webhook (CheckPerform / Create / Perform)
-        Pay->>Pay: Verify signature, dedupe by tx_id
-        Pay->>Online: Mark OnlineOrder paid
-        Pay->>Finans: Credit gateway-side payment
-    else Cash-on-delivery
-        Online->>Online: Mark COD; no gateway round-trip
+        Pay->>Pay: Проверить подпись, дедуп по tx_id
+        Pay->>Online: Отметить OnlineOrder оплаченной
+        Pay->>Finans: Кредит платежа со стороны шлюза
+    else Оплата при доставке
+        Online->>Online: Отметить COD; нет обхода шлюза
     end
 
-    Online->>Orders: Create Order row (STATUS=1, SOURCE=online)
-    Orders->>Stock: Reserve lines
-    Orders->>Hook: afterSave (new)
-    Hook->>Bot: Push "order accepted" to client
-    Hook->>Online: onOrderChange (rerender state)
+    Online->>Orders: Создать строку Order (STATUS=1, SOURCE=online)
+    Orders->>Stock: Зарезервировать строки
+    Orders->>Hook: afterSave (новая)
+    Hook->>Bot: Push "заявка принята" клиенту
+    Hook->>Online: onOrderChange (перерисовать состояние)
 
-    Note over Office,Expeditor: Same trunk flow from here on
-    Office->>Orders: Assign trip, expeditor
-    Expeditor->>Orders: Deliver (STATUS 1/2 → 3)
-    Orders->>Hook: afterSave (status change)
-    Hook->>Finans: Debit on delivery
-    Hook->>Bot: Push "delivered" to client
+    Note over Office,Expeditor: Тот же магистральный поток отсюда
+    Office->>Orders: Назначить рейс, экспедитора
+    Expeditor->>Orders: Доставить (STATUS 1/2 → 3)
+    Orders->>Hook: afterSave (изменение статуса)
+    Hook->>Finans: Дебет при доставке
+    Hook->>Bot: Push "доставлено" клиенту
     Hook->>Online: onOrderChange
 
-    alt Refund / cancel
-        Office->>Online: Cancel + refund flag
-        Online->>Pay: Initiate refund (gateway API)
-        Pay->>Gateway: Refund call
-        Gateway-->>Pay: Webhook (refund confirmed)
-        Pay->>Finans: Reversing entries
+    alt Возврат / отмена
+        Office->>Online: Отменить + флаг возврата
+        Online->>Pay: Инициировать возврат (API шлюза)
+        Pay->>Gateway: Вызов возврата
+        Gateway-->>Pay: Webhook (возврат подтверждён)
+        Pay->>Finans: Реверсивные записи
     end
 ```
 
-## Phase-by-phase narrative
+## Повествование по фазам
 
-### Phase 1 — Client sign-in and catalog browse
+### Фаза 1 — Вход клиента и просмотр каталога
 
-**Who triggers:** the client, in a web browser, in the Telegram WebApp (button inside a chat), or via direct bot commands.
+**Кто триггерит:** клиент, в веб-браузере, в Telegram WebApp (кнопка внутри чата) или через прямые команды бота.
 
-**What happens:** the portal uses the same backend as the mobile agent app — `api4` exposes catalog, prices, current stock, must-buy rules, recommended sales, and the per-client price-type override. Auth is by phone-number OTP (`api4/login`) or, in the Telegram path, by the Telegram `initData` signed payload that the bot worker validates against `BOT_TOKEN`. A successful auth resolves a `{{client}}` row and caches a session token.
+**Что происходит:** портал использует тот же бэкенд, что и мобильное приложение агента — `api4` выставляет каталог, цены, текущие остатки, правила must-buy, рекомендованные продажи и переопределение типа цены по клиенту. Auth — по OTP номера телефона (`api4/login`) или, в пути Telegram, по подписанному payload'у `initData` Telegram, который воркер бота валидирует против `BOT_TOKEN`. Успешная auth разрешает строку `{{client}}` и кэширует токен сессии.
 
-The client sees only their own price type, their own credit limit (if enforced), and the subset of products their distributor has marked visible-online (`Product.SHOW_ONLINE` or similar flag).
+Клиент видит только свой тип цены, свой кредитный лимит (если применяется) и подмножество продуктов, которые его дистрибьютор отметил видимыми онлайн (`Product.SHOW_ONLINE` или подобный флаг).
 
-**Where the state lives:** session token in client storage; no order row yet.
+**Где живёт состояние:** токен сессии в хранилище клиента; строки заявки пока нет.
 
-See also: [onlineOrder module](/docs/modules/onlineOrder), [tutorial — set up the online portal](/docs/tutorials/set-up-online-portal).
+См. также: [модуль onlineOrder](/docs/modules/onlineOrder), [туториал — настроить онлайн-портал](/docs/tutorials/set-up-online-portal).
 
-### Phase 2 — Cart build and draft submission
+### Фаза 2 — Сборка корзины и отправка черновика
 
-**Who triggers:** the client, by tapping *Add to cart* / *Checkout*.
+**Кто триггерит:** клиент, нажимая *Добавить в корзину* / *Чекаут*.
 
-**What happens:** the client adds items, picks quantities, optionally applies a promo code, picks a delivery slot. When they submit, the client receives an `OnlineOrder` row with `STATUS = pending` (or similar draft state) — this is the **portal-side** record. It is **not** the same as the offline `Order` row yet. The split lets the portal hold the cart through a gateway round-trip without polluting the operational `orders` lists with half-paid intents.
+**Что происходит:** клиент добавляет позиции, выбирает количества, опционально применяет промокод, выбирает слот доставки. Когда он отправляет, клиент получает строку `OnlineOrder` со `STATUS = pending` (или подобное состояние черновика) — это запись **со стороны портала**. Это **ещё не** та же строка офлайн `Order`. Разделение позволяет порталу держать корзину через обход шлюза без загрязнения операционных списков `orders` полуоплаченными намерениями.
 
-`onlineOrder/OrderController::actionUpdate` and the corresponding api4 endpoint validate cart math, re-check stock availability, and apply price-type / discount rules before persisting the `OnlineOrder` row.
+`onlineOrder/OrderController::actionUpdate` и соответствующая конечная точка api4 валидируют математику корзины, перепроверяют доступность остатков и применяют правила типа цены / скидки перед сохранением строки `OnlineOrder`.
 
-**Where the state lives:** `{{online_order}}` row with `CONTACT_ID`, line array, total, payment-method choice, optional gateway-tx placeholder.
+**Где живёт состояние:** строка `{{online_order}}` с `CONTACT_ID`, массивом строк, итогом, выбором способа оплаты, опциональным плейсхолдером tx шлюза.
 
-### Phase 3 — Online prepayment via gateway (optional branch)
+### Фаза 3 — Онлайн-предоплата через шлюз (опциональная ветка)
 
-**Who triggers:** the client picking *Pay online* and a specific gateway.
+**Кто триггерит:** клиент, выбирая *Оплатить онлайн* и конкретный шлюз.
 
-**What happens:** the portal redirects to (or opens an in-WebApp invoice for) the chosen provider:
+**Что происходит:** портал перенаправляет на (или открывает в WebApp счёт от) выбранного провайдера:
 
-- **Payme** — invoice URL with `m=<merchant_id>` and `ac.order_id=<online_order_id>`. The Payme JSON-RPC merchant API then calls back into `pay/payme/index` with `CheckPerformTransaction`, `CreateTransaction`, `PerformTransaction`, `CancelTransaction`, `CheckTransaction`, `GetStatement` methods. `PaymeHelper::run()` dispatches each method, **verifies the Basic-Auth merchant token**, looks up the corresponding `OnlineOrder` by `order_id`, refuses requests for unknown / wrong-amount orders, and is idempotent on `tx_id`.
-- **Click** — Click Pass / Click Up flow. Webhook hits `pay/click/index`. Signature is the MD5 of `(click_trans_id, service_id, secret_key, merchant_trans_id, amount, action, sign_time)` — `ClickHelper` recomputes and compares.
-- **Apelsin** — `pay/apelsin/index` with `ApelsinHelper`. Validates HMAC over the JSON body.
+- **Payme** — URL счёта с `m=<merchant_id>` и `ac.order_id=<online_order_id>`. JSON-RPC merchant API Payme затем вызывает в `pay/payme/index` с методами `CheckPerformTransaction`, `CreateTransaction`, `PerformTransaction`, `CancelTransaction`, `CheckTransaction`, `GetStatement`. `PaymeHelper::run()` диспетчеризирует каждый метод, **проверяет токен Basic-Auth merchant**, ищет соответствующую `OnlineOrder` по `order_id`, отказывает в запросах для неизвестных / неверных-по-сумме заявок и идемпотентен по `tx_id`.
+- **Click** — поток Click Pass / Click Up. Webhook попадает в `pay/click/index`. Подпись — это MD5 от `(click_trans_id, service_id, secret_key, merchant_trans_id, amount, action, sign_time)` — `ClickHelper` пересчитывает и сравнивает.
+- **Apelsin** — `pay/apelsin/index` с `ApelsinHelper`. Валидирует HMAC над JSON-телом.
 
-Each helper writes a **gateway-side log** (`Distr::saveFile`) before processing, so a disputed callback can be replayed offline. On a successful `PerformTransaction` (or equivalent), the helper:
+Каждый помощник пишет **лог со стороны шлюза** (`Distr::saveFile`) до обработки, чтобы спорный обратный вызов можно было воспроизвести офлайн. При успешном `PerformTransaction` (или эквиваленте) помощник:
 
-1. Marks the `OnlineOrder.PAID` flag / sets a `GATEWAY_TX_ID`.
-2. Posts a credit row to finans tagged with the gateway (`ClientTransaction` with `SOURCE = payme|click|apelsin`).
-3. Triggers the order materialization step (Phase 4).
+1. Отмечает флаг `OnlineOrder.PAID` / устанавливает `GATEWAY_TX_ID`.
+2. Размещает строку кредита в finans, помеченную шлюзом (`ClientTransaction` с `SOURCE = payme|click|apelsin`).
+3. Триггерит шаг материализации заявки (Фаза 4).
 
-The **api4-aggregator** path (`api4/online-payment/payme-pay`, `api4/online-payment/optima-qr`, etc.) is used by the Telegram WebApp — it consolidates pay-intent creation across multiple gateways behind one API surface. The webhook side still goes to the per-gateway module.
+Путь **api4-агрегатор** (`api4/online-payment/payme-pay`, `api4/online-payment/optima-qr` и т.д.) используется Telegram WebApp — он консолидирует создание pay-intent через несколько шлюзов за одной API-поверхностью. Сторона webhook'а всё равно идёт в модуль конкретного шлюза.
 
-**Where the state lives:** `{{online_order}}.PAID = 1`, `{{online_order}}.GATEWAY_TX_ID` set, `{{client_transaction}}` credit row for the prepayment.
+**Где живёт состояние:** `{{online_order}}.PAID = 1`, `{{online_order}}.GATEWAY_TX_ID` установлен, строка кредита `{{client_transaction}}` для предоплаты.
 
-API reference: [api v4 — online-payment](/docs/api/api-v4-online/online-payment).
+Справочник API: [api v4 — online-payment](/docs/api/api-v4-online/online-payment).
 
-### Phase 4 — Materialization as a real Order
+### Фаза 4 — Материализация как реальная заявка
 
-**Who triggers:** either the successful gateway webhook (prepaid path) or the immediate confirm step (COD path).
+**Кто триггерит:** либо успешный webhook шлюза (путь с предоплатой), либо непосредственный шаг подтверждения (путь COD).
 
-**What happens:** `onlineOrder` creates a new `Order` row keyed to the `OnlineOrder` via the `ORDER_ID` join column. The `Order` is born at `STATUS = 1` (New) with `SOURCE = online` (so reports can split portal-originated from agent-originated). `OnlineOrder.ORDER_ID` is back-filled.
+**Что происходит:** `onlineOrder` создаёт новую строку `Order`, привязанную к `OnlineOrder` через столбец join'а `ORDER_ID`. `Order` рождается при `STATUS = 1` (Новая) с `SOURCE = online` (чтобы отчёты могли разделять происходящие из портала от происходящих от агента). `OnlineOrder.ORDER_ID` заполняется обратно.
 
-From this moment on the order is **identical** to any agent-captured order:
+С этого момента заявка **идентична** любой захваченной агентом заявке:
 
-- `Order::afterSave()` runs (new-record branch): stock is reserved (or vs-deducted for van-flow online orders, which is rare but supported), a finans debit is created if `debtNewOrder` is on, `OrderHistory` rows are appended.
-- The deferred `AfterResponse::run` block fires `OnlineOrderController::onOrderChange` so the portal/bot sees the new state, fires `notifyInoutReporter` so supervisor channels see it, and pushes to SD-integration for ERP.
+- Запускается `Order::afterSave()` (ветка новой записи): остатки резервируются (или vs-списываются для онлайн-заявок ван-потока, что редко, но поддерживается), создаётся дебет finans, если `debtNewOrder` включён, добавляются строки `OrderHistory`.
+- Отложенный блок `AfterResponse::run` запускает `OnlineOrderController::onOrderChange`, чтобы портал/бот видел новое состояние, запускает `notifyInoutReporter`, чтобы каналы супервайзера видели его, и пушит в SD-integration для ERP.
 
-**Where the state lives:** a `{{order}}` row with `SOURCE = online`, linked to the originating `{{online_order}}` row, plus the usual `{{order_detail}}` lines and `{{order_history}}` audit row.
+**Где живёт состояние:** строка `{{order}}` с `SOURCE = online`, связанная с исходной строкой `{{online_order}}`, плюс обычные строки `{{order_detail}}` и аудит-строка `{{order_history}}`.
 
-See also: [order end-to-end](/docs/flows/order-end-to-end) — Phases 2 and 3 of the trunk flow.
+См. также: [order end-to-end](/docs/flows/order-end-to-end) — Фазы 2 и 3 магистрального потока.
 
-### Phase 5 — Office assignment, dispatch, delivery
+### Фаза 5 — Назначение в офисе, диспатч, доставка
 
-**Who triggers:** the operator (same as the trunk flow), then the expeditor.
+**Кто триггерит:** оператор (тот же, что и в магистральном потоке), затем экспедитор.
 
-**What happens:** identical to Phases 4 and 5 of the [order end-to-end](/docs/flows/order-end-to-end) flow. The operator slots the order onto a trip, the trip dispatches, the expeditor delivers, `STATUS` walks 1 → 2 → 3, `Order::afterSave()` updates finans on the 2 → 3 transition.
+**Что происходит:** идентично Фазам 4 и 5 потока [order end-to-end](/docs/flows/order-end-to-end). Оператор размещает заявку в рейсе, рейс отправляется, экспедитор доставляет, `STATUS` идёт 1 → 2 → 3, `Order::afterSave()` обновляет finans на переходе 2 → 3.
 
-The only online-specific behavior is in `Order::afterSave()`'s `AfterResponse::run` block — when it detects `$onlineOrder` is non-null, it calls `OnlineOrderController::onOrderChange($onlineOrder)`, which:
+Единственное онлайн-специфичное поведение — в блоке `AfterResponse::run` `Order::afterSave()` — когда он обнаруживает, что `$onlineOrder` не null, он вызывает `OnlineOrderController::onOrderChange($onlineOrder)`, который:
 
-1. Re-renders the client-facing status card.
-2. Pushes a Telegram update via the bot worker (*Your order is on the way*, *Your order has been delivered*).
-3. Awards loyalty bonus points via `OnlineOrder::loyaltyBonus()` if the order completed.
+1. Перерисовывает карточку статуса для клиента.
+2. Пушит обновление Telegram через бот-воркер (*Ваша заявка в пути*, *Ваша заявка доставлена*).
+3. Начисляет бонусные баллы лояльности через `OnlineOrder::loyaltyBonus()`, если заявка завершилась.
 
-**Where the state lives:** `{{order}}.STATUS = 3`, `{{order}}.DATE_DELIVERED` set, `{{order_history}}` updated; `{{online_order}}` mirror gets `BONUS` columns populated.
+**Где живёт состояние:** `{{order}}.STATUS = 3`, `{{order}}.DATE_DELIVERED` установлен, `{{order_history}}` обновлён; в зеркале `{{online_order}}` заполняются столбцы `BONUS`.
 
-### Phase 6 — Settlement (mixed prepay / cash / credit)
+### Фаза 6 — Сверка (смешанная предоплата / наличные / кредит)
 
-**Who triggers:** depends on payment mode chosen at checkout.
+**Кто триггерит:** зависит от выбранного при чекауте режима оплаты.
 
-**What happens:**
+**Что происходит:**
 
-- **Fully prepaid online.** Phase 3 already credited finans. On delivery, the order's debit (Phase 5) exactly cancels the earlier credit; `Order.DEBT` lands at 0. No cashier action needed.
-- **Cash on delivery.** The expeditor collects cash at the door. The expeditor app records the payment row (same approval flow as an agent-collected payment), which lands in the cashier's *Approval* queue. Cashier confirms; finans gets the credit; `Order.DEBT` reduces.
-- **B2B credit (no payment at delivery).** The order rides as an open AR debit. The client clears it in a later session — either an online payment (which then takes the gateway path again), a bank wire imported into the approval queue, or a cash visit to the kassa.
-- **Partial prepay.** The remaining balance behaves like one of the above three.
+- **Полностью предоплачено онлайн.** Фаза 3 уже зачислила finans. При доставке дебет заявки (Фаза 5) точно отменяет более ранний кредит; `Order.DEBT` оказывается на 0. Действие кассира не требуется.
+- **Оплата при доставке.** Экспедитор собирает наличные у двери. Приложение экспедитора записывает строку платежа (тот же поток утверждения, что и собранный агентом платёж), которая попадает в очередь *Утверждения* кассира. Кассир подтверждает; finans получает кредит; `Order.DEBT` уменьшается.
+- **B2B кредит (нет оплаты при доставке).** Заявка едет как открытый AR-дебет. Клиент закрывает его в следующей сессии — либо онлайн-оплатой (которая затем идёт по пути шлюза снова), либо банковским переводом, импортированным в очередь утверждения, либо наличным визитом в кассу.
+- **Частичная предоплата.** Остаток баланса ведёт себя как один из трёх вышеуказанных.
 
-**Where the state lives:** `{{client_transaction}}` debits and credits, `{{order}}.DEBT` recomputed.
+**Где живёт состояние:** дебеты и кредиты `{{client_transaction}}`, `{{order}}.DEBT` пересчитан.
 
-See also: [payment lifecycle](/docs/concepts/payment-lifecycle), [order end-to-end — Phase 8](/docs/flows/order-end-to-end).
+См. также: [жизненный цикл платежа](/docs/concepts/payment-lifecycle), [order end-to-end — Фаза 8](/docs/flows/order-end-to-end).
 
-### Phase 7 — Telegram bot status push
+### Фаза 7 — Push статуса Telegram-бота
 
-**Who triggers:** `Order::afterSave()` → `AfterResponse::run` block, on every status change of an online-sourced order.
+**Кто триггерит:** `Order::afterSave()` → блок `AfterResponse::run`, на каждом изменении статуса онлайн-источника заявки.
 
-**What happens:** the integration module's bot worker holds the persistent connection to Telegram. `onOrderChange` formats a localized status message (Uzbek/Russian) from the order summary and the new status, looks up the linked `{{contact}}` row's `CHAT_ID`, and sends the message. The bot also handles inbound: when the client replies with a quick command (*track*, *cancel*, *repeat*), the bot worker routes to `onlineOrder/Telegram*` handlers which read the current order and either respond inline or open the WebApp at the right screen.
+**Что происходит:** бот-воркер модуля integration держит постоянное соединение с Telegram. `onOrderChange` формирует локализованное сообщение статуса (узбекский/русский) из сводки заявки и нового статуса, ищет `CHAT_ID` связанной строки `{{contact}}` и отправляет сообщение. Бот также обрабатывает входящие: когда клиент отвечает быстрой командой (*track*, *cancel*, *repeat*), бот-воркер маршрутизирует к обработчикам `onlineOrder/Telegram*`, которые читают текущую заявку и либо отвечают встроенно, либо открывают WebApp на правильном экране.
 
-The webapp-bot variant (`WebappBotController`, `onlineOrder/controllers/WebAppController`) exposes the same catalog inside a Telegram WebApp panel — same backend, no separate frontend.
+Вариант webapp-бота (`WebappBotController`, `onlineOrder/controllers/WebAppController`) выставляет тот же каталог внутри панели Telegram WebApp — тот же бэкенд, без отдельного фронтенда.
 
-**Where the state lives:** outbound only; the inbound side may modify the `{{online_order}}` row (e.g. cancel).
+**Где живёт состояние:** только исходящее; входящая сторона может изменить строку `{{online_order}}` (например, отменить).
 
-See also: [integration module](/docs/modules/integration).
+См. также: [модуль integration](/docs/modules/integration).
 
-## State changes
+## Изменения состояния
 
-| Phase | Order.STATUS | OnlineOrder state | Gateway state | Finans state |
+| Фаза | Order.STATUS | Состояние OnlineOrder | Состояние шлюза | Состояние Finans |
 | --- | --- | --- | --- | --- |
-| 1. Sign-in / browse | n/a | n/a | n/a | unchanged |
-| 2. Cart submit (draft) | n/a | pending | n/a | unchanged |
-| 3a. Gateway started | n/a | pending | tx created | unchanged |
-| 3b. Gateway succeeded | n/a | paid | tx perform-confirmed | credit posted (prepay) |
-| 3c. Gateway failed | n/a | pending or cancelled | tx cancelled | unchanged |
-| 4. Materialized | 1 (New) | paid or COD | tx settled (if any) | unchanged or debit posted (if `debtNewOrder`) |
-| 5a. Loaded | 2 (Shipped) | paid or COD | settled | unchanged |
-| 5b. Delivered | 3 (Delivered) | paid or COD | settled | debit posted (delivery), netted vs Phase 3 credit |
-| 6a. COD cash approved | 3 (Delivered) | settled | n/a | credit posted, Order.DEBT reduced |
-| 6b. Refund | 5 (Cancelled) or partial | refund pending then refunded | refund call confirmed | reversing entries |
+| 1. Вход / просмотр | н/п | н/п | н/п | без изменений |
+| 2. Отправка корзины (черновик) | н/п | pending | н/п | без изменений |
+| 3a. Шлюз запущен | н/п | pending | tx создан | без изменений |
+| 3b. Шлюз успешен | н/п | paid | tx perform-confirmed | размещён кредит (предоплата) |
+| 3c. Шлюз не удался | н/п | pending или cancelled | tx отменён | без изменений |
+| 4. Материализовано | 1 (Новая) | paid или COD | tx settled (если есть) | без изменений или размещён дебет (если `debtNewOrder`) |
+| 5a. Загружено | 2 (Отгружено) | paid или COD | settled | без изменений |
+| 5b. Доставлено | 3 (Доставлено) | paid или COD | settled | размещён дебет (доставка), сальдирован vs кредит Фазы 3 |
+| 6a. COD наличные утверждены | 3 (Доставлено) | settled | н/п | размещён кредит, Order.DEBT уменьшен |
+| 6b. Возврат | 5 (Отменено) или частично | возврат в ожидании затем возвращено | вызов возврата подтверждён | реверсивные записи |
 
-## Failure modes and recovery
+## Режимы сбоя и восстановление
 
-**Gateway signature fails.** The webhook handler returns the gateway-defined error code (Payme: `-32504`, Click: error `-1`). The gateway retries on its own schedule. No DB write happens, no order is materialized — the client's bank shows *transaction pending* and either auto-cancels or the operator resolves manually.
+**Подпись шлюза не прошла.** Обработчик webhook'а возвращает код ошибки, определённый шлюзом (Payme: `-32504`, Click: ошибка `-1`). Шлюз повторяет по своему расписанию. Записи в БД нет, заявка не материализуется — банк клиента показывает *транзакция в ожидании*, и либо автоматически отменяется, либо оператор разрешает вручную.
 
-**Gateway succeeds but our webhook handler crashes mid-flight.** Idempotency by `GATEWAY_TX_ID` makes the next retry safe — the helper sees the existing `OnlineOrder.GATEWAY_TX_ID` and either skips or completes the materialization step. The `Distr::saveFile` log preserves the raw payload for replay if needed.
+**Шлюз успешен, но наш обработчик webhook'а падает посреди.** Идемпотентность по `GATEWAY_TX_ID` делает следующий повтор безопасным — помощник видит существующий `OnlineOrder.GATEWAY_TX_ID` и либо пропускает, либо завершает шаг материализации. Лог `Distr::saveFile` сохраняет сырой payload для воспроизведения при необходимости.
 
-**Gateway timeout (network).** The portal shows *Payment pending* and polls `CheckTransaction` (Payme) or the equivalent on Click/Apelsin to learn the truth. If the gateway has accepted the money but the webhook hasn't fired in 5 minutes, the operator can manually trigger the materialization step from the back office — same idempotency guards apply.
+**Таймаут шлюза (сеть).** Портал показывает *Платёж в ожидании* и опрашивает `CheckTransaction` (Payme) или эквивалент на Click/Apelsin, чтобы узнать правду. Если шлюз принял деньги, но webhook не сработал за 5 минут, оператор может вручную запустить шаг материализации из бэк-офиса — применяются те же защиты идемпотентности.
 
-**Client cancels mid-checkout (browser closed before gateway).** The `OnlineOrder` row sits in `pending` indefinitely; a sweeper job auto-cancels rows older than N hours (configurable per tenant). No stock is reserved at this phase, so nothing leaks.
+**Клиент отменяет посреди чекаута (браузер закрыт до шлюза).** Строка `OnlineOrder` сидит в `pending` неопределённо долго; sweeper-job автоматически отменяет строки старше N часов (настраивается на тенант). Остатки на этой фазе не резервируются, так что ничего не утекает.
 
-**Stock-out between cart-build and confirm.** Phase 2 re-checks availability; if a line is no longer satisfiable, the portal surfaces the per-line `left = $available` warning and asks the client to adjust. If discovered at Phase 4 materialization, the order is held in `pending` and an operator splits or partially fulfills it.
+**Отсутствие остатков между сборкой корзины и подтверждением.** Фаза 2 перепроверяет доступность; если строка больше не может быть удовлетворена, портал показывает предупреждение `left = $available` по строке и просит клиента скорректировать. Если обнаружено на материализации Фазы 4, заявка удерживается в `pending`, и оператор разделяет или частично выполняет её.
 
-**Prepaid order cancelled by the operator before dispatch.** Operator marks the underlying `Order` as cancelled (`STATUS = 5`). The `onlineOrder` post-process fires a refund via the gateway helper (`PaymeHelper::cancelTransaction` / Click `cancel` / Apelsin refund). On success, finans posts reversing entries; on failure, the row stays *refund pending* and accounting follows up manually.
+**Предоплаченная заявка отменена оператором до отправки.** Оператор отмечает базовую `Order` как отменённую (`STATUS = 5`). Пост-процесс `onlineOrder` запускает возврат через помощник шлюза (`PaymeHelper::cancelTransaction` / Click `cancel` / Apelsin refund). При успехе finans размещает реверсивные записи; при сбое строка остаётся *refund pending* и бухгалтерия обрабатывает вручную.
 
-**Telegram push failure.** The bot worker retries with exponential backoff; the message is dropped after N attempts and reported via `ErrorReporter::sendMessage`. The order itself is unaffected — the status DB write has already happened.
+**Сбой push'а Telegram.** Бот-воркер повторяет с экспоненциальным backoff'ом; сообщение отбрасывается после N попыток и сообщается через `ErrorReporter::sendMessage`. Сама заявка не затронута — запись статуса в БД уже произошла.
 
-**Duplicate gateway callback (the gateway is buggy).** All three helpers gate on `tx_id` — a duplicate `PerformTransaction` returns the original receipt without re-crediting finans. The dedupe is enforced by a unique index on `(SOURCE, GATEWAY_TX_ID)` in the client-transaction table.
+**Дубликат обратного вызова шлюза (шлюз с багом).** Все три помощника защищаются по `tx_id` — дубликат `PerformTransaction` возвращает оригинальную квитанцию без повторного кредитования finans. Дедуп обеспечивается уникальным индексом на `(SOURCE, GATEWAY_TX_ID)` в таблице client-transaction.
 
-**B2B credit limit exceeded.** Cart-build validation blocks submit when the projected open balance would exceed the client's `CREDIT_LIMIT` (if enforced for online orders by tenant setting). The client sees an inline error and must reduce the cart or prepay.
+**Превышен B2B кредитный лимит.** Валидация сборки корзины блокирует отправку, когда прогнозируемый открытый баланс превысил бы `CREDIT_LIMIT` клиента (если применяется для онлайн-заявок настройкой тенанта). Клиент видит встроенную ошибку и должен уменьшить корзину или предоплатить.
 
-**Refund where the gateway only supports same-day reversal.** If the cancel window has passed, the operator records a manual *refund-to-bank-wire* row in finans and works the refund offline; the gateway-side tx stays settled, the client-side balance is squared via a manual credit.
+**Возврат, где шлюз поддерживает только реверс в тот же день.** Если окно отмены прошло, оператор записывает ручную строку *refund-to-bank-wire* в finans и обрабатывает возврат офлайн; tx со стороны шлюза остаётся settled, баланс на стороне клиента выравнивается ручным кредитом.
 
-## See also
+## См. также
 
-- Modules: [onlineOrder](/docs/modules/onlineOrder), [pay](/docs/modules/pay), [integration](/docs/modules/integration), [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms)
+- Модули: [onlineOrder](/docs/modules/onlineOrder), [pay](/docs/modules/pay), [integration](/docs/modules/integration), [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms)
 - API: [api v4 — online-payment](/docs/api/api-v4-online/online-payment)
-- Concepts: [payment lifecycle](/docs/concepts/payment-lifecycle), [trip lifecycle](/docs/concepts/trip-lifecycle), [bonus vs discount](/docs/concepts/bonus-vs-discount)
-- Tutorials: [set up the online portal](/docs/tutorials/set-up-online-portal), [approve payment as cashier](/docs/tutorials/approve-payment-as-cashier), [register payment](/docs/tutorials/register-payment)
-- Trunk flow: [order end-to-end](/docs/flows/order-end-to-end)
+- Концепции: [жизненный цикл платежа](/docs/concepts/payment-lifecycle), [жизненный цикл рейса](/docs/concepts/trip-lifecycle), [бонус vs скидка](/docs/concepts/bonus-vs-discount)
+- Туториалы: [настроить онлайн-портал](/docs/tutorials/set-up-online-portal), [утвердить платёж как кассир](/docs/tutorials/approve-payment-as-cashier), [зарегистрировать платёж](/docs/tutorials/register-payment)
+- Магистральный поток: [order end-to-end](/docs/flows/order-end-to-end)

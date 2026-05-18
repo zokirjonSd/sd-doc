@@ -1,49 +1,49 @@
 ---
 sidebar_position: 4
-title: Period close (month-end mechanics)
+title: Закрытие периода (механика конца месяца)
 audience: All
-summary: End-to-end month-end choreography — how settings flips the close flag, how orders freeze, how KPI locks, how bonuses pay out, how the new month opens fresh.
+summary: Сквозная хореография конца месяца — как настройки переключают флаг закрытия, как замораживаются заявки, как блокируется KPI, как выплачиваются бонусы, как новый месяц открывается чистым.
 topics: [flow, cross-module, settings, orders, finans, payment, rating, report, period-close]
 ---
 
-# Period close
+# Закрытие периода
 
-Month-end is a coordinated cut-over across six modules. This page traces the choreography from the admin clicking **Save** on the Closed-day settings form to the new month's first agent visit.
+Конец месяца — это координированная пересменка по шести модулям. Эта страница прослеживает хореографию от нажатия админом **Сохранить** на форме настроек дня закрытия до первого визита агента в новом месяце.
 
-## Purpose
+## Назначение
 
-At the end of every calendar month, the dealer must close the books. Orders older than the cut-off freeze: no edits to status, totals or lines are allowed. KPI evaluations are recomputed one last time and locked. Variable-pay bonuses are calculated against the locked KPI and posted to the payment journal. The next month opens with a clean balance carried forward.
+В конце каждого календарного месяца дилер должен закрыть книги. Заявки старше даты отсечения замораживаются: правки статуса, итогов или строк не разрешены. Оценки KPI пересчитываются в последний раз и блокируются. Переменные бонусы рассчитываются против заблокированного KPI и размещаются в журнале платежей. Следующий месяц открывается с чистым балансом, перенесённым вперёд.
 
-The conceptual definition of what "closed" means lives in [Period close (concept)](/docs/concepts/period-close). This page is the *operational* trace — which module reads which flag, in what order, with what failure modes.
+Концептуальное определение того, что значит "закрыто", живёт в [Закрытие периода (концепция)](/docs/concepts/period-close). Эта страница — *операционная* трассировка: какой модуль читает какой флаг, в каком порядке, с какими режимами сбоя.
 
-The same mechanism handles *rolling close* (every order older than N days is read-only, rolls forward daily) and *hard close* (admin pins a specific date or day, anything before it is permanently read-only). Both write to the same `Closed` table.
+Тот же механизм обрабатывает *скользящее закрытие* (каждая заявка старше N дней — только для чтения, перекатывается ежедневно) и *жёсткое закрытие* (админ закрепляет конкретную дату или день, всё до него — постоянно только для чтения). Оба пишут в ту же таблицу `Closed`.
 
-## Modules involved
+## Задействованные модули
 
-| Module | What it does in this flow | Key file path |
+| Модуль | Что он делает в этом потоке | Ключевой путь к файлу |
 |---|---|---|
-| settings — Closed | The admin form that writes the `Closed` rows per-model | `protected/modules/settings/controllers/ClosedController.php` |
-| Closed (model) | Per-model freeze record: MODEL, DATE, DAY, ROLES | `protected/models/Closed.php` |
-| ServerSettings | Static helpers — `maxDaysBetweenDateAndDateLoad()` reads `limitDayChangeDateload` from per-tenant params | `protected/models/ServerSettings.php` |
-| orders | Order edit, create, delete paths check `Closed` and the rolling window | `protected/modules/orders/controllers/EditController.php`, `OrdersController.php` |
-| finans | Payments, expenses, cashbox movements check `Closed` | `protected/modules/finans/`, `protected/modules/clients/controllers/FinansController.php` |
-| payment | Bonus payout, approval flow, posts the bonus journal | `protected/modules/payment/controllers/ApprovalController.php` |
-| rating | Monthly KPI evaluation, freeze, bonus emission | `protected/modules/rating/` |
-| report / sd-cs report | Period reports — re-readable because Closed is enforced | `protected/modules/report/`, sd-cs `modules/report/` |
-| api3 (mobile) | Mobile order create blocked when the period is closed | `protected/modules/api3/controllers/OrderController.php` |
-| commands | Cron jobs that run between months (lot, queue, order restore) | `protected/commands/LotCommand.php`, `OrderCommand.php`, `QueueCommand.php` |
+| settings — Closed | Форма админа, которая пишет строки `Closed` по модели | `protected/modules/settings/controllers/ClosedController.php` |
+| Closed (модель) | Запись заморозки по модели: MODEL, DATE, DAY, ROLES | `protected/models/Closed.php` |
+| ServerSettings | Статические помощники — `maxDaysBetweenDateAndDateLoad()` читает `limitDayChangeDateload` из per-tenant params | `protected/models/ServerSettings.php` |
+| orders | Пути правки, создания, удаления заявок проверяют `Closed` и скользящее окно | `protected/modules/orders/controllers/EditController.php`, `OrdersController.php` |
+| finans | Платежи, расходы, движения кассы проверяют `Closed` | `protected/modules/finans/`, `protected/modules/clients/controllers/FinansController.php` |
+| payment | Выплата бонусов, поток утверждения, размещает журнал бонусов | `protected/modules/payment/controllers/ApprovalController.php` |
+| rating | Ежемесячная оценка KPI, заморозка, эмиссия бонусов | `protected/modules/rating/` |
+| report / sd-cs report | Отчёты за период — повторно читаемые, потому что `Closed` обеспечивается | `protected/modules/report/`, sd-cs `modules/report/` |
+| api3 (mobile) | Создание мобильной заявки заблокировано, когда период закрыт | `protected/modules/api3/controllers/OrderController.php` |
+| commands | Cron-задания между месяцами (лот, очередь, восстановление заявок) | `protected/commands/LotCommand.php`, `OrderCommand.php`, `QueueCommand.php` |
 
-## End-to-end sequence
+## Сквозная последовательность
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Admin
-    actor Accountant
-    actor Manager
-    actor Agent
+    actor Admin as Админ
+    actor Accountant as Бухгалтер
+    actor Manager as Менеджер
+    actor Agent as Агент
     participant Set as settings Closed
-    participant CT as Closed table
+    participant CT as таблица Closed
     participant SS as ServerSettings
     participant Ord as orders
     participant Fin as finans
@@ -52,240 +52,240 @@ sequenceDiagram
     participant Rep as report / sd-cs
     participant Mob as api3 mobile
 
-    Note over Admin,Set: Last day of month — admin opens close-day form
-    Admin->>Set: navigate /settings/closed
-    Set->>CT: load existing rows for this filial
-    Admin->>Set: choose by_date or by_day per model
-    Admin->>Set: assign ROLES that can still edit (admin only)
-    Admin->>Set: Save
-    Set->>CT: upsert one row per checked MODEL
-    Set->>CT: delete rows for unchecked MODELs
+    Note over Admin,Set: Последний день месяца — админ открывает форму дня закрытия
+    Admin->>Set: перейти /settings/closed
+    Set->>CT: загрузить существующие строки для этого филиала
+    Admin->>Set: выбрать by_date или by_day по модели
+    Admin->>Set: назначить ROLES, которые ещё могут редактировать (только админ)
+    Admin->>Set: Сохранить
+    Set->>CT: upsert одной строки на отмеченную MODEL
+    Set->>CT: удалить строки для неотмеченных MODELs
 
-    Note over SS,Ord: Rolling window is independent — read from params on every edit
+    Note over SS,Ord: Скользящее окно независимо — читается из params на каждой правке
     Ord->>SS: maxDaysBetweenDateAndDateLoad
-    SS->>SS: read params limitDayChangeDateload (default 21)
-    Ord->>Ord: reject edit if abs(date - dateload) over window
+    SS->>SS: читать params limitDayChangeDateload (по умолч. 21)
+    Ord->>Ord: отклонить правку если abs(date - dateload) больше окна
 
-    Note over Accountant,Rat: Accountant runs settlement before locking finance
-    Accountant->>Fin: reconcile cashbox per filial
-    Accountant->>Rat: trigger month-end KPI evaluation
-    Rat->>Rat: pull actuals from Visit / Audit / Order
-    Rat->>Rat: pick MARK..MARK7 tier per task
-    Rat->>Pay: emit bonus amount per agent
-    Pay->>Pay: ApprovalController gates the journal post
-    Pay->>Fin: post bonus journal entry
+    Note over Accountant,Rat: Бухгалтер запускает сверку до блокировки финансов
+    Accountant->>Fin: сверить кассу по филиалу
+    Accountant->>Rat: запустить оценку KPI конца месяца
+    Rat->>Rat: вытащить факты из Visit / Audit / Order
+    Rat->>Rat: выбрать уровень MARK..MARK7 по задаче
+    Rat->>Pay: эмитировать сумму бонуса на агента
+    Pay->>Pay: ApprovalController пропускает запись журнала
+    Pay->>Fin: разместить запись бонусного журнала
 
-    Note over Admin,CT: After settlement — admin pins the hard close
-    Admin->>Set: choose by_date 2026-04-30
+    Note over Admin,CT: После сверки — админ закрепляет жёсткое закрытие
+    Admin->>Set: выбрать by_date 2026-04-30
     Set->>CT: Closed.MODEL=order, DATE=2026-04-30
     Set->>CT: Closed.MODEL=finans, DATE=2026-04-30
-    Set->>CT: Closed.MODEL=purchase, exchange, etc.
+    Set->>CT: Closed.MODEL=purchase, exchange и т.д.
 
-    Note over Manager,Mob: From this point — edits to closed rows fail
-    Manager->>Ord: try to edit April order
-    Ord->>CT: lookup Closed for MODEL=order
-    CT-->>Ord: DATE >= order DATE — locked
-    Ord-->>Manager: 403 or validation error
+    Note over Manager,Mob: С этого момента — правки закрытых строк падают
+    Manager->>Ord: попытаться отредактировать апрельскую заявку
+    Ord->>CT: lookup Closed для MODEL=order
+    CT-->>Ord: DATE >= order DATE — заблокировано
+    Ord-->>Manager: 403 или ошибка валидации
 
-    Agent->>Mob: try to post backdated order
+    Agent->>Mob: попытаться отправить заявку задним числом
     Mob->>CT: lookup Closed
-    CT-->>Mob: locked
-    Mob-->>Agent: rejected at API layer
+    CT-->>Mob: заблокировано
+    Mob-->>Agent: отклонено на уровне API
 
-    Note over Rep,Admin: New month opens fresh — reports stay reproducible
-    Admin->>Rep: re-run April report
-    Rep->>CT: confirms April locked
-    Rep->>Rep: returns identical numbers every run
+    Note over Rep,Admin: Новый месяц открывается чистым — отчёты остаются воспроизводимыми
+    Admin->>Rep: перезапустить апрельский отчёт
+    Rep->>CT: подтверждает блокировку апреля
+    Rep->>Rep: возвращает идентичные числа на каждом запуске
 ```
 
-## Phase-by-phase narrative
+## Повествование по фазам
 
-### Phase 1 — Pre-close housekeeping (last 2 or 3 days of month)
+### Фаза 1 — Предзакрытие (последние 2 или 3 дня месяца)
 
-Before the admin locks anything, ops walks a checklist:
+До того как админ что-то блокирует, оps проходит по чек-листу:
 
-- Every agent has synced (no devices stuck offline). Mobile sync flow is in [sync flow QA](/docs/quality/mobile/sync-flow).
-- Every order in pending status has been promoted or cancelled. Pending orders that stay in `STATUS = 1` get carried forward to the next month — they are not locked, only frozen if backdated.
-- Every defect, return and replace is resolved. Defects on closed periods are rejected (see [Defect vs reject](/docs/concepts/defect-vs-reject)).
-- Cashbox per filial is reconciled — payment receipts match `Order.PAID`.
+- Каждый агент синхронизирован (нет устройств, застрявших офлайн). Поток мобильной синхронизации в [потоке синхронизации QA](/docs/quality/mobile/sync-flow).
+- Каждая заявка в статусе pending была продвинута или отменена. Заявки в pending, которые остаются в `STATUS = 1`, переносятся в следующий месяц — они не блокируются, только замораживаются, если задним числом.
+- Каждый брак, возврат и замена разрешены. Браки на закрытых периодах отклоняются (см. [Брак vs возврат](/docs/concepts/defect-vs-reject)).
+- Касса по филиалу сверена — квитанции платежей совпадают с `Order.PAID`.
 
-The rolling-window check (`ServerSettings::maxDaysBetweenDateAndDateLoad`, default 21 days, sourced from `Yii::app()->params['limitDayChangeDateload']`) has been quietly rejecting edits more than 21 days back the whole month. The hard close is additive on top of that.
+Проверка скользящего окна (`ServerSettings::maxDaysBetweenDateAndDateLoad`, по умолчанию 21 день, источник `Yii::app()->params['limitDayChangeDateload']`) тихо отклоняла правки старше 21 дня весь месяц. Жёсткое закрытие — это добавление поверх этого.
 
-### Phase 2 — Settlement run (rating to payment to finans)
+### Фаза 2 — Прогон сверки (от rating к payment к finans)
 
-Before pinning the hard close, the accountant triggers month-end. Rating walks every active `Kpi` row whose `DATE_FROM..DATE_TO` covers the closing month:
+До закрепления жёсткого закрытия бухгалтер запускает конец месяца. Rating проходит по каждой активной строке `Kpi`, чей `DATE_FROM..DATE_TO` покрывает закрывающийся месяц:
 
-- Pulls actuals from `Visit`, `Audit`, `Order`, `Finans`.
-- For each `KpiTask`, picks the bonus tier — the highest `MARK..MARK7` threshold the actual exceeded.
-- Writes the bonus amount on the task.
+- Вытаскивает факты из `Visit`, `Audit`, `Order`, `Finans`.
+- Для каждого `KpiTask` выбирает уровень бонуса — самый высокий порог `MARK..MARK7`, который факт превысил.
+- Пишет сумму бонуса на задачу.
 
-Payment then walks each agent's bonus total. `ApprovalController` (see `protected/modules/payment/controllers/ApprovalController.php`) gates the journal post — a second approver must sign. On approve, finans posts a cashbox-out movement on the payout date (typically the 10th of the following month).
+Payment затем проходит по общей сумме бонуса каждого агента. `ApprovalController` (см. `protected/modules/payment/controllers/ApprovalController.php`) пропускает запись журнала — второй апрувер должен подписать. При утверждении finans размещает движение кассы-вне на дату выплаты (обычно 10-е следующего месяца).
 
-The variable-pay journal post must complete *before* hard-close, because once finans is locked the journal cannot accept rows dated inside the locked window.
+Запись журнала переменной оплаты должна завершиться *до* жёсткого закрытия, потому что как только finans заблокирован, журнал не может принимать строки, датированные внутри заблокированного окна.
 
-### Phase 3 — Hard close write (settings)
+### Фаза 3 — Запись жёсткого закрытия (settings)
 
-Admin opens `/settings/closed`. The form lets them set, per model:
+Админ открывает `/settings/closed`. Форма позволяет ему установить, по модели:
 
-- `by_date` — a specific cutoff date (e.g. 2026-04-30). Everything on or before is locked.
-- `by_day` — a relative "N days back" (e.g. 30). Recomputed daily.
-- `ROLES` — comma-separated roles that may still edit (typically only role 1 — admin).
-- `DESCRIPTION` — free-text reason.
+- `by_date` — конкретная дата отсечения (например, 2026-04-30). Всё на эту дату или до неё блокируется.
+- `by_day` — относительные "N дней назад" (например, 30). Пересчитывается ежедневно.
+- `ROLES` — роли через запятую, которые ещё могут редактировать (обычно только роль 1 — админ).
+- `DESCRIPTION` — свободный текст причины.
 
-`ClosedController::actionIndex` iterates the seven canonical models:
+`ClosedController::actionIndex` итерирует семь канонических моделей:
 
-- `order` — Sale: orders, replaces, returns
-- `finans` — Cashbox: payments and expenses
-- `purchase` — Warehouse: goods receipts
-- `exchange` — Warehouse: stock transfers
-- `corrector` — Warehouse: stock corrections
-- `excretion` — Warehouse: write-offs
-- `purchase_refund` — Warehouse: supplier returns
+- `order` — Продажа: заявки, замены, возвраты
+- `finans` — Касса: платежи и расходы
+- `purchase` — Склад: приём товаров
+- `exchange` — Склад: перемещения остатков
+- `corrector` — Склад: корректировки остатков
+- `excretion` — Склад: списания
+- `purchase_refund` — Склад: возвраты поставщику
 
-For each checked model it upserts a `Closed` row; for each unchecked model it deletes any pre-existing row. The table is per-filial — `Closed extends BaseFilial`.
+Для каждой отмеченной модели он upsert'ит строку `Closed`; для каждой неотмеченной модели — удаляет любую существующую строку. Таблица per-filial — `Closed extends BaseFilial`.
 
-### Phase 4 — Enforcement on edit paths
+### Фаза 4 — Применение на путях правки
 
-Every write-side controller that touches a closable model consults `Closed` before persisting:
+Каждый контроллер со стороны записи, который касается закрываемой модели, консультируется с `Closed` до сохранения:
 
-- `orders/EditController` — `actionEdit`, `actionLines`, `actionStatus` all call `ServerSettings::maxDaysBetweenDateAndDateLoad()` first, then check `Closed.DATE` against the order's `DATE`.
-- `orders/OrdersController` — the bulk-edit and bulk-status paths use `Yii::app()->params['limitDayChangeDateload']` directly with `time() - $accessTime` math.
-- `clients/FinansController` and `clients/ShipperFinansController` — payment edit, refund.
-- `finans/ConsumptionController` — expense entry.
-- `payment/ApprovalController` — bonus journal.
-- `onlineOrder/PaymentController` — partner-side payment.
-- `api3/OrderController` — mobile order create or edit; rejection lands on the device as an API error.
+- `orders/EditController` — `actionEdit`, `actionLines`, `actionStatus` сначала вызывают `ServerSettings::maxDaysBetweenDateAndDateLoad()`, затем проверяют `Closed.DATE` против `DATE` заявки.
+- `orders/OrdersController` — пути bulk-edit и bulk-status используют `Yii::app()->params['limitDayChangeDateload']` напрямую с математикой `time() - $accessTime`.
+- `clients/FinansController` и `clients/ShipperFinansController` — правка платежа, возврат.
+- `finans/ConsumptionController` — ввод расхода.
+- `payment/ApprovalController` — бонусный журнал.
+- `onlineOrder/PaymentController` — платёж со стороны партнёра.
+- `api3/OrderController` — создание или правка мобильной заявки; отклонение приходит на устройство как ошибка API.
 
-If `Closed` rejects, the controller returns a validation error like *"Order is in closed period — cannot edit"*. Reports continue to read these rows; only writes are blocked.
+Если `Closed` отклоняет, контроллер возвращает ошибку валидации вроде *"Заявка в закрытом периоде — нельзя редактировать"*. Отчёты продолжают читать эти строки; блокируются только записи.
 
-### Phase 5 — Carry-forward
+### Фаза 5 — Перенос вперёд
 
-Pending orders (`STATUS = 1`) in the closing month *do not* get auto-closed. They:
+Заявки в pending (`STATUS = 1`) в закрывающемся месяце *не* автоматически закрываются. Они:
 
-- Stay in their original month for reporting (April pending order remains an April order).
-- Are still editable for the limited subset of fields that do not break ledger consistency (e.g. delivery date), provided their `DATE` is inside the rolling window or the order's row is not yet covered by `Closed`.
-- Get billed to the carry-forward bucket in the next month's opening balance.
+- Остаются в своём оригинальном месяце для отчётности (апрельская pending-заявка остаётся апрельской заявкой).
+- Всё ещё редактируемы для ограниченного подмножества полей, которые не нарушают согласованность реестра (например, дата доставки), при условии, что их `DATE` внутри скользящего окна или строка заявки ещё не покрыта `Closed`.
+- Выставляются в bucket carry-forward в начальном балансе следующего месяца.
 
-Stock side: `LotCommand` cron runs between months to fold lots forward (see [Lot management concept](/docs/concepts/lot-management)).
+Сторона стока: `LotCommand` cron работает между месяцами, чтобы свернуть лоты вперёд (см. [концепцию управления лотами](/docs/concepts/lot-management)).
 
-### Phase 6 — KPI freeze
+### Фаза 6 — Заморозка KPI
 
-Once the hard close is in place, the rating module's monthly evaluation is final. The `Kpi` row is locked from the controller side — `KpiNewController` will refuse to re-evaluate a month whose `Closed.MODEL = order` row covers its `DATE_TO`. KPI exports (PDF, Excel) re-read the locked data and must be reproducible.
+Как только жёсткое закрытие на месте, ежемесячная оценка модуля rating финальна. Строка `Kpi` блокируется со стороны контроллера — `KpiNewController` откажется переоценивать месяц, чей `Closed.MODEL = order` row покрывает его `DATE_TO`. Экспорты KPI (PDF, Excel) перечитывают заблокированные данные и должны быть воспроизводимы.
 
-### Phase 7 — Bonus payout (payment journal posts to finans)
+### Фаза 7 — Выплата бонусов (журнал платежей размещается в finans)
 
-Whether bonus is paid on the last day of the closing month or in early next month depends on dealer policy. Either way, the journal posting must respect both:
+Выплачен ли бонус в последний день закрывающегося месяца или в начале следующего месяца — зависит от политики дилера. В любом случае размещение журнала должно соблюдать оба:
 
-- The `Closed.MODEL = finans` cutoff — payout date cannot fall before it.
-- The rolling window — if more than 21 days have elapsed since the agent's accrual, manual override (admin role) is required.
+- Отсечение `Closed.MODEL = finans` — дата выплаты не может быть до него.
+- Скользящее окно — если прошло более 21 дня с момента начисления агента, требуется ручное переопределение (роль админа).
 
-### Phase 8 — Reports
+### Фаза 8 — Отчёты
 
-`report` (sd-main) and sd-cs `modules/report/` re-read live rows on every page load. Period close does not create a snapshot — it relies on the absence of writes to make the data reproducible. A report for April run on May 1 and May 31 should return identical numbers; if they do not, something bypassed `Closed` (usually an admin override).
+`report` (sd-main) и sd-cs `modules/report/` перечитывают живые строки при каждой загрузке страницы. Закрытие периода не создаёт снимок — оно полагается на отсутствие записей, чтобы сделать данные воспроизводимыми. Отчёт за апрель, запущенный 1 мая и 31 мая, должен возвращать идентичные числа; если нет, что-то обошло `Closed` (обычно переопределение админа).
 
-### Phase 9 — New month opens
+### Фаза 9 — Новый месяц открывается
 
-No code path "opens" a month explicitly. The new month is simply the rows with `DATE` after the closure cutoff. The first agent visit on May 1 lands on a new `Visit` row (`PLANED = 1` via the planner cron) and the first order writes to `{{order}}` without consulting `Closed` (May is not covered).
+Никакой кодовый путь явно не "открывает" месяц. Новый месяц — это просто строки с `DATE` после даты закрытия. Первый визит агента 1 мая попадает на новую строку `Visit` (`PLANED = 1` через cron планировщика), и первая заявка пишется в `{{order}}` без консультации с `Closed` (май не покрыт).
 
-## State changes
+## Изменения состояния
 
-State of one Order row as the month closes around it, plus sibling-table states.
+Состояние одной строки Order, когда месяц закрывается вокруг неё, плюс состояния родственных таблиц.
 
-| Phase | Order row | Closed table | Kpi row | payment journal |
+| Фаза | Строка Order | Таблица Closed | Строка Kpi | журнал payment |
 |---|---|---|---|---|
-| 1 — open month | STATUS variable; editable | rows from last close | active for current month | not yet posted |
-| 2 — settlement run | unchanged | unchanged | actuals computed, tier picked | pending approval |
-| 3 — hard close write | unchanged | new rows: order, finans, purchase, etc. with DATE = 2026-04-30 | unchanged | unchanged |
-| 4 — edit attempt | rejected at controller | row blocks the edit | unchanged | unchanged |
-| 5 — pending carry-fwd | STATUS = 1; row kept in April | unchanged | unchanged | unchanged |
-| 6 — KPI freeze | unchanged | unchanged | locked — no re-eval | bonus amount stable |
-| 7 — bonus payout | unchanged | finans cutoff respected | unchanged | journal posted dated after cutoff |
-| 8 — report re-run | unchanged | confirms April locked | unchanged | unchanged |
-| 9 — new month | new May order writes freely | April rows still locked | new Kpi for May created | next month's bonus accrues |
+| 1 — открытый месяц | STATUS переменный; редактируемый | строки с последнего закрытия | активна для текущего месяца | ещё не размещено |
+| 2 — прогон сверки | без изменений | без изменений | факты вычислены, уровень выбран | в ожидании утверждения |
+| 3 — запись жёсткого закрытия | без изменений | новые строки: order, finans, purchase и т.д. с DATE = 2026-04-30 | без изменений | без изменений |
+| 4 — попытка правки | отклонена на контроллере | строка блокирует правку | без изменений | без изменений |
+| 5 — pending перенос | STATUS = 1; строка сохранена в апреле | без изменений | без изменений | без изменений |
+| 6 — заморозка KPI | без изменений | без изменений | заблокирована — нет переоценки | сумма бонуса стабильна |
+| 7 — выплата бонуса | без изменений | finans cutoff соблюдён | без изменений | журнал размещён датированным после cutoff |
+| 8 — повторный прогон отчёта | без изменений | подтверждает блокировку апреля | без изменений | без изменений |
+| 9 — новый месяц | новая майская заявка пишется свободно | апрельские строки всё ещё заблокированы | новый Kpi для мая создан | следующий бонус месяца начисляется |
 
-State of the `Closed` row itself:
+Состояние самой строки `Closed`:
 
-| Column | Example | Meaning |
+| Столбец | Пример | Значение |
 |---|---|---|
-| MODEL | order | Which model class the row freezes |
-| DATE | 2026-04-30 | Hard date — on or before this is locked |
-| DAY | 30 | Or, rolling — N days back from today |
-| ROLES | 1 | Comma-separated role IDs that may still edit |
-| DESCRIPTION | April hard close | Free-text reason |
-| CREATE_AT, UPDATE_AT, CREATE_BY, UPDATE_BY | audit timestamps | who and when |
+| MODEL | order | Какой класс модели замораживает строка |
+| DATE | 2026-04-30 | Жёсткая дата — на эту дату или до заблокировано |
+| DAY | 30 | Или скользящее — N дней назад от сегодня |
+| ROLES | 1 | ID ролей через запятую, которые ещё могут редактировать |
+| DESCRIPTION | Апрельское жёсткое закрытие | Свободный текст причины |
+| CREATE_AT, UPDATE_AT, CREATE_BY, UPDATE_BY | аудит временные метки | кто и когда |
 
-## Failure modes and recovery
+## Режимы сбоя и восстановление
 
-### Period closed before all agents have synced
+### Период закрыт до того, как все агенты синхронизировались
 
-Same as the [Visit-to-KPI flow](./visit-to-kpi) failure mode — a device offline since the 28th uploads on the 2nd. The visits land on a closed Visit window but `Closed.MODEL = order` blocks any *order* writes dated in April. Audit-only payloads pass because `audit` is not on the seven-model list. Recovery: extend the close cutoff by a day or two, or accept the late visits will miss the KPI roll-up.
+То же, что и режим сбоя в [потоке Visit-to-KPI](./visit-to-kpi) — устройство офлайн с 28-го загружает 2-го. Визиты попадают в закрытое окно Visit, но `Closed.MODEL = order` блокирует любые *order* записи, датированные в апреле. Только-аудит payload'ы проходят, потому что `audit` не в списке семи моделей. Восстановление: продлить cutoff закрытия на день или два, или принять, что поздние визиты пропустят сворачивание KPI.
 
-### Bonus journal cannot post — finans closed too early
+### Бонусный журнал не может разместиться — finans закрыт слишком рано
 
-If the admin sets `Closed.MODEL = finans` to 2026-04-30 *before* the bonus journal posts, `payment/ApprovalController` will fail validation. Recovery: open finans temporarily (delete the row), post the journal, re-create the row. Audit-trail is intact because both writes are stamped.
+Если админ устанавливает `Closed.MODEL = finans` на 2026-04-30 *до* размещения бонусного журнала, `payment/ApprovalController` провалит валидацию. Восстановление: временно открыть finans (удалить строку), разместить журнал, пересоздать строку. Аудит-след нетронут, потому что обе записи поставлены штампом.
 
-### Two close definitions disagree
+### Два определения закрытия не согласуются
 
-The rolling window (per-tenant `limitDayChangeDateload`) and the hard close (`Closed` row) are independent. A 21-day rolling window plus an open `Closed` table means today minus 21 days is locked; a 60-day rolling window plus `Closed.DATE = 2026-04-30` means everything in April is locked but March is editable. Most dealers want both. Document the policy.
+Скользящее окно (per-tenant `limitDayChangeDateload`) и жёсткое закрытие (строка `Closed`) независимы. 21-дневное скользящее окно плюс пустая таблица `Closed` означает, что сегодня минус 21 день заблокировано; 60-дневное скользящее окно плюс `Closed.DATE = 2026-04-30` означает, что всё в апреле заблокировано, но март редактируем. Большинство дилеров хотят оба. Задокументируйте политику.
 
-### Reports return different numbers on consecutive runs
+### Отчёты возвращают разные числа на последовательных прогонах
 
-If two consecutive runs of the same April report disagree, an admin has bypassed `Closed`. The admin path goes through controller code with role 1; the bypass is intentional but should be logged. Look at `Closed.UPDATE_BY` and the order's `UPDATE_AT` to identify what changed.
+Если два последовательных прогона того же апрельского отчёта расходятся, админ обошёл `Closed`. Путь админа проходит через код контроллера с ролью 1; обход намеренный, но должен быть залогирован. Посмотрите `Closed.UPDATE_BY` и `UPDATE_AT` заявки, чтобы определить, что изменилось.
 
-### Mobile app keeps trying to post a closed-period order
+### Мобильное приложение продолжает пытаться отправить заявку закрытого периода
 
-The mobile app does not have visibility into the dealer's `Closed` table. It keeps retrying on the next sync cycle. The agent sees a generic "sync failed" toast. Recovery: surface the close-date in the agent's app config so the device suppresses backdated submissions. Until then, ops resolves manually.
+Мобильное приложение не имеет видимости в таблицу `Closed` дилера. Оно продолжает повторять на следующем цикле синхронизации. Агент видит общий тост "синхронизация не удалась". Восстановление: показать дату закрытия в конфиге приложения агента, чтобы устройство подавляло отправки задним числом. До тех пор оps решает вручную.
 
-### KPI templates edited after close
+### Шаблоны KPI отредактированы после закрытия
 
-If an admin edits a `KpiTaskTemplate` (changes a `MARK` threshold) *after* close, the live data still reads the new threshold but the locked `KpiTask` row keeps the old bonus amount — until somebody clicks "recalculate" and gets rejected by the `Closed` check. The system is consistent but confusing. Mitigation: lock template edits behind admin-only and document the rule that templates are versioned by date, not by edit.
+Если админ редактирует `KpiTaskTemplate` (меняет порог `MARK`) *после* закрытия, живые данные всё ещё читают новый порог, но заблокированная строка `KpiTask` сохраняет старую сумму бонуса — пока кто-то не нажмёт "пересчитать" и не получит отказ от проверки `Closed`. Система согласована, но запутана. Митигация: блокировать правки шаблонов только для админа и задокументировать правило, что шаблоны версионируются по дате, а не по правке.
 
-### Period close not propagated to sd-cs
+### Закрытие периода не распространено на sd-cs
 
-sd-cs read-replicas pull from sd-main but the `Closed` rows are per-filial. If a sd-cs report aggregates across filials whose close dates differ, the "April" total mixes locked and partially-open data. Recovery: filter sd-cs reports by *all filials closed* — or accept the lag.
+Read-реплики sd-cs тянут из sd-main, но строки `Closed` — per-filial. Если sd-cs отчёт агрегирует через филиалы, чьи даты закрытия отличаются, "апрельский" итог смешивает заблокированные и частично-открытые данные. Восстановление: фильтровать sd-cs отчёты по *все филиалы закрыты* — или принять задержку.
 
-### Forgetting purchase or exchange in the seven-model list
+### Забыли purchase или exchange в списке семи моделей
 
-The Closed form covers seven models but stock adjustments via direct SQL (rare, admin-only) bypass it. Audit logs catch this if anyone is watching. Recovery: avoid direct SQL; route every write through the controllers.
+Форма Closed покрывает семь моделей, но корректировки остатков через прямой SQL (редко, только админ) обходят её. Аудит-логи ловят это, если кто-то смотрит. Восстановление: избегать прямого SQL; направлять каждую запись через контроллеры.
 
-## Timing — a typical month-end calendar
+## Время — типичный календарь конца месяца
 
-For a dealer running on rolling-21-day plus monthly hard close:
+Для дилера, работающего на rolling-21-day плюс ежемесячное жёсткое закрытие:
 
-| Day | Event |
+| День | Событие |
 |---|---|
-| -3 (28th of closing month) | Ops checklist starts; all field staff push final sync. |
-| -2 (29th) | Reconcile cashbox per filial; resolve all pending defects. |
-| -1 (30th) | Last day for agent visits to land in this month's KPI. |
-| 0 (1st of next month) | Settlement run — rating evaluates KPI, payment emits bonus. |
-| +1 (2nd) | Bonus journal approved by second approver. |
-| +2 (3rd) | Hard close written — `Closed.MODEL = order, finans, purchase, exchange, corrector, excretion, purchase_refund` all pinned to the last day of the closing month. |
-| +5 (6th) | Auditor spot-check; manager dashboard reviewed; any straggler corrections requested before lock. |
-| +10 (11th) | Bonus payout day — finans cashbox-out movement posts. |
-| +15 (16th) | Period reports distributed to HQ via sd-cs. |
+| -3 (28-е закрывающегося месяца) | Чек-лист oпса начинается; весь полевой персонал делает финальную синхронизацию. |
+| -2 (29-е) | Сверить кассу по филиалу; разрешить все pending браки. |
+| -1 (30-е) | Последний день для попадания визитов агента в KPI этого месяца. |
+| 0 (1-е следующего месяца) | Прогон сверки — rating оценивает KPI, payment эмитирует бонус. |
+| +1 (2-е) | Бонусный журнал утверждён вторым апрувером. |
+| +2 (3-е) | Записано жёсткое закрытие — `Closed.MODEL = order, finans, purchase, exchange, corrector, excretion, purchase_refund` все закреплены на последний день закрывающегося месяца. |
+| +5 (6-е) | Спот-чек аудитора; менеджерский дашборд проверен; любые запоздалые корректировки запрошены до блокировки. |
+| +10 (11-е) | День выплаты бонуса — движение кассы-вне в finans размещается. |
+| +15 (16-е) | Отчёты за период распространены в HQ через sd-cs. |
 
-Dealers vary — some close on the 1st and pay on the 10th, others close on the 5th and pay on the 15th. The mechanics are the same.
+Дилеры различаются — некоторые закрываются 1-го и платят 10-го, другие закрываются 5-го и платят 15-го. Механика та же.
 
-## Interaction with sync flow
+## Взаимодействие с потоком синхронизации
 
-The mobile sync flow (see [sync flow QA](/docs/quality/mobile/sync-flow)) does not consult `Closed`; it pushes all queued payloads as they come in. The server-side controller is the gate. This means:
+Поток мобильной синхронизации (см. [поток синхронизации QA](/docs/quality/mobile/sync-flow)) не консультируется с `Closed`; он пушит все очередные payload'ы по мере их прихода. Серверный контроллер — шлюз. Это означает:
 
-- An agent's queued April-29 order, uploaded on May 4, lands cleanly *if* April is not yet hard-closed.
-- The same payload uploaded on May 6 (after hard close) is rejected with a sync-error toast.
-- Recovery: extend the hard-close cutoff window past the worst-case sync lag, or manually relax the close row for an hour to drain the queue, then re-close.
+- Очередная апрель-29 заявка агента, загруженная 4 мая, приземляется чисто, *если* апрель ещё не жёстко закрыт.
+- Тот же payload, загруженный 6 мая (после жёсткого закрытия), отклоняется с тостом ошибки синхронизации.
+- Восстановление: продлить окно cutoff жёсткого закрытия за пределы худшей задержки синхронизации, или вручную ослабить строку закрытия на час, чтобы опустошить очередь, затем заново закрыть.
 
-## See also
+## См. также
 
-- [Period close concept](/docs/concepts/period-close) — what closed *means*.
-- [Visit to KPI flow](./visit-to-kpi.md) — the upstream agent flow whose roll-up freezes here.
-- [Defect vs reject](/docs/concepts/defect-vs-reject) — defect rules on closed periods.
-- [KPI](/docs/concepts/kpi) — the bonus model that locks at close.
-- [Lot management](/docs/concepts/lot-management) — stock carry-forward across months.
-- [Settings module](/docs/modules/settings-access-staff)
+- [Концепция закрытия периода](/docs/concepts/period-close) — что *означает* закрыто.
+- [Поток Visit-to-KPI](./visit-to-kpi.md) — upstream-поток агента, чья сворачивание здесь замораживается.
+- [Брак vs возврат](/docs/concepts/defect-vs-reject) — правила брака на закрытых периодах.
+- [KPI](/docs/concepts/kpi) — модель бонуса, которая блокируется при закрытии.
+- [Управление лотами](/docs/concepts/lot-management) — перенос стока через месяцы.
+- [Модуль настроек](/docs/modules/settings-access-staff)
 - [Server toggles and period close — QA workflow](/docs/quality/settings/server-toggles-and-period-close)
 - [Settlement — QA workflow](/docs/quality/finans/settlement)
 - [Manual correction — QA workflow](/docs/quality/finans/manual-correction)
-- Source files:
+- Исходные файлы:
   - `protected/modules/settings/controllers/ClosedController.php`
   - `protected/models/Closed.php`
   - `protected/models/ServerSettings.php`

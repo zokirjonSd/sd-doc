@@ -1,257 +1,262 @@
 ---
 sidebar_position: 10
-title: "dashboard · Internal admin UI"
-audience: Backend engineers, ops engineers
-summary: 17 controllers, 116 actions. The internal admin surface for SalesDoctor staff — dealers, distributors, payments, subscriptions, charts, and a pile of fix / reset scripts that can permanently destroy data if misused.
+title: "dashboard · Внутренний UI админки"
+audience: Backend-инженеры, ops-инженеры
+summary: 17 контроллеров, 116 действий. Внутренняя поверхность админки для сотрудников SalesDoctor — дилеры, дистрибьюторы, платежи, подписки, графики и куча fix/reset скриптов, которые могут навсегда уничтожить данные при неправильном использовании.
 topics: [sd-billing, dashboard, admin, internal, fix, reset, dealer-admin]
 ---
 
-# `dashboard` module
+# Модуль `dashboard`
 
-`sd-billing/protected/modules/dashboard/` is the **internal admin UI**
-for SalesDoctor staff. Operators, country managers, and admins use it
-to inspect every dealer in the system, register payments, attach
-tariffs, push licences, manage distributors, and run ad-hoc one-shot
-fix scripts when production drifts.
+`sd-billing/protected/modules/dashboard/` — это **внутренний UI
+админки** для сотрудников SalesDoctor. Операторы, страновые менеджеры
+и админы используют его для инспекции каждого дилера в системе,
+регистрации платежей, прикрепления тарифов, пуша лицензий, управления
+дистрибьюторами и запуска ad-hoc одноразовых fix-скриптов, когда
+продакшен дрейфует.
 
-It is the biggest module in sd-billing by both controller count and
-action count. Three sub-families warrant special caution before you
-touch them:
+Это самый большой модуль в sd-billing как по количеству контроллеров,
+так и по количеству действий. Три суб-семейства требуют особой
+осторожности перед тем, как их трогать:
 
-1. **`DealerController`** — the Vue-based dealer admin (17 actions).
-   The primary screen for everything dealer-related.
-2. **`FixController`** — ad-hoc one-shot scripts (12 actions). These
-   are recovery tools, not feature endpoints. Each action solves a
-   different historical problem.
-3. **`ResetController`** — destructive ops (5 actions). Wipes data.
-   **Never run in production without a verified backup.**
+1. **`DealerController`** — Vue-админка дилеров (17 действий). Главный
+   экран для всего, связанного с дилерами.
+2. **`FixController`** — ad-hoc одноразовые скрипты (12 действий).
+   Это инструменты восстановления, не функциональные эндпоинты. Каждое
+   действие решает свою историческую проблему.
+3. **`ResetController`** — деструктивные операции (5 действий). Стирает
+   данные. **Никогда не запускать в продакшене без проверенного бэкапа.**
 
-## Controller catalog
+## Каталог контроллеров
 
-17 controllers, 116 actions total. Sorted by action count:
+17 контроллеров, 116 действий в сумме. Отсортированы по количеству:
 
-| Controller | Purpose | # actions |
+| Контроллер | Назначение | # действий |
 |---|---|---:|
-| `DealerController` | Vue-based dealer admin — the primary internal screen. List, search, edit dealer rows, attach tariffs, change subscriptions, import contacts, sync to server. | 17 |
-| `FixController` | Ad-hoc one-shot scripts. Each action is a historical recovery tool. | 12 |
-| `DistrController` | Distributor admin — distributors, distribute payments, import via Excel, reconciliation. | 11 |
-| `DilerController` | Legacy (non-Vue) dealer admin — full CRUD on `Diler` rows, bonus attach, history, Excel import. | 10 |
-| `NotificationController` | In-app notification admin. | 8 |
-| `ComputationController` | Computation runs — dealer-side compute jobs. | 6 |
-| `DashboardController` | Top-level dashboard — license stats, bot updates, deletion, balance-fix triggers. | 6 |
-| `DistrComputationController` | Distributor computation runs. | 6 |
-| `SettingController` | Module-scoped settings. | 6 |
-| `SubscripController` | Subscription admin. | 6 |
-| `PaymentController` | Internal payment admin — date patches, create / update flows. | 5 |
-| `ResetController` | Destructive wipes — delete a dealer's history, reset balances, fix or delete servers. | 5 |
-| `ServiceController` | Service-fee admin. | 5 |
-| `CountrysaleController` | Country-sale rollup admin. | 4 |
-| `DistrPaymentController` | Distributor payments admin. | 4 |
-| `ChartController` | Charts feed for the dashboard. | 3 |
-| `ServerController` | Server-side push triggers (admin shortcuts). | 2 |
+| `DealerController` | Vue-админка дилеров — главный внутренний экран. Список, поиск, редактирование строк дилеров, прикрепление тарифов, смена подписок, импорт контактов, синхронизация на сервер. | 17 |
+| `FixController` | Ad-hoc одноразовые скрипты. Каждое действие — исторический инструмент восстановления. | 12 |
+| `DistrController` | Админка дистрибьюторов — дистрибьюторы, distribute-платежи, импорт через Excel, сверка. | 11 |
+| `DilerController` | Легаси (не-Vue) админка дилеров — полный CRUD на строках `Diler`, прикрепление бонуса, история, импорт Excel. | 10 |
+| `NotificationController` | Админка in-app уведомлений. | 8 |
+| `ComputationController` | Запуски вычислений — compute-задачи на стороне дилера. | 6 |
+| `DashboardController` | Верхнеуровневый дашборд — статистика лицензий, обновления бота, удаление, триггеры fix-баланса. | 6 |
+| `DistrComputationController` | Запуски вычислений по дистрибьюторам. | 6 |
+| `SettingController` | Настройки уровня модуля. | 6 |
+| `SubscripController` | Админка подписок. | 6 |
+| `PaymentController` | Внутренняя админка платежей — патчи дат, потоки создания/обновления. | 5 |
+| `ResetController` | Деструктивные стирания — удаление истории дилера, сброс балансов, fix или удаление серверов. | 5 |
+| `ServiceController` | Админка платы за услуги. | 5 |
+| `CountrysaleController` | Админка ролл-апа страновых продаж. | 4 |
+| `DistrPaymentController` | Админка платежей дистрибьюторам. | 4 |
+| `ChartController` | Фид графиков для дашборда. | 3 |
+| `ServerController` | Триггеры серверного пуша (быстрые команды админа). | 2 |
 
-Source: `protected/modules/dashboard/controllers/*Controller.php`.
-Action totals from `grep -c "public function action"`.
+Источник: `protected/modules/dashboard/controllers/*Controller.php`.
+Итоги действий из `grep -c "public function action"`.
 
-## How the dealer admin loads
+## Как загружается админка дилеров
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as Operator
+  participant U as Оператор
   participant D as DealerController
   participant DB as MySQL
-  participant SD as Dealer sd-app
+  participant SD as sd-app дилера
   participant CRON as notify cron
 
   U->>D: GET /dashboard/dealer/index
-  D->>DB: Load distributors, dealers, countrysales, countries
-  D-->>U: Render Vue shell with bootstrap data
-  U->>D: POST /dashboard/dealer/getData (filters)
-  D->>DB: Query dealers with filters
-  D-->>U: JSON grid rows
+  D->>DB: Загрузка дистрибьюторов, дилеров, countrysales, стран
+  D-->>U: Рендер Vue-оболочки с bootstrap-данными
+  U->>D: POST /dashboard/dealer/getData (фильтры)
+  D->>DB: Запрос дилеров с фильтрами
+  D-->>U: JSON строки сетки
   U->>D: POST /dashboard/dealer/createOrUpdate
-  D->>DB: Save Diler row
-  alt Server attachment
-    D->>SD: actionSaveServer → push tariff / package
-  else License push needed
-    D->>DB: NotifyCron row enqueued
-    CRON-->>SD: GET /api/billing/license (within 1 min)
+  D->>DB: Сохранить строку Diler
+  alt Прикрепление сервера
+    D->>SD: actionSaveServer → пуш тарифа / пакета
+  else Нужен пуш лицензии
+    D->>DB: Строка NotifyCron в очереди
+    CRON-->>SD: GET /api/billing/license (в течение 1 мин)
   end
   D-->>U: {"success": true}
 ```
 
-Most write actions resolve through `actionCreateOrUpdate`, which both
-inserts and updates dealer rows. Server-side sync (the Vue
-*Push to server* button) routes through `actionServer` / `actionSaveServer`
-which talks directly to the dealer's sd-app over HTTP — not through
-the `notify` cron queue. Licence-related changes go through the queue.
+Большинство write-действий разрешается через `actionCreateOrUpdate`,
+который и вставляет, и обновляет строки дилеров. Серверная синхронизация
+(кнопка Vue *Push to server*) проходит через `actionServer` /
+`actionSaveServer`, которая разговаривает прямо с sd-app дилера по
+HTTP — не через очередь `notify` cron. Изменения, связанные с
+лицензиями, идут через очередь.
 
-## Top 3 controllers in detail
+## Топ-3 контроллера в деталях
 
-### `DealerController` (17 actions)
+### `DealerController` (17 действий)
 
-The single largest controller in the module. Vue-based dealer admin
-for everything you can do with a dealer.
+Самый большой контроллер в модуле. Vue-админка дилеров для всего,
+что можно сделать с дилером.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render the Vue shell with distributors, dealers, countrysales, countries. |
-| `actionGetData` | Main grid feed — paginated dealer rows with filter applied. |
-| `actionGetOne` | Single dealer load — the edit-form data feed. |
-| `actionCreateOrUpdate` | Insert / update a `Diler` row. |
-| `actionServer` | Read the current server-attached tariff / package state. |
-| `actionBonus` | Read dealer bonus override row. |
-| `actionSaveBonus` | Write dealer bonus override row. |
-| `actionSaveServer` | Push tariff / package to the dealer's sd-app server. |
-| `actionDbUsers` | List the dealer's sd-app user accounts (read-through). |
-| `actionMonthly` | Monthly billing summary for the dealer. |
-| `actionContacts` | List dealer contact rows. |
-| `actionMigrate` | Trigger a one-shot migration on the dealer's server. |
-| `actionImportContacts` | Bulk-import contacts from Excel. |
-| `actionExportContactTemplate` | Download the contact-import Excel template. |
-| `actionChangeTariff` | Switch the dealer's active tariff mid-subscription. |
-| `actionAttachTariff` | First-time tariff attachment for a new dealer. |
-| `actionUpdateMinLicense` | Patch the minimum-licences-required floor. |
+| `actionIndex` | Рендерит Vue-оболочку с дистрибьюторами, дилерами, countrysales, странами. |
+| `actionGetData` | Главный фид сетки — пагинированные строки дилеров с применённым фильтром. |
+| `actionGetOne` | Загрузка одного дилера — фид данных формы редактирования. |
+| `actionCreateOrUpdate` | Вставка / обновление строки `Diler`. |
+| `actionServer` | Чтение текущего состояния тарифа/пакета, прикреплённого к серверу. |
+| `actionBonus` | Чтение строки override бонуса дилера. |
+| `actionSaveBonus` | Запись строки override бонуса дилера. |
+| `actionSaveServer` | Пуш тарифа/пакета на сервер sd-app дилера. |
+| `actionDbUsers` | Список пользовательских аккаунтов sd-app дилера (read-through). |
+| `actionMonthly` | Ежемесячное биллинговое резюме для дилера. |
+| `actionContacts` | Список контактных строк дилера. |
+| `actionMigrate` | Триггер одноразовой миграции на сервере дилера. |
+| `actionImportContacts` | Массовый импорт контактов из Excel. |
+| `actionExportContactTemplate` | Скачать Excel-шаблон импорта контактов. |
+| `actionChangeTariff` | Переключить активный тариф дилера в середине подписки. |
+| `actionAttachTariff` | Первичное прикрепление тарифа для нового дилера. |
+| `actionUpdateMinLicense` | Патч floor минимального количества лицензий. |
 
-Auth: `accessRules` allows `@` (authenticated) for the core actions;
-country-scope filtering inside each action via `getUserCountryIds()`
-narrows the result set for non-admins.
+Авторизация: `accessRules` разрешает `@` (аутентифицированных) для
+основных действий; фильтрация по стране внутри каждого действия через
+`getUserCountryIds()` сужает результат для не-админов.
 
-### `FixController` (12 actions)
+### `FixController` (12 действий)
 
-Ad-hoc one-shot recovery tools. Each `action*` here exists because
-something went wrong in production at some point. These are **not**
-general-purpose endpoints — read the source for the action you're
-about to invoke before clicking it.
+Ad-hoc одноразовые инструменты восстановления. Каждый `action*` здесь
+существует, потому что в какой-то момент в продакшене что-то пошло
+не так. Это **не** эндпоинты общего назначения — читайте исходник
+действия, которое вы собираетесь вызвать, перед тем как нажать.
 
-| Action | Purpose | Notes |
+| Действие | Назначение | Заметки |
 |---|---|---|
-| `actionIndex` | List of available fix commands. | Access: `operation.fix.index` SHOW |
-| `actionGiveDiscount` | Bulk-apply a discount to many dealers across many months. | Paginated 5 dealers per request via `actionGdProgress`. |
-| `actionGdProgress` | The actual loop for `actionGiveDiscount`. | Offset / limit driven. |
-| `actionWriteServer` | Re-push server attachments for a batch of dealers. | |
-| `actionCheckServer` | Diagnostic — server reachability for a batch. | |
-| `actionCheckStatusServer` | Diagnostic — server status for a batch. | |
-| `actionWriteVisit` | One-shot — write back visit records. | |
-| `actionRunAction` | Execute a Yii action by name on the dealer's server. | Effectively eval-by-route. |
-| `actionAddOperation` | Insert a missing `Operation` row. | |
-| `actionAddTypes` | Insert missing types. | |
-| `actionRemoveAccessBillingAllUsers` | Strip billing access from every user. | Destructive — admins lose access too unless re-granted. |
-| `actionRun` | Generic runner — invoked by other fix flows. | |
+| `actionIndex` | Список доступных fix-команд. | Доступ: `operation.fix.index` SHOW |
+| `actionGiveDiscount` | Массово применить скидку многим дилерам за многие месяцы. | Постранично 5 дилеров за запрос через `actionGdProgress`. |
+| `actionGdProgress` | Фактический цикл для `actionGiveDiscount`. | Offset/limit. |
+| `actionWriteServer` | Пере-пушить прикрепления к серверу для пакета дилеров. | |
+| `actionCheckServer` | Диагностика — достижимость сервера для пакета. | |
+| `actionCheckStatusServer` | Диагностика — статус сервера для пакета. | |
+| `actionWriteVisit` | Одноразово — запись записей визитов обратно. | |
+| `actionRunAction` | Выполнить действие Yii по имени на сервере дилера. | Фактически eval-by-route. |
+| `actionAddOperation` | Вставить отсутствующую строку `Operation`. | |
+| `actionAddTypes` | Вставить отсутствующие типы. | |
+| `actionRemoveAccessBillingAllUsers` | Снять доступ к биллингу у каждого пользователя. | Деструктивно — админы тоже теряют доступ, если не переназначить. |
+| `actionRun` | Общий runner — вызывается из других fix-потоков. | |
 
-All actions gate on `operation.fix.*` access constants. Most are
-admin-only by ACL in practice.
+Все действия гейтятся на константах доступа `operation.fix.*`.
+Большинство на практике только для админа по ACL.
 
-### `ResetController` (5 actions)
+### `ResetController` (5 действий)
 
-**Destructive.** Every action here deletes rows from production
-tables. The controller protects itself with a date-as-password gate
-(`$_GET["pass"] == date("md")`) — but that gate is by design weak.
-The real protection is the `accessRules` admin role check and the
-fact that the URLs are not linked from any normal screen.
+**Деструктивно.** Каждое действие здесь удаляет строки из продакшен-
+таблиц. Контроллер защищает себя гейтом дата-как-пароль
+(`$_GET["pass"] == date("md")`) — но этот гейт намеренно слабый.
+Настоящая защита — проверка роли админа в `accessRules` и тот факт,
+что URL'ы не связаны ни с одного нормального экрана.
 
-| Action | Purpose | What it deletes |
+| Действие | Назначение | Что удаляет |
 |---|---|---|
-| `actionIndex` | Wipe a dealer's history — keeps the `Diler` row, drops everything attached. | `d0_log_balans`, `d0_payment`, `d0_services`, `d0_subscription`, `d0_diler_bonus`, `d0_diler_package`, `d0_distr_payment` (type 11), `d0_report_comment`, `d0_active_record_log` (model=Diler), `d0_bot_statistic`, `d0_comp_details`. Then resets `BALANS = 0` and calls `deleteLicense()`. |
-| `actionDelete` | Full dealer deletion — also drops the `Diler` row itself. | Everything in `actionIndex` plus the dealer row. |
-| `actionFixServer` | Reset the server-attachment state to a known-good shape. | Touches `d0_server` rows. |
-| `actionDeleteServer` | Drop server rows from `d0_server` for the dealer. | `d0_server`. |
-| `actionDoneServer` | Mark server rows as done / inactive. | `d0_server.STATUS` patch. |
+| `actionIndex` | Стереть историю дилера — оставляет строку `Diler`, удаляет всё прикреплённое. | `d0_log_balans`, `d0_payment`, `d0_services`, `d0_subscription`, `d0_diler_bonus`, `d0_diler_package`, `d0_distr_payment` (type 11), `d0_report_comment`, `d0_active_record_log` (model=Diler), `d0_bot_statistic`, `d0_comp_details`. Затем сбрасывает `BALANS = 0` и вызывает `deleteLicense()`. |
+| `actionDelete` | Полное удаление дилера — также удаляет саму строку `Diler`. | Всё из `actionIndex` плюс строка дилера. |
+| `actionFixServer` | Сбросить состояние прикрепления сервера в известно-хорошую форму. | Касается строк `d0_server`. |
+| `actionDeleteServer` | Удалить строки сервера из `d0_server` для дилера. | `d0_server`. |
+| `actionDoneServer` | Отметить строки сервера как done / неактивные. | Патч `d0_server.STATUS`. |
 
-The `pass` gate is `date("md")` — today's month-day digits.
-A 4-character per-day rotating "password" with **365 distinct values
-across the year**. It is intentionally trivial; the real lock is the
-admin role check and the URL obscurity.
+Гейт `pass` — это `date("md")` — цифры сегодняшнего месяца-дня.
+4-символьный ротирующийся "пароль" с **365 различными значениями за
+год**. Он намеренно тривиален; настоящий замок — проверка роли админа
+и неочевидность URL.
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-### Reads
+### Чтения
 
-| Controller family | Tables read |
+| Семейство контроллеров | Читаемые таблицы |
 |---|---|
 | `Dealer`, `Diler`, `DistrController` | `d0_diler`, `d0_distributor`, `d0_country`, `d0_countrysale`, `d0_currency`, `d0_user` |
 | `Payment`, `DistrPayment` | `d0_payment`, `d0_distr_payment`, `d0_cashbox` |
 | `Subscrip`, `Computation`, `Service` | `d0_subscription`, `d0_diler_package`, `d0_services`, `d0_tariff` |
-| `Fix`, `Reset` | All of the above plus `d0_log_balans`, `d0_server`, `d0_report_comment`, `d0_active_record_log`, `d0_bot_statistic`, `d0_comp_details`, `d0_notify_cron` |
-| `Chart`, `Dashboard` | Aggregate reads across `d0_payment` and `d0_diler` |
-| `Notification`, `Setting` | Their own master tables |
+| `Fix`, `Reset` | Всё вышеперечисленное плюс `d0_log_balans`, `d0_server`, `d0_report_comment`, `d0_active_record_log`, `d0_bot_statistic`, `d0_comp_details`, `d0_notify_cron` |
+| `Chart`, `Dashboard` | Агрегированные чтения по `d0_payment` и `d0_diler` |
+| `Notification`, `Setting` | Их собственные мастер-таблицы |
 
-### Writes
+### Записи
 
-| Controller | Writes / destructive ops |
+| Контроллер | Записи / деструктивные операции |
 |---|---|
-| `DealerController` | `d0_diler` (CRUD), `d0_diler_bonus` (saveBonus), `d0_contact` (importContacts), server-side push via HTTP |
-| `DilerController` | `d0_diler` (CRUD), `d0_diler_bonus`, Excel import |
+| `DealerController` | `d0_diler` (CRUD), `d0_diler_bonus` (saveBonus), `d0_contact` (importContacts), пуш на сервер через HTTP |
+| `DilerController` | `d0_diler` (CRUD), `d0_diler_bonus`, импорт Excel |
 | `DistrController` | `d0_distributor`, `d0_distr_payment` (distribute) |
 | `PaymentController` | `d0_payment` (createAjax / updateAjax / updateDate) |
 | `SubscripController` | `d0_subscription` |
-| `FixController` | Many tables — depends on the action |
-| `ResetController` | **Destructive deletes** — see the action table above |
+| `FixController` | Много таблиц — зависит от действия |
+| `ResetController` | **Деструктивные удаления** — см. таблицу действий выше |
 | `DashboardController` | `d0_notify_cron` (deleteLicense), `d0_diler.BALANS` (fixBalance) |
 
-### Cross-module
+### Кросс-модуль
 
-- `operation/PaymentController` shares much of its read schema with
-  `dashboard/PaymentController`. The dashboard one is intended for
-  admin maintenance flows (date patches, batch operations) while the
-  operation one is the day-to-day data entry surface.
-- `bonus/MentorController` reads `Payment` rows attributed to dealers
-  via `Diler.SALE_ID`. Bulk-changing SALE_ID via `DealerController`
-  shifts past bonus attribution — see the bonus module's gotchas.
-- `cashbox/ConsumptionController` consumes the same ledger this
-  module helps maintain.
+- `operation/PaymentController` делит большую часть своей read-схемы с
+  `dashboard/PaymentController`. Дашбордный предназначен для админских
+  потоков сопровождения (патчи дат, пакетные операции), а operation —
+  поверхность повседневного ввода данных.
+- `bonus/MentorController` читает строки `Payment`, атрибутированные
+  дилерам через `Diler.SALE_ID`. Массовая смена SALE_ID через
+  `DealerController` сдвигает прошлую атрибуцию бонусов — см. подводные
+  камни модуля бонусов.
+- `cashbox/ConsumptionController` потребляет тот же журнал, который
+  помогает поддерживать этот модуль.
 
-## Gotchas
+## Подводные камни
 
-- **`ResetController` is one CSRF away from data loss.** The
-  `date("md")` "password" is per-day and trivially guessable. Admin
-  role is the real gate. If admin credentials leak, `/dashboard/reset/index`
-  with `pass=` today's `md` permanently deletes a dealer's history.
-  **Never run in production without a verified backup taken in the
-  last hour.**
-- **`FixController` actions are one-shots, not features.** Don't link
-  to them from menus. Don't add new fix actions for recurring needs —
-  the right place is `operation` or a cron command.
-- **`actionRunAction` in `FixController` is eval-by-route.** It
-  invokes a Yii action by name on the dealer's server. Treat it as a
-  remote-code-execution primitive and gate it accordingly.
-- **`DealerController` and `DilerController` overlap.**
-  `DealerController` is the Vue-based newer screen; `DilerController`
-  is the legacy non-Vue screen. Both write to `d0_diler`. Some fields
-  (`HOST`, `NAME`, `IS_DEMO`) are editable in both — concurrent edits
-  produce last-write-wins.
-- **`actionSaveServer` is synchronous HTTP to the dealer's sd-app.**
-  Unlike `deleteLicense()` which queues to `d0_notify_cron`,
-  `saveServer` calls the dealer's host directly. If the dealer's
-  server is unreachable the operator sees the timeout in the UI.
-- **`actionImportContacts` runs unbatched.** Large Excel files (>1k
-  rows) can exceed PHP `max_execution_time`. Split into smaller
-  files before importing.
-- **`actionMigrate` triggers a server-side migration.** It is not
-  reversible from this UI. Confirm the migration name before
-  clicking — it executes whatever the dealer's sd-app has registered
-  under that name.
-- **`actionRemoveAccessBillingAllUsers` in `FixController` strips
-  every user including admins.** Recovery requires direct DB access.
-  Never click without a recovery plan.
-- **`accessRules` shapes differ across controllers.** Some return
-  `roles => array(3)` (admin only); some return `users => array('@')`
-  (any authenticated). Don't assume one controller's gating from
-  another's.
+- **`ResetController` в одном CSRF от потери данных.** "Пароль"
+  `date("md")` ежедневный и тривиально угадывается. Роль админа —
+  настоящий гейт. Если учётные данные админа утекут,
+  `/dashboard/reset/index` с `pass=` сегодняшним `md` навсегда удалит
+  историю дилера. **Никогда не запускайте в продакшене без проверенного
+  бэкапа, сделанного за последний час.**
+- **Действия `FixController` — одноразовые, не функции.** Не
+  ссылайтесь на них из меню. Не добавляйте новые fix-действия для
+  повторяющихся нужд — правильное место — `operation` или cron-команда.
+- **`actionRunAction` в `FixController` — eval-by-route.** Он вызывает
+  действие Yii по имени на сервере дилера. Считайте его примитивом
+  удалённого выполнения кода и гейтьте соответствующим образом.
+- **`DealerController` и `DilerController` пересекаются.**
+  `DealerController` — более новый Vue-экран; `DilerController` —
+  легаси не-Vue экран. Оба пишут в `d0_diler`. Некоторые поля
+  (`HOST`, `NAME`, `IS_DEMO`) редактируемы в обоих — конкурентные
+  правки приводят к "последняя запись побеждает".
+- **`actionSaveServer` — синхронный HTTP к sd-app дилера.** В отличие
+  от `deleteLicense()`, которая ставится в очередь в `d0_notify_cron`,
+  `saveServer` вызывает хост дилера напрямую. Если сервер дилера
+  недоступен, оператор видит таймаут в UI.
+- **`actionImportContacts` работает без батчинга.** Большие Excel-файлы
+  (>1k строк) могут превысить PHP `max_execution_time`. Разбейте на
+  меньшие файлы перед импортом.
+- **`actionMigrate` запускает миграцию на стороне сервера.** Она не
+  реверсируется из этого UI. Подтвердите имя миграции перед нажатием —
+  она выполняет то, что зарегистрировано под этим именем в sd-app
+  дилера.
+- **`actionRemoveAccessBillingAllUsers` в `FixController` снимает
+  права у каждого пользователя, включая админов.** Восстановление
+  требует прямого доступа к БД. Никогда не нажимайте без плана
+  восстановления.
+- **Формы `accessRules` различаются между контроллерами.** Некоторые
+  возвращают `roles => array(3)` (только админ); некоторые возвращают
+  `users => array('@')` (любой аутентифицированный). Не предполагайте
+  гейтинг одного контроллера по другому.
 
-## See also
+## См. также
 
-- [`operation.payment` workflow](../workflows/operation-payment.md) — the
-  customer-facing payment screen; dashboard's `PaymentController` is
-  the admin-side counterpart.
-- [`bonus` module](./bonus.md) — `DealerController` and `DilerController`
-  carry the `*Bonus` actions that drive the bonus tier formula.
-- [`cashbox` module](./cashbox.md) — ledger destination for payment
-  rows registered here.
-- [Cron & settlement](../cron-and-settlement.md) — the `notify` cron
-  that processes `d0_notify_cron` rows enqueued by this module's
-  `deleteLicense()` calls.
-- [Security landmines](../security-landmines.md) — the auth flaws
-  this module's destructive endpoints rely on.
-- Source: `protected/modules/dashboard/controllers/`.
+- [workflow `operation.payment`](../workflows/operation-payment.md) —
+  клиентский экран платежей; `PaymentController` дашборда — админский
+  аналог.
+- [модуль `bonus`](./bonus.md) — `DealerController` и `DilerController`
+  несут действия `*Bonus`, которые приводят в действие формулу
+  бонусных уровней.
+- [модуль `cashbox`](./cashbox.md) — назначение журнала для строк
+  платежей, регистрируемых здесь.
+- [Cron & settlement](../cron-and-settlement.md) — крон `notify`,
+  обрабатывающий строки `d0_notify_cron`, поставленные в очередь
+  вызовами `deleteLicense()` этого модуля.
+- [Security landmines](../security-landmines.md) — недостатки
+  авторизации, на которых построены деструктивные эндпоинты этого модуля.
+- Источник: `protected/modules/dashboard/controllers/`.

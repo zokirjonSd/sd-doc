@@ -1,228 +1,229 @@
 ---
 sidebar_position: 9
-title: "cashbox · Dealer-side cash desks"
-audience: Backend engineers, finance operators
-summary: 6 controllers, 27 actions. Dealer-side cashbox ledger — tracks income / outcome by source (cash, cashless, license, distribute, service), routes consumption against typed flows, ties every row to a user-owned cash desk.
+title: "cashbox · Кассы на стороне дилера"
+audience: Backend-инженеры, финансовые операторы
+summary: 6 контроллеров, 27 действий. Журнал касс на стороне дилера — отслеживает приход / расход по источнику (наличные, безналичные, лицензия, distribute, услуга), маршрутизирует потребление по типизированным потокам, привязывает каждую строку к кассе, принадлежащей пользователю.
 topics: [sd-billing, cashbox, ledger, consumption, transfer, flow-type, coming-type]
 ---
 
-# `cashbox` module
+# Модуль `cashbox`
 
-`sd-billing/protected/modules/cashbox/` is the **dealer-side cashbox
-ledger**. It is the place inside sd-billing where individual money
-movements are typed, owned by a user, and reconciled against the
-master `d0_payment` ledger and the `d0_diler.BALANS` recompute.
+`sd-billing/protected/modules/cashbox/` — это **журнал касс на стороне
+дилера**. Это место внутри sd-billing, где отдельные движения денег
+типизируются, владеются пользователем и сверяются с главным журналом
+`d0_payment` и пересчётом `d0_diler.BALANS`.
 
-This is **not** the same module as `sd-main`'s `cashbox` — the
-sd-main cashbox is per-tenant and tracks the dealer's own field-level
-cash collection from clients. This sd-billing cashbox tracks the
-opposite direction: which SalesDoctor cash desk the dealer's payment
-landed on when they paid SalesDoctor for their licence.
+Это **не** тот же модуль, что `cashbox` в sd-main — sd-main cashbox —
+кассы на тенанта и отслеживает собственный полевой сбор наличных
+дилера с клиентов. Этот sd-billing cashbox отслеживает противоположное
+направление: на какую кассу SalesDoctor попал платёж дилера, когда он
+заплатил SalesDoctor за лицензию.
 
-## Five typed flows
+## Пять типизированных потоков
 
-Every row in `d0_consumption` (the central ledger table this module
-owns) carries a flow tag that determines how the row is treated by
-downstream consumers:
+Каждая строка в `d0_consumption` (центральная таблица журнала,
+которой владеет этот модуль) несёт тег потока, определяющий, как
+строку обрабатывают downstream потребители:
 
-| Flow tag | What it means | Set by |
+| Тег потока | Что это значит | Устанавливается |
 |---|---|---|
-| `cash` | Physical cash payment received at a desk | Manual entry via `ConsumptionController` |
-| `cashless` | Bank transfer / card payment | Manual entry — usually batched from a statement |
-| `license` | Auto-generated row when an active subscription consumes balance | `SettlementCommand` (see [Cron & settlement](../cron-and-settlement.md)) |
-| `distribute` | Distributor payout row — when SalesDoctor pays a partner / distributor their share | `DistrPaymentController` in `dashboard` |
-| `service` | Service-fee row — manual charge for setup / training / migration work | Manual entry |
+| `cash` | Физический платёж наличными, полученный в кассе | Ручной ввод через `ConsumptionController` |
+| `cashless` | Банковский перевод / карта | Ручной ввод — обычно пакетно из выписки |
+| `license` | Автоматически сгенерированная строка, когда активная подписка потребляет баланс | `SettlementCommand` (см. [Cron & settlement](../cron-and-settlement.md)) |
+| `distribute` | Строка выплаты дистрибьютору — когда SalesDoctor платит партнёру/дистрибьютору его долю | `DistrPaymentController` в `dashboard` |
+| `service` | Строка платы за услугу — ручное начисление за setup / тренинг / миграцию | Ручной ввод |
 
-The flow tag also feeds the real-vs-offline split: `cash` and
-`cashless` are *real* money flows; `license`, `distribute` and
-`service` are *internal* re-allocations of already-received money.
-Real-vs-offline matters for finance because only real rows reconcile
-to a bank statement.
+Тег потока также участвует в разделении real-vs-offline: `cash` и
+`cashless` — *реальные* потоки денег; `license`, `distribute` и
+`service` — *внутренние* перераспределения уже полученных денег.
+Real-vs-offline имеет значение для финансов, потому что только
+реальные строки сверяются с банковской выпиской.
 
-## Controller catalog
+## Каталог контроллеров
 
-6 controllers, 27 actions total:
+6 контроллеров, 27 действий в сумме:
 
-| Controller | Purpose | # actions |
+| Контроллер | Назначение | # действий |
 |---|---|---:|
-| `TransferController` | Money transfers between cash desks — index + add + CRUD on transfer rows. | 6 |
-| `CashboxController` | Cash desk master table — the desks themselves. CRUD via Ajax forms. | 5 |
-| `ComingTypeController` | Income type dictionary — sub-classifies what income rows count as. | 5 |
-| `ConsumptionController` | The central ledger — every income / outcome row. The biggest data feed. | 5 |
-| `FlowTypeController` | Outcome type dictionary — sub-classifies what consumption rows count as. | 5 |
-| `CashDeskController` | Read-only cash-desk dashboard view. | 1 |
+| `TransferController` | Переводы денег между кассами — index + add + CRUD на строках перевода. | 6 |
+| `CashboxController` | Мастер-таблица касс — сами кассы. CRUD через Ajax-формы. | 5 |
+| `ComingTypeController` | Словарь типов прихода — суб-классифицирует, что считается строками прихода. | 5 |
+| `ConsumptionController` | Центральный журнал — каждая строка прихода/расхода. Самый большой фид данных. | 5 |
+| `FlowTypeController` | Словарь типов расхода — суб-классифицирует, что считается строками потребления. | 5 |
+| `CashDeskController` | Только для чтения дашборд по кассам. | 1 |
 
-Source: `protected/modules/cashbox/controllers/*Controller.php`.
-Action totals from `grep -c "public function action"`.
+Источник: `protected/modules/cashbox/controllers/*Controller.php`.
+Итоги действий из `grep -c "public function action"`.
 
-All write actions in this module are admin-only — `accessRules`
-restricts each controller to `roles => array(3)` (admin).
+Все write-действия в этом модуле только для админа — `accessRules`
+ограничивает каждый контроллер до `roles => array(3)` (admin).
 
-## How a payment flows into a cashbox
+## Как платёж попадает в кассу
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as Operator
+  participant U as Оператор
   participant P as PaymentController (operation)
-  participant CB as Cashbox model
-  participant CON as Consumption ledger
+  participant CB as модель Cashbox
+  participant CON as Журнал Consumption
   participant D as Diler.BALANS
 
   U->>P: POST createOrUpdate (amount, cashbox_id, ...)
-  P->>CB: Validate USER_ID = current user (unless ACCESS_CASHBOX = 1)
-  P->>P: Open transaction
+  P->>CB: Валидация USER_ID = текущий пользователь (если только ACCESS_CASHBOX = 1)
+  P->>P: Открыть транзакцию
   P->>P: Payment::save() → afterSave
-  Note over P,D: Payment.afterSave calls Diler::changeBalans()
+  Note over P,D: Payment.afterSave вызывает Diler::changeBalans()
   P->>D: BALANS += AMOUNT + DISCOUNT
-  P->>D: LogBalans row written
-  P->>D: updateBalance() SUM recompute
-  P->>CON: Ledger row appears under cashbox_id
+  P->>D: Строка LogBalans записана
+  P->>D: updateBalance() SUM пересчёт
+  P->>CON: Строка журнала появляется под cashbox_id
   P-->>U: {"success": true}
-  Note over CON: ConsumptionController.actionIndex reads<br/>this row in the cashbox view
+  Note over CON: ConsumptionController.actionIndex читает<br/>эту строку в представлении кассы
 ```
 
-The Cashbox model itself is owned by `USER_ID`. A user with
-`ACCESS_CASHBOX = 1` bypasses that ownership check and acts on all
-desks. See [`operation.payment` workflow](../workflows/operation-payment.md)
-for the full chain on the payment side.
+Сама модель Cashbox принадлежит `USER_ID`. Пользователь с
+`ACCESS_CASHBOX = 1` обходит эту проверку владения и действует на всех
+кассах. См. [workflow `operation.payment`](../workflows/operation-payment.md)
+для полной цепочки на стороне платежа.
 
-## Top 3 controllers in detail
+## Топ-3 контроллера в деталях
 
-### `ConsumptionController` (5 actions)
+### `ConsumptionController` (5 действий)
 
-The central ledger view. Every income / outcome row that lives outside
-the `d0_payment` flow surfaces here. Two row types share the table:
+Центральное представление журнала. Каждая строка прихода/расхода,
+живущая вне потока `d0_payment`, всплывает здесь. Два типа строк
+делят таблицу:
 
-- `CONSUM_TYPE = Consumption::TYPE_INCOME` — joins `ComingType` for
-  the income classification.
-- `CONSUM_TYPE = Consumption::TYPE_OUTCOME` — joins `FlowType` for
-  the outcome classification.
+- `CONSUM_TYPE = Consumption::TYPE_INCOME` — присоединяет `ComingType`
+  для классификации прихода.
+- `CONSUM_TYPE = Consumption::TYPE_OUTCOME` — присоединяет `FlowType`
+  для классификации расхода.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render the ledger view — filter form + grouped totals (income by ComingType, outcome by FlowType). |
-| `actionReturnAjaxForm` | Render the create / edit modal partial. |
-| `actionCreateAjax` | Insert a new ledger row. |
-| `actionUpdateAjax` | Edit an existing row. |
-| `actionDelete` | Soft-delete a row. |
+| `actionIndex` | Рендерит представление журнала — форму фильтра + сгруппированные итоги (приход по ComingType, расход по FlowType). |
+| `actionReturnAjaxForm` | Рендерит partial модального окна создания/редактирования. |
+| `actionCreateAjax` | Вставить новую строку журнала. |
+| `actionUpdateAjax` | Редактировать существующую строку. |
+| `actionDelete` | Soft-удалить строку. |
 
-The index filter accepts `currency_id`, `cashbox[]`, `consum[]`
-(FlowType), `flow_types[]` (ConsumType), `payment_types[]` (payment
-classification), and `users[]`. The page also computes per-type
-totals server-side and passes them to the view as `$details`.
+Фильтр index принимает `currency_id`, `cashbox[]`, `consum[]`
+(FlowType), `flow_types[]` (ConsumType), `payment_types[]` (классификация
+платежей) и `users[]`. Страница также вычисляет итоги по типу на
+стороне сервера и передаёт их в представление как `$details`.
 
-### `TransferController` (6 actions)
+### `TransferController` (6 действий)
 
-Moves money between two cash desks. A transfer is two-sided — it
-writes an outcome row on the source desk and an income row on the
-target, atomically.
+Перемещает деньги между двумя кассами. Перевод двусторонний — он
+записывает строку расхода на исходной кассе и строку прихода на
+целевой, атомарно.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | List existing transfer rows. |
-| `actionAdd` | The form-driven create flow (multi-step). |
-| `actionReturnAjaxForm` | Modal-form partial. |
-| `actionCreateAjax` | Persist a new transfer pair. |
-| `actionUpdateAjax` | Edit an existing transfer. |
-| `actionDelete` | Reverse the transfer — soft-deletes both legs. |
+| `actionIndex` | Список существующих строк переводов. |
+| `actionAdd` | Поток создания через форму (многошаговый). |
+| `actionReturnAjaxForm` | Partial формы в модальном окне. |
+| `actionCreateAjax` | Сохранить новую пару перевода. |
+| `actionUpdateAjax` | Редактировать существующий перевод. |
+| `actionDelete` | Реверсировать перевод — soft-удаляет обе ноги. |
 
-The two-leg atomic write happens inside `Transfer::save()`. If either
-leg fails the transaction rolls back.
+Атомарная запись двух ног происходит внутри `Transfer::save()`. Если
+одна из ног упадёт, транзакция откатывается.
 
-### `CashboxController` (5 actions)
+### `CashboxController` (5 действий)
 
-The cash desk master table — CRUD on the desks themselves. Each
-`Cashbox` row carries:
+Мастер-таблица касс — CRUD на самих кассах. Каждая строка `Cashbox`
+несёт:
 
-- `CODE` — short label.
-- `NAME` — human name.
-- `USER_ID` — the operator who owns this desk. Used by the payment
-  controller's ownership check.
-- `CURRENCY_ID` — the desk's local currency. Payments routed to this
-  desk must match the dealer's currency.
+- `CODE` — короткий лейбл.
+- `NAME` — человекочитаемое имя.
+- `USER_ID` — оператор, владеющий этой кассой. Используется проверкой
+  владения контроллера платежей.
+- `CURRENCY_ID` — локальная валюта кассы. Платежи, маршрутизируемые в
+  эту кассу, должны совпадать с валютой дилера.
 
-| Action | Purpose |
+| Действие | Назначение |
 |---|---|
-| `actionIndex` | Render the desk list. |
-| `actionReturnAjaxForm` | Modal-form partial. |
-| `actionCreateAjax` | Create a new desk — uniqueness checked on `CODE`. |
-| `actionUpdateAjax` | Edit an existing desk. |
-| `actionDelete` | Soft-delete a desk — only allowed if no open `Consumption` rows reference it. |
+| `actionIndex` | Рендерит список касс. |
+| `actionReturnAjaxForm` | Partial формы в модальном окне. |
+| `actionCreateAjax` | Создать новую кассу — уникальность проверяется по `CODE`. |
+| `actionUpdateAjax` | Редактировать существующую кассу. |
+| `actionDelete` | Soft-удалить кассу — разрешено только если на неё не ссылаются открытые строки `Consumption`. |
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-### Reads
+### Чтения
 
-| Controller | Tables read |
+| Контроллер | Читаемые таблицы |
 |---|---|
 | `ConsumptionController` | `d0_consumption`, `d0_cashbox`, `d0_flow_type`, `d0_coming_type`, `d0_currency`, `d0_user` |
-| `TransferController` | `d0_consumption` (both legs), `d0_cashbox`, `d0_currency` |
+| `TransferController` | `d0_consumption` (обе ноги), `d0_cashbox`, `d0_currency` |
 | `CashboxController` | `d0_cashbox`, `d0_user`, `d0_currency` |
 | `ComingTypeController` | `d0_coming_type` |
 | `FlowTypeController` | `d0_flow_type` |
-| `CashDeskController` | `d0_cashbox`, `d0_consumption` (read-only aggregate) |
+| `CashDeskController` | `d0_cashbox`, `d0_consumption` (только для чтения агрегат) |
 
-### Writes
+### Записи
 
-Every write touches `d0_consumption` directly or via the
-`AjaxCrudBehavior` (which delegates to the model class). Transfers
-write two rows; everything else writes one.
+Каждая запись касается `d0_consumption` напрямую или через
+`AjaxCrudBehavior` (который делегирует классу модели). Переводы
+пишут две строки; всё остальное пишет одну.
 
-### Touchpoints elsewhere
+### Точки взаимодействия в другом месте
 
-- `operation/PaymentController` is the main upstream producer. Every
-  payment row implicitly carries a `cashbox_id` and so contributes to
-  the desk totals this module displays.
-- `Cashbox.USER_ID` is checked by `operation/PaymentController` for
-  per-row edit / delete gating. See the
-  [`operation.payment` workflow](../workflows/operation-payment.md) for
-  the exact rules.
-- `User.ACCESS_CASHBOX = 1` bypasses the per-desk ownership check in
-  both this module and `operation/Payment`. It is not a role — it is
-  a column-level flag on `d0_user`.
+- `operation/PaymentController` — главный upstream-производитель.
+  Каждая строка платежа неявно несёт `cashbox_id` и потому
+  способствует итогам кассы, которые показывает этот модуль.
+- `Cashbox.USER_ID` проверяется `operation/PaymentController` для
+  гейтинга редактирования/удаления на строку. См.
+  [workflow `operation.payment`](../workflows/operation-payment.md) для
+  точных правил.
+- `User.ACCESS_CASHBOX = 1` обходит проверку владения на кассу как
+  в этом модуле, так и в `operation/Payment`. Это не роль — это флаг
+  на уровне колонки в `d0_user`.
 
-## Gotchas
+## Подводные камни
 
-- **Cashbox here is not Cashbox in sd-main.** sd-main has its own
-  `Cashbox` model that tracks dealer-side field cash collection from
-  end clients. The two are unrelated — same model name, different
-  tables in different databases. Do not assume queries / migrations
-  carry over.
-- **All controllers are admin-only.** `accessRules` on every
-  controller in this module hard-codes `roles => array(3)` (admin).
-  Non-admin users cannot reach any URL under `/cashbox/*`, even if
-  they own a desk. Operators see desk totals only indirectly through
-  the `operation/payment` index page.
-- **`USER_ID` ownership is per-desk, not per-row.** A consumption row
-  inherits ownership from the desk it sits on, not from the user who
-  created it. Reassigning `Cashbox.USER_ID` retroactively shifts
-  every historical row's ownership.
-- **Transfers are two-row, single-transaction.** Re-running a failed
-  transfer must go through the same controller flow, not raw SQL —
-  otherwise the two-leg invariant breaks.
-- **No `consum_type` is the same as no row.** The index page filters
-  by `consum_type` (income / outcome). A row missing this column
-  (legacy migration data) renders neither under income nor outcome
-  totals but still affects the cashbox balance — silently. Always
-  backfill `CONSUM_TYPE` on imports.
-- **`license`, `distribute`, `service` rows are auto-generated.**
-  Don't try to "fix" a `license` row by editing it — the cron will
-  rewrite it next tick. To correct a settlement error, edit the
-  upstream subscription or distributor instead.
-- **`d0_cashbox.CODE` is the join key, not the ID.** Some legacy
-  reports join on `CODE` (a short label) instead of `ID`. Renaming a
-  desk's `CODE` after rows exist orphans those reports without
-  failing the foreign key.
+- **Cashbox здесь — не Cashbox в sd-main.** У sd-main есть собственная
+  модель `Cashbox`, отслеживающая полевой сбор наличных на стороне
+  дилера от конечных клиентов. Два не связаны — одно имя модели,
+  разные таблицы в разных базах. Не предполагайте, что запросы /
+  миграции переносятся.
+- **Все контроллеры только для админа.** `accessRules` в каждом
+  контроллере этого модуля жёстко прописывает `roles => array(3)`
+  (admin). Не-админ пользователи не могут достичь ни одного URL под
+  `/cashbox/*`, даже если они владеют кассой. Операторы видят итоги
+  касс только косвенно через страницу index `operation/payment`.
+- **Владение `USER_ID` — на кассу, не на строку.** Строка потребления
+  наследует владение от кассы, на которой сидит, не от пользователя,
+  её создавшего. Переназначение `Cashbox.USER_ID` ретроспективно
+  сдвигает владение каждой исторической строкой.
+- **Переводы — двустрочные, одна транзакция.** Повторный запуск
+  упавшего перевода должен идти через тот же поток контроллера, не
+  через сырой SQL — иначе инвариант двух ног ломается.
+- **Нет `consum_type` — это то же, что нет строки.** Страница index
+  фильтрует по `consum_type` (приход/расход). Строка без этой колонки
+  (легаси-данные миграции) не рендерится ни под приходом, ни под
+  расходом, но всё равно влияет на баланс кассы — тихо. Всегда
+  заполняйте `CONSUM_TYPE` на импортах.
+- **Строки `license`, `distribute`, `service` автогенерируемы.** Не
+  пытайтесь "исправить" строку `license`, отредактировав её — крон
+  перепишет её на следующий тик. Чтобы исправить ошибку расчёта,
+  редактируйте upstream-подписку или дистрибьютора.
+- **`d0_cashbox.CODE` — ключ соединения, не ID.** Некоторые легаси-
+  отчёты соединяют по `CODE` (короткий лейбл), а не по `ID`.
+  Переименование `CODE` кассы после появления строк сиротит эти
+  отчёты без падения внешнего ключа.
 
-## See also
+## См. также
 
-- [`operation.payment` workflow](../workflows/operation-payment.md) — the
-  upstream payment chain that produces ledger rows here.
+- [workflow `operation.payment`](../workflows/operation-payment.md) —
+  upstream-цепочка платежа, производящая строки журнала здесь.
 - [Cron & settlement](../cron-and-settlement.md) — `SettlementCommand`
-  is the producer of `license` and `distribute` rows.
-- [Balance & money math](../balance-and-money-math.md) — how
-  `Diler.BALANS` and the `d0_consumption` totals stay in sync.
-- [Domain model](../domain-model.md) — `Cashbox`, `Consumption`,
-  `Transfer`, `FlowType`, `ComingType` schemas.
-- Source: `protected/modules/cashbox/controllers/`.
+  — производитель строк `license` и `distribute`.
+- [Balance & money math](../balance-and-money-math.md) — как
+  `Diler.BALANS` и итоги `d0_consumption` остаются в синхроне.
+- [Domain model](../domain-model.md) — схемы `Cashbox`, `Consumption`,
+  `Transfer`, `FlowType`, `ComingType`.
+- Источник: `protected/modules/cashbox/controllers/`.

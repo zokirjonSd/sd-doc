@@ -1,28 +1,30 @@
 ---
 sidebar_position: 6
-title: pivot module
+title: pivot moduli
 audience: HQ analysts, country managers, engineers extending pivot screens
-summary: 16 pivot-table controllers — thin server, NDJSON-style streaming per filial, client-side pivot UI, saved configurations in cs_pivot_config.
+summary: 16 pivot-jadval kontrolleri — yupqa server, filial bo'yicha NDJSON uslubidagi streaming, mijoz tomonidagi pivot UI, cs_pivot_config dagi saqlangan konfiguratsiyalar.
 topics: [sd-cs, pivot, reports, saved-views, ndjson]
 ---
 
-# sd-cs · `pivot` module
+# sd-cs · `pivot` moduli
 
-The `pivot` module hosts 16 pivot-table screens. Each one is a thin
-server: it accepts filter parameters, loops `BaseModel::getOwnModels()`,
-runs one heavy SQL per filial, and **streams rows back as a single
-JSON array** assembled incrementally. The pivot UI (drag-drop rows /
-columns / measures) is client-side.
+`pivot` moduli 16 pivot-jadval ekraniga ega. Har biri yupqa server: u
+filtr parametrlarini qabul qiladi, `BaseModel::getOwnModels()` ni
+aylantiradi, har filial uchun bitta og'ir SQL ni ishga tushiradi va
+**qatorlarni bitta JSON massivi sifatida qaytarib oqimga uzatadi**,
+inkrement bilan yig'iladi. Pivot UI (drag-drop qator / ustun / o'lcham)
+mijoz tomonida.
 
-Saved pivot configurations live in `cs3_demo.cs_pivot_config`, keyed
-by a `ReportConfigCode` constant declared on each controller.
+Saqlangan pivot konfiguratsiyalari `cs3_demo.cs_pivot_config` da yashaydi,
+har kontrollerda e'lon qilingan `ReportConfigCode` konstantasi bilan
+kalitlanadi.
 
 ```
 protected/modules/pivot/controllers/        — 16 controllers
 protected/modules/pivot/views/<feature>/    — thin index views + JS
 ```
 
-## How a pivot screen works
+## Pivot ekrani qanday ishlaydi
 
 ```mermaid
 sequenceDiagram
@@ -47,41 +49,43 @@ sequenceDiagram
   W->>CS: INSERT cs_pivot_config(code, name, template)
 ```
 
-Three properties are universal:
+Uchta xususiyat universal:
 
-1. **Thin shell + streaming JSON endpoint.** `actionIndex` renders an
-   empty page; `actionPivotData` (or `actionGetData`) does the work.
-2. **Per-filial loop with `setFilial()` rewrite.** One model class
-   addresses N tenants by rewriting `{{order}}` to `{{fN_order}}`.
-3. **Saved views in `cs_pivot_config`.** `actionReports` /
-   `actionSaveReport` / `actionDeleteReport` form the CRUD trio.
+1. **Yupqa qobiq + oqimli JSON endpoint.** `actionIndex` bo'sh sahifani
+   render qiladi; `actionPivotData` (yoki `actionGetData`) ishni qiladi.
+2. **`setFilial()` qayta yozish bilan filial bo'yicha sikl.** Bitta model
+   klassi `{{order}}` ni `{{fN_order}}` ga qayta yozib N tenantni
+   manzillaydi.
+3. **`cs_pivot_config` da saqlangan ko'rinishlar.** `actionReports` /
+   `actionSaveReport` / `actionDeleteReport` CRUD uchligini hosil qiladi.
 
-## Controllers
+## Kontrollerlar
 
-| Controller | Actions | `ReportConfigCode` | One-line purpose |
+| Kontroller | Amallar | `ReportConfigCode` | Bir qatorli maqsad |
 |------------|--------:|--------------------|------------------|
-| `AkbController` | 5 | `akb` | AKB and OKB ratio sliced by any allowed dimension. **[Workflow](../workflows/pivot-akb.md).** |
-| `ConsumptionController` | 4 | `consumption` | Product consumption per client over a period. Filter by currency. |
-| `DefectController` | 4 | (no constant; uses `'defect'`) | Defective-product returns sliced by territory / category / group. |
-| `DiscountController` | 4 | `sale` | Discount usage per client / product (legacy discount engine). |
-| `ExpeditorController` | 5 | `expeditor` | Expeditor (driver) performance: deliveries, returns, on-time. |
-| `LotReportController` | 5 | `lot_report` | Per-lot P&L tracing. **Time-gated**: returns 404 between 10:00 and 19:00 to protect the warehouse during business hours. |
-| `NewDiscountController` | 5 | `sale` | Newer discount-engine pivot (replaces `DiscountController`). |
-| `NewSaleController` | 5 | `sale` | Newer sales-engine pivot (uses `order.DATE_LOAD` instead of `DATE`; statuses 2 + 3 only). |
-| `PlanVisitController` | 7 | `planVisit`, `planVisitDetail` | Visit-plan vs actual. Has a drill-down `detail` / `pivotDataDetail` second tab. |
-| `PurchaseController` | 5 | `purchase` | Purchase orders to suppliers sliced by product / shipper / type. |
-| `RfmController` | 6 | (uses `'rfm'`) | RFM segmentation of clients (Recency, Frequency, Monetary). Per-user threshold settings. |
-| `SaleController` | 5 | (uses `'sale'`) | Headline sales pivot — the most-used pivot screen. Has a `getDataCount` companion endpoint and a `getJoins` / `getJoin` mechanism for ad-hoc column joins. |
-| `SaleDetailController` | 9 | `sale_detail` | Sales pivot at line-item level. Heaviest endpoint — has `commonCatalog` / `dilerCatalog` / `filials` / `eachFilialData` helpers that pre-load dimensions to the client. |
-| `SkuController` | 4 | `consumption` | SKU-level sales by agent / city / client-cat / dealer / client-type. |
-| `TransactionsController` | 7 | `transaction` | Cash / non-cash client transactions. Filter by currency, trans-type, trade direction. |
-| `UserAccessController` | 8 | `userAccess` | Per-user / per-filial access exposure pivot — who can see which filial. Returns role label from a Russian-only hardcoded map. |
+| `AkbController` | 5 | `akb` | Har qanday ruxsat etilgan o'lchov bo'yicha kesilgan AKB va OKB nisbati. **[Workflow](../workflows/pivot-akb.md).** |
+| `ConsumptionController` | 4 | `consumption` | Davr davomida mijoz bo'yicha mahsulot iste'moli. Valyuta bo'yicha filtr. |
+| `DefectController` | 4 | (konstanta yo'q; `'defect'` ishlatiladi) | Hudud / kategoriya / guruh bo'yicha kesilgan defektli mahsulot qaytarishlari. |
+| `DiscountController` | 4 | `sale` | Mijoz / mahsulot bo'yicha chegirma foydalanish (legacy chegirma dvigatel). |
+| `ExpeditorController` | 5 | `expeditor` | Ekspeditor (haydovchi) ishlashi: yetkazib berishlar, qaytarishlar, vaqtinda. |
+| `LotReportController` | 5 | `lot_report` | Partiya bo'yicha P&L izi. **Vaqt darvozali**: ish soatlarida omborni himoya qilish uchun 10:00 va 19:00 orasida 404 qaytaradi. |
+| `NewDiscountController` | 5 | `sale` | Yangi chegirma dvigatel pivoti (`DiscountController` ni almashtiradi). |
+| `NewSaleController` | 5 | `sale` | Yangi sotuv dvigatel pivoti (`DATE` o'rniga `order.DATE_LOAD` ni ishlatadi; faqat statuslar 2 + 3). |
+| `PlanVisitController` | 7 | `planVisit`, `planVisitDetail` | Tashrif rejasi vs fakt. Drill-down `detail` / `pivotDataDetail` ikkinchi tabga ega. |
+| `PurchaseController` | 5 | `purchase` | Mahsulot / shipper / tur bo'yicha kesilgan ta'minotchilarga xarid buyurtmalari. |
+| `RfmController` | 6 | (`'rfm'` ishlatiladi) | Mijozlarning RFM segmentatsiyasi (Recency, Frequency, Monetary). Foydalanuvchi bo'yicha chegara sozlamalari. |
+| `SaleController` | 5 | (`'sale'` ishlatiladi) | Asosiy sotuvlar pivoti — eng ko'p ishlatilgan pivot ekrani. `getDataCount` hamroh endpointi va ad-hoc ustun joinlari uchun `getJoins` / `getJoin` mexanizmiga ega. |
+| `SaleDetailController` | 9 | `sale_detail` | Qator-element darajasidagi sotuvlar pivoti. Eng og'ir endpoint — o'lchamlarni mijozga oldindan yuklaydigan `commonCatalog` / `dilerCatalog` / `filials` / `eachFilialData` yordamchilariga ega. |
+| `SkuController` | 4 | `consumption` | Agent / shahar / mijoz-kategoriyasi / diler / mijoz-turi bo'yicha SKU darajasidagi sotuvlar. |
+| `TransactionsController` | 7 | `transaction` | Mijoz naqd / naqdsiz tranzaksiyalari. Valyuta, trans-turi, savdo yo'nalishi bo'yicha filtr. |
+| `UserAccessController` | 8 | `userAccess` | Foydalanuvchi bo'yicha / filial bo'yicha kirish ko'rsatish pivoti — kim qaysi filialni ko'ra oladi. Faqat ruscha hardkodli xaritadan rol yorlig'ini qaytaradi. |
 
-Each controller exposes `actionIndex` plus the action set declared in
-`$allowedActions` (the JSON-only endpoints, which bypass the
-page-level access check). See each controller file for the exact list.
+Har kontroller `actionIndex` ni plyus `$allowedActions` da e'lon qilingan
+amallar to'plamini (page-darajasidagi kirish tekshiruvini chetlab
+o'tadigan JSON-faqat endpointlar) ko'rsatadi. Aniq ro'yxat uchun har
+kontroller faylini ko'ring.
 
-## Saved-views model
+## Saqlangan ko'rinishlar modeli
 
 ```mermaid
 flowchart LR
@@ -97,114 +101,116 @@ flowchart LR
   classDef approval fill:#fef3c7,stroke:#92400e,color:#000
 ```
 
-`template` is the full pivot configuration as JSON (rows / columns /
-measures / filters as the JS pivot library serialized them).
-`PivotConfig::getReports(code)` lists saved views for the current
-user; `actionSaveReport` upserts; `actionDeleteReport` removes.
+`template` — JSON sifatida to'liq pivot konfiguratsiyasi (qator /
+ustun / o'lcham / filtrlar — JS pivot kutubxonasi serializatsiya
+qilganidek). `PivotConfig::getReports(code)` joriy foydalanuvchi uchun
+saqlangan ko'rinishlarni sanab chiqadi; `actionSaveReport` upsert
+qiladi; `actionDeleteReport` o'chiradi.
 
-Note that several controllers share a `ReportConfigCode` (`SaleController`,
-`NewSaleController`, `DiscountController`, `NewDiscountController` all
-use `'sale'`). Saved views from one screen will appear in the saved-view
-dropdown of the others — that is intentional, since the underlying
-columns overlap, but be careful when migrating a saved view across
-screens.
+E'tibor bering, bir nechta kontroller bir xil `ReportConfigCode` ni
+bo'lishadi (`SaleController`, `NewSaleController`, `DiscountController`,
+`NewDiscountController` hammasi `'sale'` ni ishlatadi). Bir ekrandan
+saqlangan ko'rinishlar boshqalarning saqlangan ko'rinishlar dropdown
+ida paydo bo'ladi — bu atayin, chunki asosiy ustunlar kesishadi, lekin
+saqlangan ko'rinishni ekranlar o'rtasida migratsiya qilishda ehtiyot
+bo'ling.
 
-## Workflow pages
+## Workflow sahifalari
 
-Three controllers have dedicated workflow pages today:
+Uch kontroller bugun maxsus workflow sahifalariga ega:
 
-| Controller | Workflow |
+| Kontroller | Workflow |
 |------------|----------|
 | `AkbController` | [pivot-akb](../workflows/pivot-akb.md) |
-| (inventory pivots, cross-module) | [pivot-inventory](../workflows/pivot-inventory.md) |
+| (inventar pivotlari, modullararo) | [pivot-inventory](../workflows/pivot-inventory.md) |
 | `RfmController` | [pivot-rfm](../workflows/pivot-rfm.md) |
 
-The remaining 13 controllers are **stubs** — the SQL lives in code but
-no end-user-facing workflow page exists yet. Future work:
+Qolgan 13 kontroller — **stublar** — SQL kodda yashaydi, lekin oxirgi
+foydalanuvchiga qaratilgan workflow sahifa hali yo'q. Kelajak ish:
 
-| Controller | Status |
+| Kontroller | Status |
 |------------|--------|
 | `ConsumptionController` | stub |
 | `DefectController` | stub |
 | `DiscountController` | stub |
 | `ExpeditorController` | stub |
-| `LotReportController` | stub (note time gating!) |
+| `LotReportController` | stub (vaqt darvozasiga e'tibor bering!) |
 | `NewDiscountController` | stub |
 | `NewSaleController` | stub |
-| `PlanVisitController` | stub (has drill-down) |
+| `PlanVisitController` | stub (drill-down ga ega) |
 | `PurchaseController` | stub |
-| `SaleController` | stub (highest-value page to write next) |
-| `SaleDetailController` | stub (heaviest; has 9 actions) |
+| `SaleController` | stub (keyingi yozish uchun eng qimmatli sahifa) |
+| `SaleDetailController` | stub (eng og'ir; 9 amalga ega) |
 | `SkuController` | stub |
 | `TransactionsController` | stub |
 | `UserAccessController` | stub |
 
-Use the `sd-cs-workflow-author` skill
-(`sd-docs/skills/sd-cs-workflow-author/SKILL.md`) when drafting each
-stub.
+Har stubni chizishda `sd-cs-workflow-author` ko'nikmasidan
+(`sd-docs/skills/sd-cs-workflow-author/SKILL.md`) foydalaning.
 
-## Cross-module touchpoints
+## Modullararo aloqalar
 
-| Reads | From | Why |
+| O'qiydi | Qayerdan | Nima uchun |
 |-------|------|-----|
-| `cs_pivot_config` | `cs3_demo` | saved views (CRUD by every pivot controller) |
-| `cs_user_filial` | `cs3_demo` | filial scope (`BaseModel::getOwnFilials`) |
-| `cs_user_product` | `cs3_demo` | per-user product / category / group blacklist (`UserProduct::getUserRestrictions`) |
-| `cs_plan*` | `cs3_demo` | targets for `PlanVisitController`, sale-vs-plan side tiles |
-| `d0_filial` | `b_demo` | tenant registry |
-| `d0_product`, `d0_product_category`, `d0_product_group`, `d0_adt_brand`, `d0_currency`, `d0_client_category` | `b_demo` | dealer-global dimensions joined into every per-filial query |
-| `d0_fN_order`, `d0_fN_order_detail` | `b_demo` per filial | sales-side numerators (most controllers) |
-| `d0_fN_visit`, `d0_fN_visiting`, `d0_fN_client`, `d0_fN_agent` | `b_demo` per filial | coverage-side numerators (AKB, PlanVisit, Sku) |
-| `d0_fN_consumption`, `d0_fN_defect`, `d0_fN_purchase`, `d0_fN_lot`, `d0_fN_client_trans` | `b_demo` per filial | feature-specific tables |
+| `cs_pivot_config` | `cs3_demo` | saqlangan ko'rinishlar (har pivot kontroller tomonidan CRUD) |
+| `cs_user_filial` | `cs3_demo` | filial qamrovi (`BaseModel::getOwnFilials`) |
+| `cs_user_product` | `cs3_demo` | foydalanuvchi bo'yicha mahsulot / kategoriya / guruh blacklist (`UserProduct::getUserRestrictions`) |
+| `cs_plan*` | `cs3_demo` | `PlanVisitController` uchun maqsadlar, sale-vs-plan yon plitkalar |
+| `d0_filial` | `b_demo` | tenant registri |
+| `d0_product`, `d0_product_category`, `d0_product_group`, `d0_adt_brand`, `d0_currency`, `d0_client_category` | `b_demo` | filial bo'yicha har so'rovga joinlanadigan diler-global o'lchamlar |
+| `d0_fN_order`, `d0_fN_order_detail` | `b_demo` filial bo'yicha | sotuvlar tomoni hisoblovchilari (ko'pchilik kontrollerlar) |
+| `d0_fN_visit`, `d0_fN_visiting`, `d0_fN_client`, `d0_fN_agent` | `b_demo` filial bo'yicha | qamrov tomoni hisoblovchilari (AKB, PlanVisit, Sku) |
+| `d0_fN_consumption`, `d0_fN_defect`, `d0_fN_purchase`, `d0_fN_lot`, `d0_fN_client_trans` | `b_demo` filial bo'yicha | xususiyatga xos jadvallar |
 
-## Gotchas
+## Tuzoqlar
 
-- **Responses are streamed JSON arrays, not NDJSON.** The endpoint
-  writes `[`, then comma-prefixed JSON rows, then `]`. A mid-stream
-  crash truncates the document and the client gets invalid JSON. If
-  the pivot grid is empty, open the network tab and inspect the raw
-  response body for an unclosed `[`.
-- **`actionPivotData` reads JSON from `php://input`** in most
-  controllers, but a few (`SaleController`, `PurchaseController`,
+- **Javoblar oqim JSON massivlari, NDJSON emas.** Endpoint `[` ni yozadi,
+  keyin vergul-prefiksli JSON qatorlarini, keyin `]` ni. Oqim o'rtasidagi
+  qulash hujjatni qisqartiradi va mijoz haqiqiy bo'lmagan JSON oladi.
+  Agar pivot katakcha bo'sh bo'lsa, network tabni oching va xom javob
+  tanasini yopilmagan `[` uchun tekshiring.
+- **`actionPivotData` ko'pchilik kontrollerda `php://input` dan JSON
+  o'qiydi**, lekin bir nechtasi (`SaleController`, `PurchaseController`,
   `DefectController`, `RfmController`, `DiscountController`,
-  `AkbController`) read from `$_GET` instead. Don't assume the
-  request shape from one controller transfers to another.
-- **Some controllers have unbound `$period` checks.** Several
-  controllers contain `if ($period < 0) { ... die(); }` where
-  `$period` was never assigned in that branch — left over from
-  refactors. Harmless (always falsy), but easy to misread when
-  copy-pasting between controllers.
-- **`LotReportController` is time-gated.** Between 10:00 and 19:00
-  local server time, `actionIndex` renders an `unavailable` view and
-  `actionPivotData` returns `404`. This is a warehouse-load guard;
-  test scheduling matters.
-- **`UserAccessController` has a hardcoded Russian role label map.**
-  Translation depends on UI side — server-side payload is RU-only.
-- **`NewSaleController` filters `order.STATUS IN (2, 3)`**, while
-  `SaleController` does not constrain status. Comparing the two
-  screens against the same date range will produce different totals;
-  this is expected.
-- **`SaleController` has `getJoins` / `getJoin`.** These two actions
-  return SQL join clauses based on the user's saved column choices —
-  they exist because the sale pivot supports arbitrary dimension
-  joins the other screens do not. Treat them as internal.
-- **Time-gating, `php://input` vs `$_GET`, status filters, and
-  hardcoded role labels** are the four most common surprises when
-  bouncing between pivot controllers — keep this list nearby when
-  reading code.
+  `AkbController`) `$_GET` dan o'qiydi. Bir kontrollerdan so'rov
+  shaklini boshqasiga ko'chiriladi deb taxmin qilmang.
+- **Ba'zi kontrollerlarda bog'lanmagan `$period` tekshiruvlari.** Bir
+  nechta kontroller `if ($period < 0) { ... die(); }` ni o'z ichiga
+  oladi, bu yerda `$period` shu shoxda hech qachon tayinlanmagan — refaktor
+  qoldiqlari. Zararsiz (har doim falsy), lekin kontrollerlar orasida
+  copy-paste qilishda noto'g'ri o'qish oson.
+- **`LotReportController` vaqt darvozali.** Mahalliy server vaqti 10:00
+  va 19:00 orasida `actionIndex` `unavailable` ko'rinishini render
+  qiladi va `actionPivotData` `404` qaytaradi. Bu ombor yuklamasi
+  himoyachisi; test rejasi muhim.
+- **`UserAccessController` da ruscha hardkodli rol yorlig'i xaritasi.**
+  Tarjima UI tomoniga bog'liq — server tomonidagi payload faqat RU.
+- **`NewSaleController` `order.STATUS IN (2, 3)` ni filtr qiladi**,
+  shu paytda `SaleController` statusni cheklamaydi. Ikki ekranni
+  bir xil sana oralig'iga qarshi taqqoslash boshqacha yig'indilar
+  beradi; bu kutilgan.
+- **`SaleController` da `getJoins` / `getJoin` bor.** Bu ikki amal
+  foydalanuvchining saqlangan ustun tanlovlari asosida SQL join
+  bo'laklarini qaytaradi — ular sotuv pivoti boshqa ekranlar
+  qo'llab-quvvatlamaydigan ixtiyoriy o'lchov joinlarini qo'llab-quvvatlagani
+  uchun mavjud. Ularni ichki deb hisoblang.
+- **Vaqt darvozasi, `php://input` vs `$_GET`, status filtrlari va
+  hardkodli rol yorliqlari** — pivot kontrollerlari orasida sakraganda
+  eng tez-tez uchraydigan to'rt syurpriz — kodni o'qishda bu ro'yxatni
+  yonida saqlang.
 
-## See also
+## Shuningdek qarang
 
-- [sd-cs architecture](../architecture.md) — two-DB model and
-  `setFilial()` mechanism.
-- [`dashboard` module](./dashboard.md) — the same per-filial loop, but
-  on a one-day window with no client-side pivot.
-- [`reports-pivots`](../reports-pivots.md) — bird's-eye on the
-  report vs pivot split.
-- [Workflow · pivot-akb](../workflows/pivot-akb.md) — canonical
-  reference for "what a pivot workflow page looks like".
+- [sd-cs arxitekturasi](../architecture.md) — ikki-baza modeli va
+  `setFilial()` mexanizmi.
+- [`dashboard` moduli](./dashboard.md) — bir xil filial bo'yicha sikl,
+  lekin mijoz tomoni pivotsiz bir kunlik oynada.
+- [`reports-pivots`](../reports-pivots.md) — report vs pivot bo'linishiga
+  qush nigohi.
+- [Workflow · pivot-akb](../workflows/pivot-akb.md) — "pivot workflow
+  sahifasi qanday ko'rinadi" uchun kanonik havola.
 - [Workflow · pivot-inventory](../workflows/pivot-inventory.md),
-  [pivot-rfm](../workflows/pivot-rfm.md) — the other two written
-  workflow pages.
-- [Style guide](../workflows/style.md) — voice / structure for
-  drafting the remaining 13 stubs.
+  [pivot-rfm](../workflows/pivot-rfm.md) — boshqa ikki yozilgan
+  workflow sahifa.
+- [Uslub bo'yicha qo'llanma](../workflows/style.md) — qolgan 13 stubni
+  chizish uchun ovoz / tuzilma.

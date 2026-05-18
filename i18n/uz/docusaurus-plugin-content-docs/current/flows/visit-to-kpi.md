@@ -1,285 +1,285 @@
 ---
 sidebar_position: 3
-title: Visit to KPI (agent visit → audit → bonus)
+title: Tashrifdan KPI ga (agent tashrifi → audit → bonus)
 audience: All
-summary: End-to-end trace of a single agent visit — from the mobile app pin tap through audit photos, polls, supervisor review, KPI roll-up and bonus payout.
+summary: Bitta agent tashrifining boshidan oxirigacha izi — mobil ilovadagi pin tegishidan audit suratlari, so'rovnomalar, supervayzer tomonidan ko'rib chiqish, KPI yig'imi va bonus to'lovigacha.
 topics: [flow, cross-module, gps, audit, rating, payment, dashboard]
 ---
 
-# Visit to KPI
+# Tashrifdan KPI ga
 
-This page traces one agent visit through every module that touches it, from the moment the agent taps "Start visit" on their phone to the moment the supervisor's KPI dashboard shows a green dot and the month's bonus calculation picks that visit up.
+Bu sahifa bitta agent tashrifini unga teguvchi har bir modul orqali kuzatadi, agent telefonida "Tashrifni boshlash" ni bosgan paytdan supervayzerning KPI dashboardi yashil nuqtani ko'rsatgan va oylik bonus hisobi shu tashrifni olgan paytgacha.
 
-## Purpose
+## Maqsadi
 
-A field sales agent walks into an outlet. They tap **Start visit** in the mobile app, which captures GPS coordinates. They take audit photos (shelf, fridge, price tags), answer a poll about competitor SKUs, then tap **End visit** — or **Skip** with a reason if the outlet is closed. The visit row lands on the supervisor's dashboard. The supervisor reviews the photos, approves or rejects them. At month-end, the rating engine aggregates the visit counts, the AKB and OKB, the MML hit-rate and the photo-approval rate into each agent's KPI score. The score crosses one of seven bonus tiers and the payment module disburses the variable pay.
+Dala savdo agenti savdo nuqtasiga kiradi. Ular mobil ilovada **Tashrifni boshlash** ni bosadi, bu GPS koordinatalarini oladi. Ular audit suratlarini (javon, sovutgich, narx yorliqlari) olishadi, raqobatchi SKUlar haqida so'rovnomaga javob berishadi, keyin **Tashrifni tugatish** ni bosishadi — yoki savdo nuqtasi yopilgan bo'lsa sabab bilan **O'tkazib yuborish**. Tashrif qatori supervayzer dashbordiga tushadi. Supervayzer suratlarni ko'rib chiqadi, ularni tasdiqlaydi yoki rad etadi. Oy oxirida reyting dvigateli tashriflar sonini, AKB va OKBni, MML hit-rateni va surat-tasdiqlash darajasini har bir agentning KPI ballariga yig'adi. Bal yetti bonus darajasidan birini kesib o'tadi va payment moduli o'zgaruvchan to'lovni beradi.
 
-That is one user story; it touches six modules. This page maps every state change end-to-end.
+Bu bitta foydalanuvchi hikoyasi; u oltita modulga tegadi. Bu sahifa har bir holat o'zgarishini boshidan oxirigacha xaritalaydi.
 
-## Modules involved
+## Ishtirok etgan modullar
 
-| Module | What it does in this flow | Key file path |
+| Modul | Bu oqimdagi vazifasi | Asosiy fayl yo'li |
 |---|---|---|
-| api3 (Auditor) | Mobile endpoints for agent visit, audit, poll, photo upload | `protected/modules/api3/controllers/AuditorController.php` |
-| Visit (model) | Per-day Visit row state machine, GPS_STATUS, outcome flags | `protected/models/Visit.php` |
-| gps / gps2 / gps3 | Raw GPS pings, device-side GPS state on the Gps table | `protected/modules/gps/`, `protected/modules/gps2/`, `protected/modules/gps3/` |
-| audit | Visit-audit forms, photo-report, poll-result web admin | `protected/modules/audit/controllers/` |
-| adt | Auditor (supervisor) workspace, dashboards, store-check | `protected/modules/adt/controllers/` |
-| dashboard | Supervisor live tiles and per-agent drill-down | `protected/modules/dashboard/` |
-| rating | Per-month KPI templates, tasks and threshold tiers | `protected/modules/rating/` |
-| payment / finans | Variable-pay calculation, bonus journal, settlement | `protected/modules/payment/`, `protected/modules/finans/` |
-| sd-cs report | HQ-wide KPI roll-ups across all dealers | sd-cs `modules/report/` |
+| api3 (Auditor) | Agent tashrifi, audit, so'rovnoma, surat yuklash uchun mobil endpointlar | `protected/modules/api3/controllers/AuditorController.php` |
+| Visit (model) | Har-kun Visit qatori holat mashinasi, GPS_STATUS, natija bayroqlari | `protected/models/Visit.php` |
+| gps / gps2 / gps3 | Xom GPS pinglari, Gps jadvalida qurilma tomonidagi GPS holati | `protected/modules/gps/`, `protected/modules/gps2/`, `protected/modules/gps3/` |
+| audit | Tashrif-audit shakllari, foto-hisobot, so'rovnoma-natija veb admin | `protected/modules/audit/controllers/` |
+| adt | Auditor (supervayzer) ish maydoni, dashboardlar, store-check | `protected/modules/adt/controllers/` |
+| dashboard | Supervayzer jonli plitkalari va har-agent drill-down | `protected/modules/dashboard/` |
+| rating | Har-oy KPI shablonlari, vazifalar va chegara darajalari | `protected/modules/rating/` |
+| payment / finans | O'zgaruvchan to'lov hisoblash, bonus jurnali, hisob-kitob | `protected/modules/payment/`, `protected/modules/finans/` |
+| sd-cs report | Barcha dilerlar bo'ylab HQ-keng KPI yig'imlari | sd-cs `modules/report/` |
 
-## End-to-end sequence
+## Boshidan oxirigacha ketma-ketlik
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Agent
-    actor Supervisor
+    actor Agent as Agent
+    actor Supervisor as Supervayzer
     actor HQ as HQ ops
-    participant Mobile as Mobile app
+    participant Mobile as Mob. ilova
     participant API as api3 AuditorController
-    participant Visit as Visit row
-    participant Gps as Gps table
+    participant Visit as Visit qatori
+    participant Gps as Gps jadvali
     participant Audit as audit / adt
     participant Dash as dashboard
     participant Rating as rating
     participant Pay as payment / finans
     participant CS as sd-cs report
 
-    Note over Agent,Mobile: Day starts — planner already created planned Visit rows overnight
-    Agent->>Mobile: Open route, tap outlet
+    Note over Agent,Mobile: Kun boshlanadi — rejalashtiruvchi tunda allaqachon rejalashtirilgan Visit qatorlarini yaratdi
+    Agent->>Mobile: Marshrutni ochish, savdo nuqtasini bosish
     Mobile->>API: POST /api3/auditor/checkIn (lat, lon)
-    API->>Gps: insert Gps row (device-side GPS_STATUS)
+    API->>Gps: Gps qatorini kiritish (qurilma tomonidagi GPS_STATUS)
     API->>Visit: return_model(agent, client, date)
     Note over Visit: PLANED=1, VISITED=0, GPS_STATUS=0
 
-    Agent->>Mobile: Take photos (shelf, fridge, price tags)
+    Agent->>Mobile: Suratlarga olish (javon, sovutgich, narx yorliqlari)
     Mobile->>API: POST /api3/auditor/setphoto (multipart)
-    API->>Audit: store photos under audit/photoReport
+    API->>Audit: audit/photoReport ostida suratlarni saqlash
     API->>Visit: setVisited — VISITED=1, PHOTO=1
-    Note over Visit: distance computed, GPS_STATUS = 10 or 5
+    Note over Visit: masofa hisoblandi, GPS_STATUS = 10 yoki 5
 
-    Agent->>Mobile: Answer poll questions
+    Agent->>Mobile: So'rovnoma savollariga javob berish
     Mobile->>API: POST /api3/auditor/pollResult
     API->>Visit: POLL=1
-    API->>Audit: persist PollResult rows
+    API->>Audit: PollResult qatorlarini saqlash
 
-    Agent->>Mobile: Answer audit (SKU presence, facing count)
+    Agent->>Mobile: Auditga javob berish (SKU mavjudligi, fasing soni)
     Mobile->>API: POST /api3/auditor/auditResult
     API->>Visit: AUDIT=1
-    API->>Audit: persist AuditResult rows
+    API->>Audit: AuditResult qatorlarini saqlash
 
-    alt Outlet closed — agent skips
-        Agent->>Mobile: Tap Skip, pick reason
-        Mobile->>API: POST /api3/auditor/commentResult or noteResult
-        API->>Visit: REJECT=1 (when POLL=0 AND AUDIT=0)
-    else Visit complete
-        Agent->>Mobile: Tap End visit
-        Mobile->>API: any final action stamps CHECK_OUT_TIME
+    alt Savdo nuqtasi yopiq — agent o'tkazib yuboradi
+        Agent->>Mobile: O'tkazib yuborish, sabab tanlash
+        Mobile->>API: POST /api3/auditor/commentResult yoki noteResult
+        API->>Visit: REJECT=1 (POLL=0 AND AUDIT=0 bo'lganda)
+    else Tashrif tugagan
+        Agent->>Mobile: Tashrifni tugatishni bosish
+        Mobile->>API: har qanday yakuniy harakat CHECK_OUT_TIME ni qo'yadi
     end
 
-    Note over Supervisor,Dash: Same day — supervisor reviews
-    Supervisor->>Dash: Open Visits dashboard
-    Dash->>Visit: read PLANED, VISITED, GPS_STATUS, PHOTO, AUDIT
-    Dash->>Audit: read photoReport queue
-    Supervisor->>Audit: Approve or reject each photo
-    Audit->>Audit: PhotoReport.STATUS = approved or rejected
+    Note over Supervisor,Dash: O'sha kuni — supervayzer ko'rib chiqadi
+    Supervisor->>Dash: Tashriflar dashboardini ochish
+    Dash->>Visit: PLANED, VISITED, GPS_STATUS, PHOTO, AUDIT o'qish
+    Dash->>Audit: photoReport navbatini o'qish
+    Supervisor->>Audit: Har bir suratni tasdiqlash yoki rad etish
+    Audit->>Audit: PhotoReport.STATUS = approved yoki rejected
 
-    Note over Rating,Pay: Month-end roll-up
-    Rating->>Visit: count VISITED=1 AND GPS_STATUS=10
-    Rating->>Audit: photo-approval rate
-    Rating->>Rating: compare actuals to KpiTask.VALUE
-    Rating->>Rating: pick bonus tier MARK..MARK7
-    Rating->>Pay: emit bonus amount per agent
-    Pay->>Pay: post bonus journal entry
+    Note over Rating,Pay: Oy oxiri yig'imi
+    Rating->>Visit: VISITED=1 AND GPS_STATUS=10 ni sanash
+    Rating->>Audit: surat-tasdiqlash darajasi
+    Rating->>Rating: haqiqiyni KpiTask.VALUE bilan solishtirish
+    Rating->>Rating: MARK..MARK7 bonus darajasini tanlash
+    Rating->>Pay: har agent uchun bonus summasini chiqarish
+    Pay->>Pay: bonus jurnali yozuvini joylashtirish
 
-    CS->>Rating: pull KPI per agent (sd-cs report)
-    HQ->>CS: review HQ-wide KPI leaderboard
+    CS->>Rating: agent bo'yicha KPIni tortish (sd-cs report)
+    HQ->>CS: HQ-keng KPI leaderboardni ko'rib chiqish
 ```
 
-## Phase-by-phase narrative
+## Bosqichma-bosqich tavsif
 
-### Phase 1 — Planner seeds the day (overnight cron)
+### Bosqich 1 — Rejalashtiruvchi kunni sepadi (tunda cron)
 
-Before the agent wakes up, `api/CronVisitController` has already walked the route plan and created one `Visit` row per agent and per planned client for today. Each row starts with `PLANED = 1`, `VISITED = 0`, `GPS_STATUS = 0`, no outcome flags. Auditor visits (role 11) get the same treatment from `VisitingAud`.
+Agent uyg'onishidan oldin, `api/CronVisitController` allaqachon marshrut rejasi bo'ylab o'tib, har agent va bugun rejalashtirilgan har mijoz uchun bittadan `Visit` qatorini yaratgan. Har bir qator `PLANED = 1`, `VISITED = 0`, `GPS_STATUS = 0`, hech qanday natija bayroqlarisiz boshlanadi. Auditor tashriflari (11-rol) `VisitingAud` dan xuddi shu munosabatni oladi.
 
-If the agent visits an outlet that wasn't on today's plan, `Visit::return_model` lazily creates an unplanned row (`PLANED = 0`) on first action.
+Agar agent bugungi rejada bo'lmagan savdo nuqtasiga tashrif buyursa, `Visit::return_model` birinchi harakatda dangasalik bilan rejalashtirilmagan qatorni (`PLANED = 0`) yaratadi.
 
-### Phase 2 — Check-in (GPS captured)
+### Bosqich 2 — Check-in (GPS olindi)
 
-Agent taps the outlet card. The mobile app calls `api3/AuditorController::actionCheckIn` with the device's lat/lon. This inserts a `Gps` row with the device-side state (0 off, 1 on, 2 denied, 3 bad network, 4 unknown, 5 not_accurate). It does **not** yet flip `VISITED` — that only happens when a productive action (photo, poll, audit, order) is submitted.
+Agent savdo nuqtasi kartasini bosadi. Mobil ilova qurilmaning lat/lon bilan `api3/AuditorController::actionCheckIn` ni chaqiradi. Bu qurilma tomonidagi holat bilan `Gps` qatorini kiritadi (0 off, 1 on, 2 denied, 3 bad network, 4 unknown, 5 not_accurate). Bu hali `VISITED` ni o'zgartirmaydi — bu faqat samarali harakat (surat, so'rovnoma, audit, buyurtma) yuborilganda sodir bo'ladi.
 
-### Phase 3 — Photo upload (shelf, fridge, price tags)
+### Bosqich 3 — Surat yuklash (javon, sovutgich, narx yorliqlari)
 
-Photos come in via `actionSetphoto`. Each photo lands in `audit/PhotoReport` storage with `STATUS = 0` (pending review). The first photo of the visit calls `setVisited`, which:
+Suratlar `actionSetphoto` orqali keladi. Har bir surat `STATUS = 0` (ko'rib chiqish kutilmoqda) bilan `audit/PhotoReport` saqlashga tushadi. Tashrifning birinchi surati `setVisited` ni chaqiradi, u:
 
-- Sets `VISITED = 1`.
-- Sets `PHOTO = 1` on the visit row.
-- Stamps `CHECK_IN_TIME` if empty.
-- Writes the agent's `LON`/`LAT`.
-- Computes `DISTANCE` from the outlet's pin.
-- Sets `GPS_STATUS = 10` if distance is less than or equal to 100 m, otherwise `5`. (See [Visit lifecycle](/docs/concepts/visit-lifecycle) for the full GPS_STATUS table.)
+- `VISITED = 1` ni o'rnatadi.
+- Tashrif qatorida `PHOTO = 1` ni o'rnatadi.
+- `CHECK_IN_TIME` ni bo'sh bo'lsa qo'yadi.
+- Agentning `LON`/`LAT` ni yozadi.
+- Savdo nuqtasi pinidan `DISTANCE` ni hisoblaydi.
+- Agar masofa 100 m dan kichik yoki teng bo'lsa `GPS_STATUS = 10` ni o'rnatadi, aks holda `5`. (To'liq GPS_STATUS jadvali uchun qarang [Tashrif hayot tsikli](/docs/concepts/visit-lifecycle).)
 
-This computation is sticky — once `DISTANCE` is non-empty, later actions do not re-compute it.
+Bu hisoblash yopishqoq — `DISTANCE` bo'sh bo'lmaganidan keyin, keyingi harakatlar uni qayta hisoblamaydi.
 
-### Phase 4 — Poll and audit submission
+### Bosqich 4 — So'rovnoma va audit yuborish
 
-The agent answers a poll (yes-or-no questions like "is competitor X on the shelf"). `actionPollResult` persists answers to `PollResult` and sets `POLL = 1` on the visit.
+Agent so'rovnomaga javob beradi (ha-yo'q savollari, masalan, "raqobatchi X javonda bormi"). `actionPollResult` javoblarni `PollResult` ga saqlaydi va tashrifda `POLL = 1` ni o'rnatadi.
 
-The agent then walks through the audit form (SKU presence per row in the MML, facings, price). `actionAuditResult` writes `AuditResult` rows and sets `AUDIT = 1`. The MML — the dealer's minimum-must-list — is the basis of the **MML hit-rate** KPI later.
+Agent keyin audit shakli orqali o'tadi (MMLdagi har qator uchun SKU mavjudligi, fasinglar, narx). `actionAuditResult` `AuditResult` qatorlarini yozadi va `AUDIT = 1` ni o'rnatadi. MML — dilerning minimum-must-list i — keyinroq **MML hit-rate** KPIsining asosi.
 
-### Phase 5 — Visit close or skip
+### Bosqich 5 — Tashrifni yopish yoki o'tkazib yuborish
 
-The agent has two terminal moves:
+Agentda ikkita terminal harakat bor:
 
-- **End visit normally**: any subsequent payload updates `CHECK_OUT_TIME`. Nothing closes the row explicitly; "done" is just "no more actions".
-- **Skip the outlet**: agent submits a reason via `actionCommentResult` or `actionNoteResult`. If `POLL = 0` AND `AUDIT = 0` at that moment, the code sets `REJECT = 1`. The visit still counts as "agent showed up" but produced no productive outcome.
+- **Tashrifni normal tugatish**: keyingi har qanday yuk `CHECK_OUT_TIME` ni yangilaydi. Hech narsa qatorni aniq yopmaydi; "bajarildi" shunchaki "ko'proq harakatlar yo'q".
+- **Savdo nuqtasini o'tkazib yuborish**: agent `actionCommentResult` yoki `actionNoteResult` orqali sababni yuboradi. Agar o'sha paytda `POLL = 0` AND `AUDIT = 0` bo'lsa, kod `REJECT = 1` ni o'rnatadi. Tashrif "agent keldi" deb sanab boriladi, lekin samarali natija bermadi.
 
-`REJECT = 1` is not terminal — a later productive payload can clear it via `setVisited`.
+`REJECT = 1` terminal emas — keyingi samarali yuk uni `setVisited` orqali tozalaydi.
 
-### Phase 6 — Supervisor review (same day or next morning)
+### Bosqich 6 — Supervayzer ko'rib chiqish (o'sha kun yoki ertasi ertalab)
 
-The supervisor opens the **adt Dashboard** (`adt/DashboardController`). The dashboard reads `PLANED`, `GPS_STATUS`, `AUDIT`, `PHOTO`, `REJECT` and renders a grid: green if `VISITED = 1 AND GPS_STATUS = 10`, amber if visited but distant, red if not visited.
+Supervayzer **adt Dashboard** ni (`adt/DashboardController`) ochadi. Dashboard `PLANED`, `GPS_STATUS`, `AUDIT`, `PHOTO`, `REJECT` ni o'qiydi va katakcha tortadi: agar `VISITED = 1 AND GPS_STATUS = 10` bo'lsa yashil, agar tashrif buyurilgan, lekin uzoq bo'lsa sarg'ish, agar tashrif buyurilmagan bo'lsa qizil.
 
-Photos enter the **photo-report queue** (`audit/PhotoReportController::actionAjax`). For each photo the supervisor either approves (`STATUS = 1`) or rejects (`STATUS = 2`) with a reason. Rejected photos do not count toward the photo-approval rate.
+Suratlar **foto-hisobot navbatiga** (`audit/PhotoReportController::actionAjax`) kiradi. Har bir surat uchun supervayzer yoki tasdiqlaydi (`STATUS = 1`), yoki sabab bilan rad etadi (`STATUS = 2`). Rad etilgan suratlar surat-tasdiqlash darajasiga sanalmaydi.
 
-Polls and audits with incorrect answers can be flagged via `audit/PollResultController` and `audit/AuditController`. These mark records but do not retract `VISITED`.
+Noto'g'ri javoblar bilan so'rovnomalar va auditlar `audit/PollResultController` va `audit/AuditController` orqali belgilanishi mumkin. Bular yozuvlarni belgilaydi, lekin `VISITED` ni qaytarib olmaydi.
 
-### Phase 7 — Daily and weekly roll-ups
+### Bosqich 7 — Kunlik va haftalik yig'imlar
 
-`dashboard/` tiles and `adt/VisitReportController` join Visit to Audit and to PhotoReport to surface:
+`dashboard/` plitkalari va `adt/VisitReportController` Visitni Audit va PhotoReport bilan birlashtirib:
 
-- visits planned vs visited vs not-visited
-- AKB and OKB tiles (see [AKB](/docs/concepts/akb))
-- MML hit-rate per agent
-- photo-approval rate per agent and per outlet
+- rejalashtirilgan vs tashrif buyurilgan vs tashrif buyurilmagan tashriflarni
+- AKB va OKB plitkalarini (qarang [AKB](/docs/concepts/akb))
+- har-agent MML hit-rateni
+- har-agent va har-savdo nuqtasi surat-tasdiqlash darajasini ko'rsatadi.
 
-These are live re-reads, not snapshots — they recompute on every page load.
+Bular jonli qayta-o'qishlar, snapshot emas — ular har sahifa yuklanishida qayta hisoblanadi.
 
-### Phase 8 — Month-end KPI freeze (rating module)
+### Bosqich 8 — Oy oxiri KPI muzlatish (rating moduli)
 
-At the end of the month, the supervisor opens the rating module. Each agent has a `Kpi` row plus several `KpiTask` rows (see [KPI](/docs/concepts/kpi)). For every task, rating reads the agent's actuals from the Visit-Audit join:
+Oy oxirida supervayzer rating modulini ochadi. Har bir agentda `Kpi` qatori plyus bir nechta `KpiTask` qatori bor (qarang [KPI](/docs/concepts/kpi)). Har bir vazifa uchun rating Visit-Audit birlashmasidan agentning haqiqiy ko'rsatkichlarini o'qiydi:
 
-- Orders count, revenue
+- Buyurtmalar soni, daromad
 - AKB, OKB
-- Visit %, GPS-trusted visit %
+- Tashrif %, GPS-ishonchli tashrif %
 - MML hit-rate
-- Photo-approval rate
-- Defect %
+- Surat-tasdiqlash darajasi
+- Brak %
 
-Rating compares each actual to the seven thresholds on `KpiTaskTemplate` (`MARK..MARK7`), picks the matching bonus tier and writes the bonus amount.
+Rating har bir haqiqiy ko'rsatkichni `KpiTaskTemplate` (`MARK..MARK7`) dagi yetti chegara bilan solishtiradi, mos keladigan bonus darajasini tanlaydi va bonus summasini yozadi.
 
-Once the period is closed (see [Period close](/docs/concepts/period-close) and [`period-close.md`](./period-close.md)), KPI scores are locked.
+Davr yopilganidan keyin (qarang [Davrni yopish](/docs/concepts/period-close) va [`period-close.md`](./period-close.md)), KPI ballari bloklanadi.
 
-### Phase 9 — Bonus payout (payment / finans)
+### Bosqich 9 — Bonus to'lash (payment / finans)
 
-Rating hands off to the **payment** module. Payment posts a bonus journal entry per agent, links it to a payroll batch, and finans reflects the cashbox movement on payout day.
+Rating **payment** moduliga topshiradi. Payment har agent uchun bonus jurnal yozuvini joylashtiradi, uni ish haqi paketiga bog'laydi va finans to'lov kunida kassa harakatini aks ettiradi.
 
-### Phase 10 — HQ roll-up (sd-cs report)
+### Bosqich 10 — HQ yig'imi (sd-cs report)
 
-The sd-cs read-replica pulls per-dealer KPI rows into HQ-wide leaderboards. HQ ops can drill from "Dealer X" to "Agent Y" to the underlying Visit-Audit join — but they cannot edit any of it, sd-cs is read-only.
+sd-cs read-replikasi har-diler KPI qatorlarini HQ-keng leaderboardga tortadi. HQ ops "Diler X" dan "Agent Y" ga, undan asosiy Visit-Audit birlashmasiga drill qila oladi — lekin ular hech narsani tahrirlay olmaydi, sd-cs faqat o'qish uchun.
 
-## State changes
+## Holat o'zgarishlari
 
-State of one Visit row as it moves through the day. Columns are the columns on the `Visit` table.
+Bir Visit qatorining kun davomida o'zgarishi. Ustunlar `Visit` jadvalining ustunlari.
 
-| Phase | PLANED | VISITED | GPS_STATUS | PHOTO | POLL | AUDIT | REJECT | Notes |
+| Bosqich | PLANED | VISITED | GPS_STATUS | PHOTO | POLL | AUDIT | REJECT | Eslatma |
 |---|---|---|---|---|---|---|---|---|
-| 1 — planner seed | 1 | 0 | 0 | 0 | 0 | 0 | 0 | nightly cron |
-| 2 — check-in (lat or lon only) | 1 | 0 | 0 | 0 | 0 | 0 | 0 | Gps row inserted, Visit unchanged |
-| 3 — first photo | 1 | 1 | 10 or 5 | 1 | 0 | 0 | 0 | setVisited called; DISTANCE locked |
-| 4a — poll submitted | 1 | 1 | 10 or 5 | 1 | 1 | 0 | 0 | POLL flag flips |
-| 4b — audit submitted | 1 | 1 | 10 or 5 | 1 | 1 | 1 | 0 | AUDIT flag flips |
-| 5a — normal end | 1 | 1 | 10 or 5 | 1 | 1 | 1 | 0 | CHECK_OUT_TIME stamped |
-| 5b — skip with no poll or audit | 1 | 0 | 0 | 0 | 0 | 0 | 1 | REJECT flips |
-| 6 — supervisor reviews | unchanged on Visit; PhotoReport.STATUS moves 0 to 1 or 2 |
-| 8 — month-end freeze | unchanged on Visit; Kpi.STATUS may flip to locked, Closed row may cover the period |
+| 1 — rejalashtiruvchi sepish | 1 | 0 | 0 | 0 | 0 | 0 | 0 | tungi cron |
+| 2 — check-in (faqat lat yoki lon) | 1 | 0 | 0 | 0 | 0 | 0 | 0 | Gps qatori kiritildi, Visit o'zgarmagan |
+| 3 — birinchi surat | 1 | 1 | 10 yoki 5 | 1 | 0 | 0 | 0 | setVisited chaqirildi; DISTANCE bloklandi |
+| 4a — so'rovnoma yuborildi | 1 | 1 | 10 yoki 5 | 1 | 1 | 0 | 0 | POLL bayrog'i o'zgaradi |
+| 4b — audit yuborildi | 1 | 1 | 10 yoki 5 | 1 | 1 | 1 | 0 | AUDIT bayrog'i o'zgaradi |
+| 5a — normal tugatish | 1 | 1 | 10 yoki 5 | 1 | 1 | 1 | 0 | CHECK_OUT_TIME qo'yildi |
+| 5b — so'rovnomasiz yoki auditsiz o'tkazib yuborish | 1 | 0 | 0 | 0 | 0 | 0 | 1 | REJECT o'zgaradi |
+| 6 — supervayzer ko'rib chiqadi | Visitda o'zgarmagan; PhotoReport.STATUS 0 dan 1 yoki 2 ga o'tadi |
+| 8 — oy oxiri muzlatish | Visitda o'zgarmagan; Kpi.STATUS locked ga o'zgarishi mumkin, Closed qatori davrni qoplashi mumkin |
 
-Sibling-table states:
+Qardosh-jadval holatlari:
 
-| Table | Phase | State |
+| Jadval | Bosqich | Holat |
 |---|---|---|
-| Gps | 2 | new row, device GPS_STATUS in 0..5 |
-| PhotoReport | 3 | new row per photo, STATUS = 0 |
-| PhotoReport | 6 | STATUS = 1 (approved) or 2 (rejected with reason) |
-| PollResult | 4a | new rows per question |
-| AuditResult | 4b | new rows per SKU |
-| KpiTask | 8 | actual computed; bonus tier picked; row marked locked when period closes |
-| payment journal | 9 | bonus journal posted |
-| Closed | 8 | new row scopes the locked period (see Period close) |
+| Gps | 2 | yangi qator, qurilma GPS_STATUS 0..5 da |
+| PhotoReport | 3 | har surat uchun yangi qator, STATUS = 0 |
+| PhotoReport | 6 | STATUS = 1 (tasdiqlangan) yoki 2 (sabab bilan rad etilgan) |
+| PollResult | 4a | har savol uchun yangi qatorlar |
+| AuditResult | 4b | har SKU uchun yangi qatorlar |
+| KpiTask | 8 | haqiqiy hisoblandi; bonus darajasi tanlandi; davr yopilganda qator locked deb belgilanadi |
+| payment jurnali | 9 | bonus jurnali joylashtirildi |
+| Closed | 8 | yangi qator bloklangan davrni qamrab oladi (qarang Davrni yopish) |
 
-## Failure modes and recovery
+## Muvaffaqiyatsizlik rejimlari va tiklash
 
-### KPI freeze runs before late-syncing agents upload their visits
+### Kech-sinxronlovchi agentlar tashriflarini yuklashdan oldin KPI muzlatish ishga tushadi
 
-A mobile device that lost connectivity mid-route uploads visits when it reconnects — possibly the next day. If the supervisor closes the period before that sync arrives, the late-arriving visits land on the *closed* month but are not counted for KPI.
+Marshrut o'rtasida ulanishni yo'qotgan mobil qurilma qaytib ulanganda tashriflarni yuklaydi — ehtimol ertasi kun. Agar supervayzer bu sinxronlash kelishidan oldin davrni yopsa, kech-keladigan tashriflar *yopilgan* oyga tushadi, lekin KPI uchun hisoblanmaydi.
 
-Recovery options, in order of preference:
+Afzallik tartibida tiklash variantlari:
 
-- Keep period close to a day or two after month-end so straggler sync has a window.
-- If a visit lands on a closed period, file a manual KPI adjustment via the rating module's admin path (see [KPI](/docs/concepts/kpi)).
-- Do not delete or re-post the visit; the original row is the audit trail.
+- Davr yopilishini oy oxiridan keyin bir-ikki kun ushlab turing, shunda kechikkan sinxronlash oynaga ega bo'ladi.
+- Agar tashrif yopilgan davrga tushsa, rating modulining admin yo'li orqali qo'lda KPI tuzatishini topshiring (qarang [KPI](/docs/concepts/kpi)).
+- Tashrifni o'chirmang yoki qayta postlamang; asl qator audit izi.
 
-### Distance gate flags a legitimate visit as untrusted (GPS_STATUS = 5)
+### Masofa darvozasi qonuniy tashrifni ishonchsiz deb belgilaydi (GPS_STATUS = 5)
 
-`MIN_GPS_DISTANCE = 100 m` is hard-coded on `Visit.php`. Big-format outlets (warehouses, malls) routinely flag false positives. The supervisor cannot flip `GPS_STATUS` from 5 to 10 — there is no code path for it. Recovery is to adjust the client's lat or lon in the directory and wait for the next visit.
+`MIN_GPS_DISTANCE = 100 m` `Visit.php` da qattiq kodlangan. Katta-format savdo nuqtalari (omborlar, savdo markazlari) muntazam ravishda noto'g'ri pozitivlarni beradi. Supervayzer `GPS_STATUS` ni 5 dan 10 ga o'zgartira olmaydi — buning uchun kod yo'li yo'q. Tiklash mijozning kataloglardagi lat yoki lon ni moslashtirish va keyingi tashrifni kutish.
 
-`isRequiredRadiusVisit` can *tighten* via per-agent `radius_visit`, but never widen.
+`isRequiredRadiusVisit` har-agent `radius_visit` orqali *qatiyroq* qilishi mumkin, lekin hech qachon kengaytira olmaydi.
 
-### Photo rejected after the agent left the route
+### Agent marshrutdan ketgandan keyin surat rad etildi
 
-If a supervisor rejects a photo two days later, the agent cannot retake it from the closed visit. The visit's `PHOTO = 1` flag does not flip back to 0; only the photo-approval *rate* changes (rejected photos are excluded from the numerator). This is intentional — `VISITED` reflects "agent was there", `PhotoReport.STATUS` reflects "photo quality".
+Agar supervayzer ikki kun keyin suratni rad etsa, agent uni yopilgan tashrifdan qayta olmaydi. Tashrifning `PHOTO = 1` bayrog'i 0 ga qaytmaydi; faqat surat-tasdiqlash *darajasi* o'zgaradi (rad etilgan suratlar son ko'rsatkichidan istisno qilinadi). Bu ataylab — `VISITED` "agent u yerda edi" ni aks ettiradi, `PhotoReport.STATUS` "surat sifati" ni aks ettiradi.
 
-### REJECT racing a successful payload
+### REJECT muvaffaqiyatli yuk bilan poyga
 
-`REJECT = 1` is not terminal. If a skip payload and a productive payload arrive in close succession, order matters. `setVisited` sets `REJECT = 0` on the productive path. If the productive payload is processed first and the skip arrives later, `REJECT` flips to 1 again. Recovery: re-submit any productive action; the supervisor sees the latest state.
+`REJECT = 1` terminal emas. Agar o'tkazib yuborish yuki va samarali yuk yaqin ketma-ketlikda kelsa, tartib muhim. `setVisited` samarali yo'lda `REJECT = 0` ni o'rnatadi. Agar samarali yuk birinchi qayta ishlanib, o'tkazib yuborish keyinroq kelsa, `REJECT` yana 1 ga o'zgaradi. Tiklash: har qanday samarali harakatni qayta yuboring; supervayzer eng so'nggi holatni ko'radi.
 
-### Period closed too early — settlement collides
+### Davr juda erta yopildi — hisob-kitob to'qnashadi
 
-If finance closes the period before the rating engine has run KPI, the bonus journal cannot post into the closed month. The payment module raises a validation error like "Order is in closed period — cannot edit" (similar pattern). Recovery: open the period (admin path), let rating complete, post the journal, close again.
+Agar moliya reyting dvigateli KPIni ishga tushirishdan oldin davrni yopsa, bonus jurnali yopilgan oyga post qila olmaydi. Payment moduli "Buyurtma yopilgan davrda — tahrirlab bo'lmaydi" kabi tekshirish xatosini ko'taradi (o'xshash naqsh). Tiklash: davrni oching (admin yo'li), ratingga tugashga ruxsat bering, jurnalni postlang, qayta yoping.
 
-### Supervisor approves a photo but did not check the metadata
+### Supervayzer suratni tasdiqladi, lekin metadanlarni tekshirmadi
 
-Photos carry EXIF-stripped image data plus the visit's `CHECK_IN_TIME` and lat or lon. If the supervisor blindly approves without checking that lat or lon falls inside the outlet, an agent can game the photo-approval rate while staying far away (`GPS_STATUS = 5`). Mitigation is review process, not code — the `gps_visited` count on the dashboard separates trusted from suspect.
+Suratlar EXIF-tozalangan tasvir ma'lumotlari plyus tashrifning `CHECK_IN_TIME` va lat yoki lon ni olib yuradi. Agar supervayzer lat yoki lon savdo nuqtasi ichida tushishini tekshirmasdan ko'r ko'rona tasdiqlasa, agent uzoqda turib (`GPS_STATUS = 5`) surat-tasdiqlash darajasi bilan o'ynashi mumkin. Yumshatish ko'rib chiqish jarayoni, kod emas — dashboarddagi `gps_visited` hisoblash ishonchli va shubhalini ajratadi.
 
-### KPI templates changed mid-month
+### KPI shablonlari oy o'rtasida o'zgartirildi
 
-If an admin edits a `KpiTaskTemplate` (changes a `MARK` threshold or a filter) mid-month, the change applies to all unevaluated agents immediately. There is no template versioning. Recovery: do not change templates mid-month; if it must happen, document the cut-over date in the rating notes.
+Agar admin oy o'rtasida `KpiTaskTemplate` ni (`MARK` chegarasini yoki filtrni o'zgartirsa) tahrirlasa, o'zgarish darhol barcha baholanmagan agentlarga qo'llaniladi. Shablon versiyasi yo'q. Tiklash: oy o'rtasida shablonlarni o'zgartirmang; agar amalga oshishi kerak bo'lsa, kesish sanasini rating yozuvlarida hujjatlashtiring.
 
-### Auditor (role 11) visits a different table
+### Auditor (11-rol) boshqa jadvalga tashrif buyuradi
 
-Field auditors (`ROLE = 11` on `User`) are a separate population from sales agents (`ROLE = 4`). Their plan lives on `VisitingAud`, their visits get the same `Visit` row schema but with `ROLE = 11`. The supervisor's adt dashboard groups them separately. If an auditor visit gets misfiled under a sales agent (rare — happens when role flips mid-month), KPI counts double or zero on that agent. Recovery: re-stamp the visit's `ROLE` from the admin path; KPI re-runs after that.
+Dala auditorlari (`User` da `ROLE = 11`) savdo agentlaridan (`ROLE = 4`) alohida populyatsiya. Ularning rejasi `VisitingAud` da yashaydi, ularning tashriflari xuddi shu `Visit` qator sxemasini oladi, lekin `ROLE = 11` bilan. Supervayzerning adt dashboardi ularni alohida guruhlaydi. Agar auditor tashrifi savdo agenti ostida noto'g'ri fayllansa (kam — oy o'rtasida rol o'zgarganda sodir bo'ladi), KPI bu agentda ikki marta yoki nol bo'lib hisoblanadi. Tiklash: admin yo'lidan tashrifning `ROLE` ni qayta-shtampa qilish; KPI bundan keyin qayta ishlaydi.
 
-### Photo upload races check-in
+### Surat yuklash check-in bilan poyga
 
-If the agent's device is offline at check-in but online at first photo, the photo upload is the one that runs `setVisited` and writes `DISTANCE`. The lat or lon on the photo upload payload is what the GPS-trust verdict is computed against — not the check-in lat or lon. If the agent moved between tap-check-in and first-photo (say, into the back of the store), the photo's pin may be a few metres different and the verdict may flip. There is no recovery path; the visit's `DISTANCE` is sticky after the first non-empty write.
+Agar agentning qurilmasi check-inda oflayn, lekin birinchi suratda onlayn bo'lsa, `setVisited` ni ishga tushiradigan va `DISTANCE` ni yozadigan surat yuklash. Surat yuklash yukidagi lat yoki lon — GPS-ishonch hukmi hisoblanadigan narsa, check-in lat yoki lon emas. Agar agent tap-check-in va birinchi-surat o'rtasida harakatlangan bo'lsa (masalan, do'konning orqasiga), suratning pini bir necha metr farq qilishi mumkin va hukm o'zgarishi mumkin. Tiklash yo'li yo'q; tashrifning `DISTANCE` birinchi bo'sh bo'lmagan yozuvdan keyin yopishqoq.
 
-### Audit form has no required-questions enforcement on the server
+### Audit shaklida serverda majburiy savollarni bajarish yo'q
 
-The mobile app validates that required questions are answered before submitting, but the server side accepts partial `AuditResult` rows. A jailbroken or out-of-date app can submit an audit with 1 of 30 questions filled in, set `AUDIT = 1`, and game the AUDIT outcome flag. The supervisor's audit review (`audit/AuditController::actionVisits`) is the catch — they read the `AuditResult` count per question. Mitigation: don't trust `AUDIT = 1` alone; KPI templates should also check `count(AuditResult) >= N`.
+Mobil ilova yuborishdan oldin majburiy savollar javob berilganini tekshiradi, lekin server tomoni qisman `AuditResult` qatorlarini qabul qiladi. Jeyl-broken yoki eskirgan ilova 30 dan 1 ta savol to'ldirilgan auditni yuborib, `AUDIT = 1` ni o'rnatib, AUDIT natija bayrog'i bilan o'ynashi mumkin. Supervayzerning audit ko'rib chiqishi (`audit/AuditController::actionVisits`) bu tuzoq — ular har savol uchun `AuditResult` hisobini o'qiydi. Yumshatish: faqat `AUDIT = 1` ga ishonmang; KPI shablonlari shuningdek `count(AuditResult) >= N` ni tekshirishi kerak.
 
-### Multiple supervisors approving photos
+### Bir nechta supervayzerlar suratlarni tasdiqlashadi
 
-If two supervisors review the same photo queue concurrently, the last write wins. `PhotoReport.STATUS` is a single-row update with no optimistic locking. Recovery: assign one supervisor per outlet bucket, or accept the race. The audit trail (`UPDATE_BY`, `UPDATE_AT`) shows who decided last.
+Agar ikki supervayzer bir vaqtning o'zida xuddi shu surat navbatini ko'rib chiqsa, oxirgi yozuv g'alaba qozonadi. `PhotoReport.STATUS` optimistik blokirovkasiz bir-qator yangilanishi. Tiklash: har savdo nuqtasi chelagiga bitta supervayzer tayinlash, yoki poygani qabul qilish. Audit izi (`UPDATE_BY`, `UPDATE_AT`) kim oxirgi qaror qabul qilganini ko'rsatadi.
 
-## Performance considerations
+## Ishlash bo'yicha mulohazalar
 
-The Visit table grows by `agents × clients × days_per_month` rows per filial — for a mid-size dealer that is roughly 50 × 500 × 22 = 550 000 rows per month, plus PhotoReport at 5–10 photos per visit, plus AuditResult at 10–30 rows per visit. Reports that join Visit to AuditResult to PhotoReport must be indexed on `(DILER_ID, DATE)` and `(VISIT_ID)` respectively, otherwise the supervisor's daily dashboard times out by day 20 of the month. The rating engine's month-end run is the heaviest read in the system; schedule it overnight and serialize across filials.
+Visit jadvali har filial uchun `agents × clients × days_per_month` qator bilan o'sadi — o'rta diler uchun bu taxminan 50 × 500 × 22 = 550 000 qator/oy, plyus har tashrif uchun 5–10 suratdagi PhotoReport, plyus har tashrif uchun 10–30 qatordagi AuditResult. Visit ni AuditResult bilan, PhotoReport bilan birlashtirgan hisobotlar mos ravishda `(DILER_ID, DATE)` va `(VISIT_ID)` da indekslanishi kerak, aks holda supervayzerning kunlik dashboardi oyning 20-kuniga vaqt o'tib ketadi. Rating dvigatelining oy oxiri ishi tizimdagi eng og'ir o'qish; uni tunga rejalashtiring va filiallar bo'ylab seriyalashtiring.
 
-## See also
+## Shuningdek qarang
 
-- [Visit lifecycle](/docs/concepts/visit-lifecycle) — the GPS_STATUS state machine in detail.
-- [Audit lifecycle](/docs/concepts/audit-lifecycle) — what a single audit form submission does inside a visit.
-- [AKB](/docs/concepts/akb) — what counts as an active customer.
-- [KPI](/docs/concepts/kpi) — the seven-tier bonus model.
-- [Period close](/docs/concepts/period-close) — when the books lock.
-- [Period close flow](./period-close.md) — month-end mechanics across modules.
-- [audit and adt modules](/docs/modules/audit-adt)
-- [rating module](/docs/modules/rating)
-- [api3 mobile reference](/docs/api/api-v3-mobile/auditor)
-- Source files:
+- [Tashrif hayot tsikli](/docs/concepts/visit-lifecycle) — GPS_STATUS holat mashinasi batafsil.
+- [Audit hayot tsikli](/docs/concepts/audit-lifecycle) — tashrif ichidagi bitta audit shakli yuborilishi nima qiladi.
+- [AKB](/docs/concepts/akb) — aktiv mijoz sifatida nima sanaladi.
+- [KPI](/docs/concepts/kpi) — yetti-darajali bonus modeli.
+- [Davrni yopish](/docs/concepts/period-close) — kitoblar qachon bloklanadi.
+- [Davrni yopish oqimi](./period-close.md) — modullar bo'ylab oy oxiri mexanikasi.
+- [audit va adt modullari](/docs/modules/audit-adt)
+- [rating moduli](/docs/modules/rating)
+- [api3 mobile ma'lumotnomasi](/docs/api/api-v3-mobile/auditor)
+- Manba fayllar:
   - `protected/modules/api3/controllers/AuditorController.php`
   - `protected/models/Visit.php`
   - `protected/modules/audit/controllers/PhotoReportController.php`

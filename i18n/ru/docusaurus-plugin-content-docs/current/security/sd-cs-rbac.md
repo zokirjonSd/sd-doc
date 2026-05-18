@@ -1,55 +1,55 @@
 ---
 sidebar_position: 10
-title: sd-cs — RBAC reference
+title: sd-cs — справочник RBAC
 audience: [engineering, qa, ops]
-summary: Role catalog, operation strings, filial scoping, and the matrix of who can do what in sd-cs.
+summary: Каталог ролей, operation-строк, filial scoping и матрица, кто что может делать в sd-cs.
 topics: [security, rbac, sd-cs, roles, access-control, multi-db]
 ---
 
-# sd-cs — RBAC reference
+# sd-cs — справочник RBAC
 
-This page is the authoritative reference for **roles, permissions, and scope rules** in the **sd-cs** codebase. All facts here are pulled directly from the PHP source under `sd-cs/protected/`.
+Эта страница — авторитетный справочник по **ролям, разрешениям и scope-правилам** в codebase **sd-cs**. Все факты здесь — прямо из PHP-источника под `sd-cs/protected/`.
 
-## How RBAC works in sd-cs
+## Как работает RBAC в sd-cs
 
-sd-cs is a **head-office (HQ) aggregator** that talks to per-tenant filial databases. RBAC has two distinct surfaces:
+sd-cs — это **head-office (HQ) агрегатор**, который общается с per-tenant filial-БД. RBAC имеет две различные поверхности:
 
-1. **HQ-side**: the `cs_user` table holds HQ users (Admin/Manager/Operator). Permission grants live in `cs_access_role` (per role) and `cs_access_user` (per user). All access checks go through `AccessManager::hasAccess($operation)` in `protected/modules/user/components/AccessManager.php`.
-2. **Filial-side** (downstream): each filial database has its own `tbl_user` with filial-side roles (5 = Operator, 9 = Manager). The HQ user is **mirrored** into each filial DB when filial assignments are made (`User::beforeSave` propagates the login as `cs3_<login>` into every assigned filial's `tbl_user`).
+1. **HQ-сторона**: таблица `cs_user` держит HQ-пользователей (Admin/Manager/Operator). Permission-гранты живут в `cs_access_role` (per role) и `cs_access_user` (per user). Все access-проверки идут через `AccessManager::hasAccess($operation)` в `protected/modules/user/components/AccessManager.php`.
+2. **Filial-сторона** (downstream): каждая filial-БД имеет свою `tbl_user` с filial-side ролями (5 = Operator, 9 = Manager). HQ-пользователь **зеркалится** в каждую filial-БД при назначениях филиалов (`User::beforeSave` пропагирует login как `cs3_<login>` в `tbl_user` каждого assigned-филиала).
 
-The HQ user is the operator of the docs page. The filial-side role is a separate mechanism used by the filial database when sd-cs queries are routed through `setFilial($prefix)`.
+HQ-пользователь — оператор страницы docs. Filial-side роль — отдельный механизм, используемый filial-БД, когда sd-cs запросы маршрутизируются через `setFilial($prefix)`.
 
-### Source of truth
+### Источник истины
 
-| Layer | File | What's in it |
+| Слой | Файл | Что внутри |
 | --- | --- | --- |
-| HQ role constants | `protected/modules/user/models/User.php` | `ROLE_ADMIN = 1`, `ROLE_MANAGER = 2`, `ROLE_OPERATOR = 3` |
-| HQ permission check | `protected/modules/user/components/AccessManager.php` | `hasAccess($operation)`, plus the static `$accesses` operation catalogue |
-| HQ user wrapper | `protected/modules/user/components/WebUser.php` | `isAdmin()` against `User::ROLE_ADMIN` |
-| Per-role grant table | `cs_access_role` (via `AccessRole` model) | `(role, name, access)` |
-| Per-user grant table | `cs_access_user` (via `AccessUser` model) | `(user_id, name, access)` |
-| Filial allowlist | `cs_user_filial` (via `UserFilial` model) | `(user_id, filial_id)` — which filials this HQ user can see |
-| Filial-side mirrored user | `tbl_user` in the dealer DB (via `FilialUser`) | login `cs3_<original_login>`, role 5/6/8/9 |
-| Filial-side role catalogue | `FilialUser::getRoles()` | `5 => 'Оператор', 9 => 'Менеджер'` |
-| Cross-project entry point for filial CRUD | `User::setFilialRole(FilialUser, Filial)` | maps filial-side roles to `authassignment` `itemname` strings |
+| Константы HQ-ролей | `protected/modules/user/models/User.php` | `ROLE_ADMIN = 1`, `ROLE_MANAGER = 2`, `ROLE_OPERATOR = 3` |
+| Permission-проверка HQ | `protected/modules/user/components/AccessManager.php` | `hasAccess($operation)`, плюс статический каталог операций `$accesses` |
+| HQ user-wrapper | `protected/modules/user/components/WebUser.php` | `isAdmin()` против `User::ROLE_ADMIN` |
+| Per-role grant-таблица | `cs_access_role` (через модель `AccessRole`) | `(role, name, access)` |
+| Per-user grant-таблица | `cs_access_user` (через модель `AccessUser`) | `(user_id, name, access)` |
+| Filial allowlist | `cs_user_filial` (через модель `UserFilial`) | `(user_id, filial_id)` — какие филиалы видит этот HQ-пользователь |
+| Filial-side зеркальный пользователь | `tbl_user` в БД дилера (через `FilialUser`) | login `cs3_<original_login>`, роль 5/6/8/9 |
+| Filial-side каталог ролей | `FilialUser::getRoles()` | `5 => 'Оператор', 9 => 'Менеджер'` |
+| Cross-project entry point для filial-CRUD | `User::setFilialRole(FilialUser, Filial)` | маппит filial-side роли на `authassignment` `itemname`-строки |
 
-There is **no `auth.php`** in `protected/config/` for sd-cs — only `console.php`, `db.php`, `db_sample.php`, `main.php`, `test.php`. The access system is fully driven by the `cs_access_role` / `cs_access_user` tables and the static operation catalogue in `AccessManager`.
+В `protected/config/` для sd-cs **нет `auth.php`** — только `console.php`, `db.php`, `db_sample.php`, `main.php`, `test.php`. Access-система полностью управляется таблицами `cs_access_role` / `cs_access_user` и статическим каталогом операций в `AccessManager`.
 
-### How `AccessManager::hasAccess` resolves
+### Как разрешается `AccessManager::hasAccess`
 
-`AccessManager::hasAccess($operation)` in `protected/modules/user/components/AccessManager.php`:
+`AccessManager::hasAccess($operation)` в `protected/modules/user/components/AccessManager.php`:
 
-1. If `Yii::app()->user->isAdmin()` → return `true`. **Admin bypasses every check.**
-2. Lazy-load all grants on first call:
-   - Fetch all `cs_access_role` rows where `role = currentUser->role`.
-   - Fetch all `cs_access_user` rows where `user_id = currentUser->id` — these **override** role grants for the same operation name.
+1. Если `Yii::app()->user->isAdmin()` → return `true`. **Admin обходит каждую проверку.**
+2. Lazy-load все гранты при первом вызове:
+   - Извлечь все строки `cs_access_role`, где `role = currentUser->role`.
+   - Извлечь все строки `cs_access_user`, где `user_id = currentUser->id` — они **переопределяют** role-гранты для того же operation-имени.
 3. Return `!empty($this->_access[$operation])`.
 
-In other words: there are **two grant layers** stacked. Role grants apply to everyone with that role; user grants override (because they're loaded second and overwrite the same array key). This is unlike sd-billing, which only has per-user grants.
+Другими словами: есть **два grant-слоя** стэкнутых. Role-гранты применяются ко всем с этой ролью; user-гранты переопределяют (потому что они загружаются вторыми и перезаписывают тот же ключ массива). Это в отличие от sd-billing, у которого только per-user гранты.
 
-### How operations are derived from URLs
+### Как операции выводятся из URL
 
-In `protected/components/Controller.php::beforeAction`:
+В `protected/components/Controller.php::beforeAction`:
 
 ```php
 $path = [$module, $this->id, $action->id];
@@ -58,49 +58,49 @@ if (!Yii::app()->accessManager->hasAccess(implode('.', $path))) {
 }
 ```
 
-So the operation string is **`<module>.<controller>.<action>`** — e.g. visiting `/report/sell/index` maps to operation `report.sell.index`. If the module is empty (top-level controllers), it becomes `<controller>.<action>`.
+Так что operation-строка — это **`<module>.<controller>.<action>`** — например, посещение `/report/sell/index` маппится в операцию `report.sell.index`. Если модуль пуст (top-level контроллеры), это становится `<controller>.<action>`.
 
-This is auto-derived from URL routing, **not** from `Access::check(...)` calls in the controller body. There are zero `Access::check` calls in sd-cs controllers — the gate runs entirely in the base controller's `beforeAction`.
+Это auto-derived из URL-роутинга, **не** из вызовов `Access::check(...)` в теле контроллера. В контроллерах sd-cs ноль вызовов `Access::check` — gate работает полностью в `beforeAction` base-контроллера.
 
-## Role catalog
+## Каталог ролей
 
-There are **3 HQ roles** plus a parallel set of **filial-side roles** that live in the dealer databases.
+Есть **3 HQ-роли** плюс параллельный набор **filial-side ролей**, живущих в БД дилера.
 
 ### ROLE_ADMIN (id 1)
 
-- **Label**: not in `getRoles()` — admin is hidden from the dropdown when assigning roles. See `User::rules()`: the `role` field is restricted to `array_keys(getRoles())` (which only contains 2 and 3) plus `[1]` only if the current user is already role 1.
-- **Source**: `User::ROLE_ADMIN = 1`, `WebUser::isAdmin()`.
-- **Power**: bypasses `AccessManager::hasAccess` (first-line early return). Bypasses the country/filial scope in many places (`User::redPriceTypes()`, several controllers check `if (!Yii::app()->user->isAdmin())` before applying filters).
-- **Filial scope**: sees all filials. The HQ user gets mirrored into every filial with role `9` (Manager) when assigned — see `User::beforeSave` and the special branch `if ($this->role == self::ROLE_MANAGER) { ... StructureFilial::ROLE = 9 ... }`.
+- **Label**: не в `getRoles()` — admin скрыт из dropdown’а при назначении ролей. См. `User::rules()`: поле `role` ограничено `array_keys(getRoles())` (которое содержит только 2 и 3) плюс `[1]`, только если текущий пользователь уже роль 1.
+- **Источник**: `User::ROLE_ADMIN = 1`, `WebUser::isAdmin()`.
+- **Power**: обходит `AccessManager::hasAccess` (first-line early return). Обходит country/filial-scope во многих местах (`User::redPriceTypes()`, несколько контроллеров проверяют `if (!Yii::app()->user->isAdmin())` перед применением фильтров).
+- **Filial scope**: видит все филиалы. HQ-пользователь зеркалится в каждый филиал с ролью `9` (Manager) при назначении — см. `User::beforeSave` и специальную ветку `if ($this->role == self::ROLE_MANAGER) { ... StructureFilial::ROLE = 9 ... }`.
 
 ### ROLE_MANAGER (id 2)
 
-- **Label**: "Менеджер" (from `User::getRoles()`).
-- **Source**: `User::ROLE_MANAGER = 2`.
-- **Filial scope**: limited to `cs_user_filial` rows for this user. Cross-filial visibility is **only what's in their UserFilial allowlist**.
-- **Filial-side mirroring**: when a Manager is assigned to a filial, the filial-side login `cs3_<login>` is created with `ROLE = $this->filial_role ?: 5` (defaults to Operator on the filial side unless `filial_role` is explicitly set). Additionally, a `StructureFilial` row is inserted with `ROLE = 9` so that HQ managers appear in the filial's structure tree.
-- **Permission scope**: whatever is in `cs_access_role` for `role = 2` plus per-user overrides in `cs_access_user`.
+- **Label**: "Менеджер" (из `User::getRoles()`).
+- **Источник**: `User::ROLE_MANAGER = 2`.
+- **Filial scope**: ограничен строками `cs_user_filial` для этого пользователя. Cross-filial видимость — **только то, что в их UserFilial allowlist**.
+- **Filial-side зеркалирование**: когда Manager назначается на филиал, filial-side login `cs3_<login>` создаётся с `ROLE = $this->filial_role ?: 5` (default Operator на filial-стороне, если `filial_role` не установлен явно). Дополнительно вставляется строка `StructureFilial` с `ROLE = 9`, так что HQ-менеджеры появляются в structure-дереве филиала.
+- **Permission scope**: что в `cs_access_role` для `role = 2` плюс per-user-overrides в `cs_access_user`.
 
 ### ROLE_OPERATOR (id 3)
 
 - **Label**: "Оператор".
-- **Source**: `User::ROLE_OPERATOR = 3`.
-- **Filial scope**: same `cs_user_filial` model as Manager.
-- **Filial-side mirroring**: created in the filial DB with `ROLE = 5` (filial Operator) by default. No structure-tree entry is added (that's manager-only).
-- **Permission scope**: whatever is in `cs_access_role` for `role = 3` plus per-user overrides.
+- **Источник**: `User::ROLE_OPERATOR = 3`.
+- **Filial scope**: та же модель `cs_user_filial`, что и у Manager.
+- **Filial-side зеркалирование**: создаётся в filial-БД с `ROLE = 5` (filial Operator) по умолчанию. Запись structure-дерева не добавляется (это manager-only).
+- **Permission scope**: что в `cs_access_role` для `role = 3` плюс per-user-overrides.
 
-### Filial-side roles (downstream `tbl_user.ROLE`)
+### Filial-side роли (downstream `tbl_user.ROLE`)
 
-These exist **inside each filial database**, not in the HQ database. They show up when sd-cs reaches into a filial via `FilialUser::model()->setFilial($prefix)`.
+Они существуют **внутри каждой filial-БД**, не в HQ-БД. Они появляются, когда sd-cs дотягивается до филиала через `FilialUser::model()->setFilial($prefix)`.
 
-| Filial role id | Label | Used as |
+| ID filial-роли | Label | Используется как |
 | --- | --- | --- |
-| 5 | Оператор | default for HQ users mirrored without filial_role override |
-| 6 | Касса (Kassir) | financial operator |
-| 8 | Супервайзер (SVR) | territory supervisor |
-| 9 | Менеджер | HQ-manager-mirrored row, also natural filial managers |
+| 5 | Оператор | default для HQ-пользователей, зеркалированных без filial_role override |
+| 6 | Касса (Kassir) | финансовый оператор |
+| 8 | Супервайзер (SVR) | территориальный supervisor |
+| 9 | Менеджер | HQ-manager-зеркалированная строка, также натуральные filial-менеджеры |
 
-`User::setFilialRole()` maps filial-side role IDs to `authassignment` `itemname` strings:
+`User::setFilialRole()` маппит ID filial-side ролей в `authassignment` `itemname`-строки:
 
 ```php
 $roles = [
@@ -111,40 +111,40 @@ $roles = [
 ];
 ```
 
-And then walks `authitemchild` to find the operations child-of `role.<x>`. **This is the dealer DB's own Yii CAuthManager** — sd-cs reads it as a remote permission tree to know what the filial-side user can do.
+И затем обходит `authitemchild`, чтобы найти операции — ребёнок-`role.<x>`. **Это собственный Yii CAuthManager filial-БД** — sd-cs читает его как удалённое permission-дерево, чтобы знать, что может filial-side пользователь.
 
-The runtime check in the sd-cs HQ application does **not** look at this; it's only consulted when sd-cs writes to `authassignment` in the filial DB during user provisioning.
+Runtime-проверка в HQ-приложении sd-cs **не** смотрит на это; это консультируется только когда sd-cs пишет в `authassignment` filial-БД во время provisioning пользователя.
 
-### `IS_ADMIN`-style flags
+### `IS_ADMIN`-стиль флаги
 
-sd-cs does not have a separate `IS_ADMIN`-like column on `cs_user`. The only admin tier is `ROLE_ADMIN = 1`. `WebUser::isAdmin()` simply checks `$this->profile->role == User::ROLE_ADMIN`.
+sd-cs не имеет отдельной `IS_ADMIN`-like колонки на `cs_user`. Единственный admin tier — `ROLE_ADMIN = 1`. `WebUser::isAdmin()` просто проверяет `$this->profile->role == User::ROLE_ADMIN`.
 
-## Scope semantics
+## Семантика scope
 
-### Cross-filial visibility — `cs_user_filial`
+### Cross-filial видимость — `cs_user_filial`
 
-`UserFilial` rows define which dealer/filial databases an HQ user can pivot into.
+Строки `UserFilial` определяют, в какие dealer/filial-БД HQ-пользователь может pivot’ить.
 
-- **Admin**: implicitly all filials (no filter applied in `AccessManager`, and admin-bypass paths in most controllers).
-- **Manager/Operator**: only filials in their `cs_user_filial` rows.
-- **Cross-filial aggregator pages** (anything in `pivot/*` and `report/*`) iterate over the user's filial list and run the same query in each filial DB, then aggregate. A non-admin with zero `cs_user_filial` rows sees **empty aggregates**.
+- **Admin**: неявно все филиалы (фильтр не применяется в `AccessManager`, и admin-bypass пути в большинстве контроллеров).
+- **Manager/Operator**: только филиалы в их строках `cs_user_filial`.
+- **Cross-filial aggregator pages** (всё в `pivot/*` и `report/*`) итерируют по списку филиалов пользователя и запускают тот же запрос в каждой filial-БД, затем агрегируют. Non-admin с нулём строк `cs_user_filial` видит **пустые агрегаты**.
 
-The provisioning UI is `protected/modules/user/controllers/DefaultController.php`. When you check filials for a user there, rows are inserted into `cs_user_filial` and matching filial-side `tbl_user` records get created via `User::beforeSave`. Removing a filial assignment in the HQ user form **does not** delete the filial-side user — it stays in the filial DB as an orphaned `cs3_<login>` row.
+Provisioning UI — `protected/modules/user/controllers/DefaultController.php`. Когда вы отмечаете филиалы для пользователя там, строки вставляются в `cs_user_filial`, и подходящие filial-side `tbl_user`-записи создаются через `User::beforeSave`. Удаление filial-assignment в форме HQ-пользователя **не** удаляет filial-side пользователя — он остаётся в filial-БД как orphan’ная строка `cs3_<login>`.
 
-### Country scoping in sd-cs
+### Country scoping в sd-cs
 
-There is a `setCountry` flag on the base controller (default `true`) that calls `BaseModel::setCountry($this->data['current_country_id'])`. This is a session-scoped filter, not a permission. It doesn't restrict what the user can do; it just filters which country's data they're currently viewing. Country toggles live in the topbar dropdown.
+Есть флаг `setCountry` на base-контроллере (default `true`), который вызывает `BaseModel::setCountry($this->data['current_country_id'])`. Это session-scoped фильтр, не permission. Не ограничивает, что пользователь может делать; просто фильтрует, какие данные страны они сейчас смотрят. Country-переключатели живут в topbar dropdown’е.
 
-### `allowedActions` — the report-controller bypass
+### `allowedActions` — bypass report-контроллера
 
-This is the **single biggest gotcha** in sd-cs. Look at `protected/modules/report/controllers/SellController.php`:
+Это **самая большая gotcha** в sd-cs. Посмотрите на `protected/modules/report/controllers/SellController.php`:
 
 ```php
 public $allowedActions = ['getData', 'getClients', 'getStore', 'getProducts',
                          'export', 'exportProducts', 'getFilials'];
 ```
 
-And in the base controller `protected/components/Controller.php`:
+И в base-контроллере `protected/components/Controller.php`:
 
 ```php
 if ($this->checkAccess && !in_array($action->id, $this->allowedActions)) {
@@ -152,56 +152,56 @@ if ($this->checkAccess && !in_array($action->id, $this->allowedActions)) {
 }
 ```
 
-Translation: **any action in `allowedActions` skips the permission check entirely**. The intent is "the index action is gated by `report.sell.index`, but once a user has loaded the page, the JSON sub-endpoints that the page calls (`getData`, `export`, etc.) shouldn't re-check". In practice, this is **gate-by-page**, not gate-by-action: if a user can guess the JSON endpoint URL, they can call it without holding the corresponding grant — as long as they're logged in.
+Перевод: **любой action в `allowedActions` полностью пропускает permission-проверку**. Намерение — «index-action защищён `report.sell.index`, но после того как пользователь загрузил страницу, JSON-sub-endpoints, которые страница вызывает (`getData`, `export` и т. д.), не должны перепроверять». На практике это **gate-by-page**, не gate-by-action: если пользователь может угадать URL JSON-endpoint’а, он может вызвать его без соответствующего гранта — пока залогинен.
 
-Mitigations applied unevenly across controllers:
+Mitigations применены неравномерно по контроллерам:
 
-- `AkbController::actionGetData` adds `if (!Yii::app()->user->isAdmin()) { ... filter to user's filials ... }`.
-- `PhotoController::actionGetData` and `PlanProductController` do the same.
-- Most other report controllers do **not** add a defense-in-depth role check inside the action — they rely on `allowedActions` covering only the actions whose data is filtered by filial in any case.
+- `AkbController::actionGetData` добавляет `if (!Yii::app()->user->isAdmin()) { ... filter to user's filials ... }`.
+- `PhotoController::actionGetData` и `PlanProductController` делают то же.
+- Большинство других report-контроллеров **не** добавляют defense-in-depth role-проверку внутри action — они полагаются на то, что `allowedActions` покрывает только actions, чьи данные в любом случае отфильтрованы по филиалу.
 
-When auditing, treat every `allowedActions` entry as **session-authenticated only, not permission-gated**.
+При аудитировании трактуйте каждую запись `allowedActions` как **session-аутентифицированную, не permission-gated**.
 
-## Operations × roles matrix
+## Матрица operations × roles
 
-Operation strings sourced from `AccessManager::$accesses` (the canonical catalogue) and from the route-derivation pattern `<module>.<controller>.<action>`. Columns: A = Admin (auto-pass), M = Manager (id 2), O = Operator (id 3). Filial-side roles aren't in this matrix because they live in a different DB.
+Operation-строки sourced из `AccessManager::$accesses` (канонический каталог) и из паттерна route-derivation `<module>.<controller>.<action>`. Колонки: A = Admin (auto-pass), M = Manager (id 2), O = Operator (id 3). Filial-side роли не в этой матрице, потому что они живут в другой БД.
 
-| Operation | Label | A | M | O |
+| Операция | Label | A | M | O |
 | --- | --- | --- | --- | --- |
 | `dashboard.daily.index` | Dashboard | auto | grant | grant |
-| `user.default.index` | User list | auto | grant | n/a |
-| `user.default.create` | Create user | auto | grant | n/a |
-| `user.default.update` | Edit user | auto | grant | n/a |
-| `user.default.delete` | Delete user | auto | grant | n/a |
-| `report.sell.index` | Sales report | auto | grant | grant |
-| `report.store.index` | Stock report | auto | grant | grant |
+| `user.default.index` | Список пользователей | auto | grant | n/a |
+| `user.default.create` | Создать пользователя | auto | grant | n/a |
+| `user.default.update` | Редактировать пользователя | auto | grant | n/a |
+| `user.default.delete` | Удалить пользователя | auto | grant | n/a |
+| `report.sell.index` | Sales-отчёт | auto | grant | grant |
+| `report.store.index` | Stock-отчёт | auto | grant | grant |
 | `report.store.daily` | Daily stock | auto | grant | grant |
 | `report.okb.index` | OKB | auto | grant | n/a |
 | `report.akb.index` | AKB | auto | grant | n/a |
-| `report.akbCategory.index` | AKB by category | auto | grant | n/a |
-| `report.debt.index` | Receivables | auto | grant | grant |
-| `report.inventory.index` | Inventory | auto | grant | n/a |
+| `report.akbCategory.index` | AKB по категории | auto | grant | n/a |
+| `report.debt.index` | Дебиторская задолженность | auto | grant | grant |
+| `report.inventory.index` | Инвентарь | auto | grant | n/a |
 | `report.inventory.scan` | Inventory scan | auto | grant | n/a |
 | `report.bonus.index` | Bonus detail | auto | grant | n/a |
 | `report.summaryBonus.index` | Bonus summary | auto | grant | n/a |
 | `report.bonusSale.index` | Bonus-sale | auto | grant | n/a |
-| `report.plan.index` | Plan | auto | grant | grant |
+| `report.plan.index` | План | auto | grant | grant |
 | `report.stock.index` | Recommended stock | auto | grant | n/a |
-| `report.classification.index` | Client classification | auto | grant | n/a |
+| `report.classification.index` | Classification клиентов | auto | grant | n/a |
 | `report.planProduct.index` | Plan by product | auto | grant | n/a |
-| `report.movement.index` | Inter-filial movement | auto | grant | n/a |
-| `report.purchase.index` | Receipts | auto | grant | n/a |
-| `report.photo.index` | Photo reports | auto | grant | n/a |
+| `report.movement.index` | Межфилиальное движение | auto | grant | n/a |
+| `report.purchase.index` | Поступления | auto | grant | n/a |
+| `report.photo.index` | Photo-отчёты | auto | grant | n/a |
 | `report.clientData.index` | Client base | auto | grant | grant |
-| `report.agent.index` | Agent report | auto | grant | n/a |
-| `report.agentVisit.index` | Visit report | auto | grant | n/a |
+| `report.agent.index` | Agent-отчёт | auto | grant | n/a |
+| `report.agentVisit.index` | Visit-отчёт | auto | grant | n/a |
 | `report.pivotInventory.index` | Inventory pivot | auto | grant | n/a |
 | `report.pivotInventory.dashboard` | Inventory dashboard | auto | grant | n/a |
-| `report.planning.index` | Agent planning | auto | grant | n/a |
+| `report.planning.index` | Agent-планирование | auto | grant | n/a |
 | `report.shipper.index` | Supplier turnover | auto | grant | n/a |
-| `report.material.index` | Material report | auto | grant | n/a |
+| `report.material.index` | Material-отчёт | auto | grant | n/a |
 | `report.kpi.index` | KPI | auto | grant | n/a |
-| `report.analyzeAkb.index` | AKB comparative analysis | auto | grant | n/a |
+| `report.analyzeAkb.index` | AKB сравнительный анализ | auto | grant | n/a |
 | `report.nmedov.index` | NMEDOV | auto | grant | n/a |
 | `directory.region.*` | Regions CRUD | auto | grant | grant |
 | `directory.territory.*` | Territories CRUD | auto | grant | grant |
@@ -218,7 +218,7 @@ Operation strings sourced from `AccessManager::$accesses` (the canonical catalog
 | `directory.clientClass.*` | Client classes | auto | grant | grant |
 | `directory.currency.*` | Currencies | auto | grant | n/a |
 | `directory.inventoryType.*` | Inventory types | auto | grant | n/a |
-| `directory.photoReportCategory.*` | Photo categories | auto | grant | n/a |
+| `directory.photoReportCategory.*` | Photo-категории | auto | grant | n/a |
 | `directory.priceType.*` | Price types | auto | grant | n/a |
 | `directory.priceType.setPrices` | Set price values | auto | grant | n/a |
 | `directory.priceType.getPrices` | View prices | auto | grant | grant |
@@ -276,52 +276,52 @@ Operation strings sourced from `AccessManager::$accesses` (the canonical catalog
 | `pivot.purchase.index` | Purchase pivot | auto | grant | n/a |
 | `pivot.akb.index` | AKB pivot | auto | grant | n/a |
 
-Notes:
+Заметки:
 
-- "auto" = `AccessManager::hasAccess` short-circuits to `true` for admins.
-- "grant" = the role can be granted via `cs_access_role` (apply to everyone with that role) or `cs_access_user` (override for a specific user). Per-user grants override role grants on conflict because they're loaded second.
-- "n/a" = the operator role is rarely granted these in practice. Operators in sd-cs are intentionally narrow — they mostly do dashboard/sell/stock/debt views and basic directory lookups. Anything operator-feasible is marked "grant"; anything that's a manager-and-above pattern is marked "n/a".
-- Action wildcards like `directory.region.*` cover `index`, `create`, `update`, `delete` separately — each is a distinct row in `AccessManager::$accesses` and the grant is per-action, not per-controller.
+- "auto" = `AccessManager::hasAccess` short-circuit’ит на `true` для админов.
+- "grant" = роль может быть выдана через `cs_access_role` (применяется ко всем с этой ролью) или `cs_access_user` (override для конкретного пользователя). Per-user гранты переопределяют role-гранты при конфликте, потому что загружаются вторыми.
+- "n/a" = operator-роли редко выдаётся это на практике. Operator’ы в sd-cs намеренно узкие — они в основном делают dashboard/sell/stock/debt-views и базовые directory-lookups. Что operator-feasible помечено "grant"; что — manager-and-above паттерн — помечено "n/a".
+- Action-wildcards вроде `directory.region.*` покрывают `index`, `create`, `update`, `delete` отдельно — каждое — отдельная строка в `AccessManager::$accesses`, и грант per-action, не per-controller.
 
 ## Gotchas
 
-### 1. `allowedActions` bypasses the permission check entirely
+### 1. `allowedActions` полностью обходит permission-проверку
 
-This is by far the biggest landmine. Every report controller has an `allowedActions = [...]` array, and **any action in that list skips `hasAccess`** (see `Controller::beforeAction`). For example, `SellController` exposes `getData`, `export`, etc. as allowedActions, so a user without `report.sell.index` grant could still call `/report/sell/getData` if they know the URL — only session authentication is enforced for these endpoints.
+Это с большим отрывом самая большая мина. Каждый report-контроллер имеет массив `allowedActions = [...]`, и **любой action в этом списке пропускает `hasAccess`** (см. `Controller::beforeAction`). Например, `SellController` экспонирует `getData`, `export` и т. д. как allowedActions, так что пользователь без гранта `report.sell.index` всё равно мог бы вызвать `/report/sell/getData`, если знает URL — для этих endpoint’ов enforce’ится только session-аутентификация.
 
-Where this matters: any audit asking "can role X export sales?" must check **session access + filial filtering inside the action body**, not just the role's grant for `report.sell.index`. Several controllers (`Akb`, `Photo`, `PlanProduct`) add explicit `if (!Yii::app()->user->isAdmin())` checks inside the action to filter by filial — others do not.
+Где это важно: любой аудит, спрашивающий «может ли роль X экспортировать sales?», должен проверить **session access + filial-фильтрацию внутри тела action**, не только role grant для `report.sell.index`. Несколько контроллеров (`Akb`, `Photo`, `PlanProduct`) добавляют явные проверки `if (!Yii::app()->user->isAdmin())` внутри action для фильтрации по филиалу — другие нет.
 
-### 2. No `Access::check` calls in controllers
+### 2. Нет вызовов `Access::check` в контроллерах
 
-Unlike sd-billing, there are **zero `Access::check` calls** in sd-cs controllers. The entire permission gate runs in `Controller::beforeAction` based on URL routing. So:
+В отличие от sd-billing, в контроллерах sd-cs **ноль вызовов `Access::check`**. Весь permission gate работает в `Controller::beforeAction` на основе URL-роутинга. Так что:
 
-- You can't grep `Access::check` to find protected actions.
-- The list of "what's protected" = the route-derived `<module>.<controller>.<action>` minus `allowedActions` minus admin-bypass.
-- Inline permission checks for fine-grained operations (e.g. "can this manager export to Excel?") don't exist in sd-cs the way they do in sd-billing.
+- Вы не можете grep’нуть `Access::check` для поиска защищённых actions.
+- Список «что защищено» = route-derived `<module>.<controller>.<action>` минус `allowedActions` минус admin-bypass.
+- Inline permission-проверки для fine-grained операций (например, «может ли этот менеджер экспортировать в Excel?») не существуют в sd-cs так, как в sd-billing.
 
-### 3. Admin can't be assigned via the user form
+### 3. Admin нельзя назначить через user-форму
 
-`User::rules()` restricts the `role` field to `array_keys(getRoles())` (which is `[2, 3]`) plus `[1]` only if the editing user already has role 1. So:
+`User::rules()` ограничивает поле `role` `array_keys(getRoles())` (что — `[2, 3]`) плюс `[1]`, только если редактирующий пользователь уже имеет роль 1. Так что:
 
-- A new admin can only be created by another admin.
-- The dropdown for Manager and Operator users will not include the Admin option.
-- There's no UI flow to "promote a manager to admin" — it requires direct DB write or being already-admin.
+- Новый admin может быть создан только другим admin’ом.
+- Dropdown для Manager- и Operator-пользователей не будет включать опцию Admin.
+- Нет UI-flow для «промоутить менеджера в admin» — это требует прямой DB-write или быть-уже-admin’ом.
 
-### 4. Filial mirroring is one-way and partially destructive
+### 4. Filial-зеркалирование one-way и частично деструктивно
 
-When a user is saved with new filial assignments (or a changed login, or a new password, or `dealerChanged = true`), `User::beforeSave` walks the user's `UserFilial` list and:
+Когда пользователь сохраняется с новыми filial-назначениями (или изменённым login, или новым паролем, или `dealerChanged = true`), `User::beforeSave` обходит список `UserFilial` пользователя и:
 
-- Creates a filial-side `cs_user` row with `cs3_<login>` if it doesn't exist.
-- Updates `LOGIN`, `pass`, possibly `NAME` on the filial side.
-- For managers (`role == ROLE_MANAGER`), also creates a `StructureFilial` row with `ROLE = 9`.
+- Создаёт filial-side `cs_user`-строку с `cs3_<login>`, если она не существует.
+- Обновляет `LOGIN`, `pass`, возможно `NAME` на filial-стороне.
+- Для менеджеров (`role == ROLE_MANAGER`) также создаёт строку `StructureFilial` с `ROLE = 9`.
 
-**Removing a `cs_user_filial` row does not remove the filial-side `cs3_<login>` user.** It stays as an orphan. To clean up filial-side users, you have to delete them in the filial database directly.
+**Удаление строки `cs_user_filial` не удаляет filial-side `cs3_<login>` пользователя.** Он остаётся как orphan. Чтобы очистить filial-side пользователей, надо удалять их в filial-БД напрямую.
 
-Also: if `Yii::app()->params['allAsManager'] == true`, **every** newly-created filial-side mirror gets `ROLE = 9` regardless of `filial_role`. This is a tenant-level config flag that overrides the per-user `filial_role` choice. Watch out when troubleshooting "why is this operator a manager in the filial".
+Также: если `Yii::app()->params['allAsManager'] == true`, **каждый** новосозданный filial-side зеркальный пользователь получает `ROLE = 9` независимо от `filial_role`. Это tenant-level config-флаг, переопределяющий per-user `filial_role` выбор. Будьте внимательны при отладке «почему этот оператор — менеджер в филиале».
 
-### 5. Per-user grants override per-role grants — silently
+### 5. Per-user гранты переопределяют per-role гранты — молча
 
-In `AccessManager::hasAccess`:
+В `AccessManager::hasAccess`:
 
 ```php
 foreach ($models as $model) {
@@ -335,42 +335,42 @@ foreach ($models as $model) {
 }
 ```
 
-The role grants are loaded first, then user grants. They share the same `$_access` array keyed by operation name. So a user grant with `access = 0` will **revoke** what the role grant gave. There is no UI indication that a user is having a role grant overridden — you have to query `cs_access_user` directly. When debugging "why doesn't this manager see X?", check `cs_access_user` for explicit deny rows before assuming the role grant is missing.
+Role-гранты загружаются первыми, затем user-гранты. Они делят тот же массив `$_access`, ключеваемый operation-именем. Так что user-грант с `access = 0` **отзовёт** то, что выдал role-грант. Нет UI-индикации, что у пользователя role-грант переопределён — надо запрашивать `cs_access_user` напрямую. При отладке «почему этот менеджер не видит X?» проверьте `cs_access_user` на явные deny-строки перед тем как предположить, что role-грант отсутствует.
 
-### 6. Operation strings are case-sensitive
+### 6. Operation-строки case-sensitive
 
-`hasAccess($access)` does a strict array key lookup. `report.sell.index` is **not** the same as `report.Sell.index`. The static `$accesses` catalogue is the canonical casing — `priceType`, `clientCategory`, `productCatGroup` etc. are camelCase, while `report.sell.index` and `directory.region.create` are lowercase. The route derivation uses whatever the controller is named (typically PascalCase mapped to camelCase URL), so make sure to match the existing convention when adding a new controller.
+`hasAccess($access)` делает strict array-key lookup. `report.sell.index` — **не** то же, что `report.Sell.index`. Статический каталог `$accesses` — каноническая casing — `priceType`, `clientCategory`, `productCatGroup` и т. д. — camelCase, тогда как `report.sell.index` и `directory.region.create` — lowercase. Route-derivation использует то, как назван контроллер (обычно PascalCase, маппится в camelCase URL), так что убедитесь, что соответствуете существующей конвенции при добавлении нового контроллера.
 
-### 7. `directory.adtAudit`, `directory.adtBrand` etc. have no `.delete`
+### 7. У `directory.adtAudit`, `directory.adtBrand` и т. д. нет `.delete`
 
-The static catalogue commented out the `delete` operations for most ADT and many directory entities:
+Статический каталог закомментировал операции `delete` для большинства ADT и многих directory-сущностей:
 
 ```php
 // 'directory.adtAudit.delete' => 'Удалить',
 ```
 
-Translation: there is **no permission string for deleting these directory entries**. If a controller tries to call `actionDelete`, the access check will resolve `directory.adtAudit.delete`, and since that key doesn't exist in the catalogue, it will fail closed for non-admins (the `_access` array won't have an entry, so `!empty(...)` is false). Admins still bypass.
+Перевод: **нет permission-строки для удаления этих directory-записей**. Если контроллер пытается вызвать `actionDelete`, access-проверка resolve’ит `directory.adtAudit.delete`, и поскольку этот ключ не существует в каталоге, она fail-closed для не-админов (массив `_access` не будет иметь записи, так что `!empty(...)` — false). Админы всё равно обходят.
 
-If you re-enable a delete action, you must add it to `$accesses` first, otherwise even admins-with-explicit-grants won't pass — only admin-bypass will.
+Если вы re-enable’ите delete-action, нужно сначала добавить его в `$accesses`, иначе даже admins-with-explicit-grants не пройдут — только admin-bypass.
 
-### 8. Filial-side `authassignment` writes happen at filial save, not user save
+### 8. Filial-side `authassignment` writes происходят при filial save, не user save
 
-`User::setFilialRole(FilialUser $filialUser, Filial $model)` is the function that populates `authassignment` in the filial DB. **It is called from `Filial::beforeSave`, not from `User::beforeSave`.** This means changing a user's `filial_role` from the HQ user form does not immediately re-populate `authassignment` — the filial DB sees the new role on `tbl_user.ROLE`, but the `authassignment` rows still reflect the old role until the next time the filial entity is saved.
+`User::setFilialRole(FilialUser $filialUser, Filial $model)` — функция, которая заполняет `authassignment` в filial-БД. **Она вызывается из `Filial::beforeSave`, не из `User::beforeSave`.** Это означает, что смена `filial_role` пользователя из HQ user-формы не сразу re-popula’ет `authassignment` — filial-БД видит новую роль на `tbl_user.ROLE`, но строки `authassignment` всё ещё отражают старую роль, пока кто-то не тронет filial-сущность.
 
-Concretely: if you change a user's `filial_role` from 5 to 9 in HQ, the filial-side `tbl_user.ROLE` becomes 9 but the user keeps `role.operator` operations in `authassignment` until someone touches the filial record. Refresh by editing the filial in HQ and saving (no changes required).
+Конкретно: если вы меняете `filial_role` пользователя с 5 на 9 в HQ, filial-side `tbl_user.ROLE` становится 9, но у пользователя остаются операции `role.operator` в `authassignment`, пока кто-то не отредактирует filial-запись. Обновите, отредактировав филиал в HQ и сохранив (изменения не требуются).
 
-### 9. `redPriceTypes()` admin bypass leaves settings unread for admin
+### 9. `redPriceTypes()` admin-bypass оставляет settings непрочитанными для admin
 
-`User::redPriceTypes()` returns an empty array for admins (`if (!Yii::app()->user->isAdmin()) { ... read user settings ... }`) and the actual `price_types` setting otherwise. So:
+`User::redPriceTypes()` возвращает пустой массив для админов (`if (!Yii::app()->user->isAdmin()) { ... read user settings ... }`) и фактическую настройку `price_types` иначе. Так что:
 
-- An admin user's per-user `settings.price_types` is never read by this code path.
-- If you store other per-user settings as a sibling key in `settings`, beware: anywhere using a similar admin-skip pattern, admins will get defaults instead of their stored settings.
+- Per-user `settings.price_types` admin-пользователя никогда не читается этим code-path’ом.
+- Если вы храните другие per-user-settings как sibling-ключ в `settings`, остерегайтесь: везде, использующем подобный admin-skip паттерн, админы получат defaults вместо своих сохранённых settings.
 
-## See also
+## См. также
 
-- [/docs/sd-cs/modules/user](/docs/sd-cs/modules/user) — the user management UI, filial assignment form, and password reset flow.
-- [/docs/sd-cs/multi-db](/docs/sd-cs/multi-db) — how `setFilial($prefix)` routes queries between HQ and filial databases, and what gets mirrored where.
-- [/docs/sd-cs/architecture](/docs/sd-cs/architecture) — overall structure of HQ vs filial, the `cs_*` table family vs filial-side `tbl_*` family.
-- [/docs/security/rbac](/docs/security/rbac) — cross-project RBAC overview.
-- [/docs/security/data-isolation](/docs/security/data-isolation) — country/dealer/filial scoping interactions across sd-main, sd-billing, and sd-cs.
-- [/docs/security/sd-billing-rbac](/docs/security/sd-billing-rbac) — sibling RBAC reference for the billing project.
+- [/docs/sd-cs/modules/user](/docs/sd-cs/modules/user) — UI управления пользователями, форма filial-assignment и flow сброса пароля.
+- [/docs/sd-cs/multi-db](/docs/sd-cs/multi-db) — как `setFilial($prefix)` маршрутизирует запросы между HQ и filial-БД, и что зеркалится где.
+- [/docs/sd-cs/architecture](/docs/sd-cs/architecture) — общая структура HQ vs filial, семейство таблиц `cs_*` vs filial-side `tbl_*`.
+- [/docs/security/rbac](/docs/security/rbac) — cross-project RBAC-обзор.
+- [/docs/security/data-isolation](/docs/security/data-isolation) — country/dealer/filial-scoping взаимодействия по sd-main, sd-billing и sd-cs.
+- [/docs/security/sd-billing-rbac](/docs/security/sd-billing-rbac) — sibling RBAC-справочник для billing-проекта.

@@ -1,99 +1,99 @@
 ---
 sidebar_position: 2
-title: dbservice module
+title: dbservice moduli
 audience: [engineering, ops, sre]
-summary: DB maintenance and tenant-server health utilities. Lists every dealer's database/web-server registration alongside their last active subscription so ops can spot stuck records and stale tenants.
+summary: DB parvarish va ijarachi-server sog'ligi yordamchi vositalari. Operatsion guruh yopilib qolgan yozuvlar va eski ijarachilarni ko'rishlari uchun har bir dilerning ma'lumotlar bazasi/web-server ro'yxatdan o'tkazilishini ularning oxirgi faol obunalari bilan birga ro'yxatlaydi.
 topics: [sd-billing, dbservice, ops, maintenance, server-health]
 ---
 
-# sd-billing `dbservice` module
+# sd-billing `dbservice` moduli
 
-The `dbservice` module is the operations console for sd-billing's view of the SD-app server fleet. Every dealer (`d0_diler`) has a paired row in `d0_server` describing where their MySQL database and web frontend live, which branch is deployed, and the last health check result. This module surfaces that data joined to the dealer's most recent active subscription so the ops team can see at a glance which tenants are deployed but unsubscribed, subscribed but unreachable, or in any other broken combination.
+`dbservice` moduli — sd-billing'ning SD-app server parkiga qarashi uchun operatsion konsol. Har bir diler (`d0_diler`) ning `d0_server` da juftlangan qatori bor, u ularning MySQL ma'lumotlar bazasi va veb frontendi qayerda yashashini, qaysi shox joylashtirilganini va oxirgi sog'liq tekshiruvi natijasini tasvirlaydi. Bu modul shu ma'lumotlarni dilerning eng so'nggi faol obunasi bilan birlashtirib ko'rsatadi, shuning uchun operatsion guruh bir qarashda qaysi ijarachilar joylashtirilgan lekin obunasiz, obuna qilingan lekin yetib bo'lmaydigan yoki boshqa har qanday buzilgan kombinatsiyada ekanini ko'rishi mumkin.
 
-Despite the name, this module does not run destructive jobs in-page. The single non-trivial action is a read query. Bulk DB fixes and ad-hoc migrations live in the `protected/commands/` cron commands and the `api/MaintenanceController`, not here. Use this module to **see** what needs fixing; use the cron or the maintenance endpoints to **do** the fixing.
+Nomiga qaramay, bu modul sahifada buzg'unchi ishlarni bajarmaydi. Yagona ahamiyatsiz bo'lmagan amal — bu o'qish so'rovi. Ommaviy DB tuzatishlari va ad-hoc migratsiyalar bu yerda emas, `protected/commands/` cron buyruqlari va `api/MaintenanceController` da yashaydi. Tuzatish kerak bo'lgan narsani **ko'rish** uchun bu moduldan foydalaning; **tuzatish** uchun cron yoki parvarish endpointlaridan foydalaning.
 
-## Key features
+## Asosiy xususiyatlar
 
-| Feature | What it does | Owner role(s) |
+| Xususiyat | Nima qiladi | Egasi bo'lgan rol(lar) |
 |---|---|---|
-| Server registry view | Renders a server-list page joining `d0_server` with `d0_diler` and the dealer's last `d0_subscription.ACTIVE_TO` | admin, ops |
-| Last-active filter | Filters out tenants whose last subscription expired before the date cutoff (helps surface stale servers) | admin, ops |
-| Read-only by design | No CREATE/UPDATE/DELETE endpoints — edits happen through the dashboard or direct DB intervention | n/a |
+| Server reestri ko'rinishi | `d0_server` ni `d0_diler` va dilerning oxirgi `d0_subscription.ACTIVE_TO` bilan birlashtiruvchi server ro'yxati sahifasini render qiladi | admin, ops |
+| Oxirgi-faol filtri | Oxirgi obunasi sana chekkasidan oldin tugagan ijarachilarni filtrlash (eski serverlarni paydo qilishga yordam beradi) | admin, ops |
+| Loyihaviy faqat-o'qish | CREATE/UPDATE/DELETE endpointlari yo'q — tahrirlash panel orqali yoki to'g'ridan-to'g'ri DB aralashuvi orqali sodir bo'ladi | n/a |
 
-## Folder
+## Katalog
 
 ```
 protected/modules/dbservice/
   DbserviceModule.php
   controllers/
-    ServiceController.php       (2 actions: index, list)
+    ServiceController.php       (2 amal: index, list)
   actions/
     service/
-      ListAction.php            # JSON data for the list view
+      ListAction.php            # ro'yxat ko'rinishi uchun JSON ma'lumoti
   views/
     service/
       index.php
 ```
 
-## Controllers
+## Kontrollerlar
 
-| Controller | Purpose | Actions | Auth |
+| Kontroller | Maqsadi | Amallar | Avtorizatsiya |
 |---|---|---|---|
-| `ServiceController` | Server fleet visibility | `index` (render view), `list` (delegated to `ListAction`) | `Access::check('operation.server.index', Access::SHOW)` on `index`; `ListAction` calls `authorize([], ['operation.server.index', Access::SHOW])` |
+| `ServiceController` | Server parki ko'rinishi | `index` (ko'rinishni render qilish), `list` (`ListAction` ga delegatsiya) | `index` da `Access::check('operation.server.index', Access::SHOW)`; `ListAction` `authorize([], ['operation.server.index', Access::SHOW])` ni chaqiradi |
 
 ### `ServiceController::actionIndex`
 
-| Method | Permission gate | What it does |
+| Metod | Ruxsat darvozasi | Nima qiladi |
 |---|---|---|
-| GET | `operation.server.index` SHOW | Renders `views/service/index.php` — a server-list page that fetches its data from the `list` action |
+| GET | `operation.server.index` SHOW | `views/service/index.php` ni render qiladi — `list` amalidan ma'lumotlarni oladigan server ro'yxati sahifasi |
 
-### `ServiceController::list` (delegates to `ListAction`)
+### `ServiceController::list` (`ListAction` ga delegatsiya qiladi)
 
-| Method | Permission gate | What it does |
+| Metod | Ruxsat darvozasi | Nima qiladi |
 |---|---|---|
-| GET | `operation.server.index` SHOW | Returns JSON rows joining `d0_server` with `d0_diler` and the dealer's last active subscription |
+| GET | `operation.server.index` SHOW | `d0_server` ni `d0_diler` va dilerning oxirgi faol obunasi bilan birlashtiruvchi JSON qatorlarini qaytaradi |
 
-Returned columns:
+Qaytariladigan ustunlar:
 
-| Column | Source | Meaning |
+| Ustun | Manba | Ma'nosi |
 |---|---|---|
-| `id` | `d0_server.id` | Server registration id |
-| `name` | `d0_diler.NAME` | Dealer display name |
-| `host` | `d0_diler.HOST` | Internal host alias (used for SMS callbacks and notify cron) |
-| `diler_id` | `d0_server.diler_id` | FK to `d0_diler.ID` |
-| `db_name`, `db_user`, `db_server` | `d0_server` | MySQL connection target |
-| `status`, `status_code` | `d0_server` | Last health check result |
-| `domain` | `d0_diler.DOMAIN` | Public SD-app URL |
-| `web_server`, `web_branch` | `d0_server` | Frontend host and deployed git branch |
-| `created` | `d0_diler.CREATED_AT` | Dealer onboarding date |
-| `dstatus` | `d0_diler.STATUS` | 10 = active, 20 = deleted, 30 = archive |
-| `last_sub` | `MAX(d0_subscription.ACTIVE_TO)` where `IS_DELETED = 0` | Latest subscription expiry |
+| `id` | `d0_server.id` | Server ro'yxatga olish id |
+| `name` | `d0_diler.NAME` | Dilerning ko'rsatiladigan nomi |
+| `host` | `d0_diler.HOST` | Ichki host taxallusi (SMS qayta chaqiruvi va notify cron uchun ishlatiladi) |
+| `diler_id` | `d0_server.diler_id` | `d0_diler.ID` ga FK |
+| `db_name`, `db_user`, `db_server` | `d0_server` | MySQL ulanish maqsadi |
+| `status`, `status_code` | `d0_server` | Oxirgi sog'liq tekshiruvi natijasi |
+| `domain` | `d0_diler.DOMAIN` | Ommaviy SD-app URL |
+| `web_server`, `web_branch` | `d0_server` | Frontend hosti va joylashtirilgan git shoxi |
+| `created` | `d0_diler.CREATED_AT` | Diler onboarding sanasi |
+| `dstatus` | `d0_diler.STATUS` | 10 = faol, 20 = o'chirilgan, 30 = arxiv |
+| `last_sub` | `MAX(d0_subscription.ACTIVE_TO)` `IS_DELETED = 0` bo'lganida | Oxirgi obuna tugashi |
 
-### Optional `date` filter
+### Ixtiyoriy `date` filtri
 
-`ListAction::run` accepts `?date=MM/DD/YYYY` via `getSearchParams()`. When present and valid (`DateHelper::validateDate`), it normalizes to the **last day** of that month (`date('Y-m-t', strtotime($date))`) and adds `HAVING last_sub <= :last_sub` to the query. The intent: "show me tenants whose subscription expired on or before end-of-month X" — that is, tenants you can probably decommission.
+`ListAction::run` `getSearchParams()` orqali `?date=MM/DD/YYYY` ni qabul qiladi. Mavjud va to'g'ri bo'lsa (`DateHelper::validateDate`), uni o'sha oyning **oxirgi kuni** ga normallashtiradi (`date('Y-m-t', strtotime($date))`) va so'rovga `HAVING last_sub <= :last_sub` ni qo'shadi. Niyat: "menga obunasi X oyining oxiri yoki undan oldin tugagan ijarachilarni ko'rsat" — ya'ni, ehtimol, ekspluatatsiyadan chiqarish mumkin bo'lgan ijarachilar.
 
-Note that the action emits `AND HAVING ...` with the `AND` prefix, which is fine because the outer `WHERE s.ID` is always present, but `HAVING` belongs after `GROUP BY` in standard SQL — the current query has neither a `GROUP BY` nor a true aggregate. The condition works because MySQL accepts `HAVING` after `WHERE` even without grouping, but the construction is fragile.
+Amal `AND HAVING ...` ni `AND` prefiksi bilan chiqarganligini eslang, bu yaxshi, chunki tashqi `WHERE s.ID` har doim mavjud, lekin standart SQL da `HAVING` `GROUP BY` dan keyin keladi — joriy so'rovda na `GROUP BY` na haqiqiy yig'ma yo'q. Shart ishlaydi, chunki MySQL guruhlashsiz ham `WHERE` dan keyin `HAVING` ni qabul qiladi, lekin konstruksiya mo'rt.
 
-## Cross-module touchpoints
+## Boshqa modullar bilan aloqa nuqtalari
 
-- **`d0_server`** is written by the SD-app onboarding pipeline (out-of-band of sd-billing) and by the `api/HostController` server-status callback from each tenant. See [sd-billing api module](./api.md).
-- **`d0_subscription`** is owned by the `operation` module and the cron-based settlement command. The "last active subscription" join here is the authoritative answer to "is this tenant currently paying?".
-- **`api/MaintenanceController`** is where destructive cleanup lives (orphaned records, stale tokens, log truncation). It is gated by a hard-coded TOKEN and runs via cron. This module is the read-side counterpart.
-- **`dashboard` module** has its own server-status widgets — they share the underlying `d0_server` table but render differently. Use `dbservice` for the engineering view; use `dashboard` for the operations dashboard.
+- **`d0_server`** SD-app onboarding quvurli yo'li (sd-billing dan tashqarida) tomonidan va har bir ijarachidan `api/HostController` server-status qayta chaqiruvi tomonidan yoziladi. [sd-billing api moduli](./api.md) ga qarang.
+- **`d0_subscription`** `operation` moduli va cron asosidagi hisob-kitob buyrug'iga tegishli. Bu yerdagi "oxirgi faol obuna" birlashtirishi "bu ijarachi hozir to'layapti mi?" savoliga ishonchli javobdir.
+- **`api/MaintenanceController`** — buzg'unchi tozalash (yetim yozuvlar, eski tokenlar, log qisqartirish) joyi. U qattiq kodlangan TOKEN tomonidan darvozalanadi va cron orqali ishlaydi. Bu modul — o'qish-tomon hamkasbi.
+- **`dashboard` moduli** o'zining server-status vidjetlariga ega — ular asosiy `d0_server` jadvalini baham ko'radi lekin boshqacha render qiladi. Muhandislik ko'rinishi uchun `dbservice` dan foydalaning; operatsion panel uchun `dashboard` dan foydalaning.
 
-## Gotchas
+## Tuzoqlar
 
-- **Read-only is not a guarantee — it is a convention.** The module name suggests "DB service" which historically included destructive helpers. If a future action is added, ensure it goes through `Access::check` with the appropriate bit (CREATE/UPDATE/DELETE), not just SHOW.
-- **The `HAVING` clause without `GROUP BY` is brittle.** MySQL allows it but a stricter `ANSI` mode or a switch to PostgreSQL would break the date filter. If you touch this query, convert to `WHERE` or add an explicit `GROUP BY s.id`.
-- **No pagination.** The page renders every row in `d0_server`. For installations with thousands of tenants the page will be slow; the existing date filter is the only way to narrow the result set.
-- **The view does not include unsubscribed tenants by default.** If a dealer has zero subscription rows, `MAX(ACTIVE_TO)` returns `NULL` and the `HAVING last_sub <= :date` filter excludes them. Drop the filter to see tenants who never subscribed.
-- **`status_code` semantics live in the SD-app, not here.** The integer code is set by the tenant's own status push to `api/host`. Decoding it requires cross-referencing the SD-app source.
-- **No destructive operation lives in this module today, but the access key `operation.server.index` exists in `d0_access_operations`.** Granting it to non-admins reveals every tenant's DB credentials in the JSON response. Treat the SHOW bit on this key as effectively admin-level.
+- **Faqat-o'qish kafolat emas — bu konventsiya.** Modul nomi tarixiy buzg'unchi yordamchilarni o'z ichiga olgan "DB service" ni taklif qiladi. Agar kelajakda amal qo'shilsa, u faqat SHOW emas, tegishli bit (CREATE/UPDATE/DELETE) bilan `Access::check` orqali o'tishini ta'minlang.
+- **`GROUP BY` siz `HAVING` mo'rt.** MySQL bunga ruxsat beradi, lekin qattiqroq `ANSI` rejimi yoki PostgreSQL ga o'tish sana filtrini buzadi. Agar bu so'rovga tegsangiz, `WHERE` ga aylantiring yoki aniq `GROUP BY s.id` qo'shing.
+- **Sahifalash yo'q.** Sahifa `d0_server` dagi har bir qatorni render qiladi. Minglab ijarachilar bilan o'rnatishlar uchun sahifa sekin bo'ladi; mavjud sana filtri natijalar to'plamini qisqartirishning yagona yo'li.
+- **Ko'rinish standart bo'yicha obunasiz ijarachilarni o'z ichiga olmaydi.** Agar dilerda nol obuna qatori bo'lsa, `MAX(ACTIVE_TO)` `NULL` qaytaradi va `HAVING last_sub <= :date` filtri ularni chiqarib tashlaydi. Hech qachon obuna qilmagan ijarachilarni ko'rish uchun filtrni olib tashlang.
+- **`status_code` semantikasi SD-app da yashaydi, bu yerda emas.** Butun son kodi ijarachining o'z status itarishi orqali `api/host` ga o'rnatiladi. Dekodlash SD-app manbasini kross-havola qilishni talab qiladi.
+- **Bu modulda bugun buzg'unchi operatsiya yashamaydi, lekin `operation.server.index` kirish kaliti `d0_access_operations` da mavjud.** Uni admin bo'lmaganlarga berish JSON javobida har bir ijarachining DB ma'lumotlarini ochib beradi. Bu kalitdagi SHOW bitini samarali admin darajasidagi deb hisoblang.
 
-## See also
+## Shuningdek qarang
 
-- [api module](./api.md) — `HostController` server-status callback that writes `d0_server.status`
-- [Cron and settlement](../cron-and-settlement.md) — when subscription rows become inactive
-- [Domain model](../domain-model.md) — `d0_server` and `d0_diler` schema
-- Source: `protected/modules/dbservice/controllers/ServiceController.php` and `protected/modules/dbservice/actions/service/ListAction.php`
+- [api moduli](./api.md) — `d0_server.status` ni yozadigan `HostController` server-status qayta chaqiruvi
+- [Cron and settlement](../cron-and-settlement.md) — obuna qatorlari qachon nofaol bo'ladi
+- [Domain model](../domain-model.md) — `d0_server` va `d0_diler` sxemasi
+- Manba: `protected/modules/dbservice/controllers/ServiceController.php` va `protected/modules/dbservice/actions/service/ListAction.php`

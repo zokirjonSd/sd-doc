@@ -1,99 +1,99 @@
 ---
 sidebar_position: 4
-title: sms module
+title: модуль sms
 audience: [engineering, billing-ops, integrations]
-summary: SMS package catalog plus the purchased-package ledger that backs the dealer SMS quota system. Wraps Eskiz (UZ) and Mobizon (KZ) provider integrations and reconciles delivery receipts back into the per-package usage counter.
+summary: Каталог SMS-пакетов плюс журнал купленных пакетов, поддерживающий систему квот SMS для дилеров. Оборачивает интеграции с Eskiz (UZ) и Mobizon (KZ) и сверяет квитанции доставки обратно в счётчик использования на пакет.
 topics: [sd-billing, sms, eskiz, mobizon, dlr, quota]
 ---
 
-# sd-billing `sms` module
+# Модуль `sms` в sd-billing
 
-The `sms` module is the management UI for sd-billing's SMS quota system. Dealers buy bundles of SMS credits from a catalog of `SmsPackage` rows, the purchase produces an `SmsBoughtPackage` row that pins price and limit at purchase time, and as the SD-app sends messages those rows' `USED_LIMIT` counters increment based on delivery-receipts (DLRs) from the upstream provider.
+Модуль `sms` — это UI управления системой SMS-квот sd-billing. Дилеры покупают бандлы SMS-кредитов из каталога строк `SmsPackage`, покупка производит строку `SmsBoughtPackage`, которая фиксирует цену и лимит на момент покупки, и по мере того, как SD-app отправляет сообщения, счётчики `USED_LIMIT` этих строк инкрементируются на основе квитанций доставки (DLR) от вышестоящего провайдера.
 
-This module owns the catalog and the purchased-ledger CRUD. The actual send-and-DLR path lives in the `api/SmsController` (inbound webhooks from Eskiz/Mobizon) and `protected/components/Sms.php` (outbound provider client). Both are referenced below.
+Этот модуль владеет каталогом и CRUD журнала покупок. Фактический путь отправки и DLR живёт в `api/SmsController` (входящие вебхуки от Eskiz/Mobizon) и `protected/components/Sms.php` (исходящий клиент провайдера). Оба ссылаются ниже.
 
-## Key features
+## Ключевые возможности
 
-| Feature | What it does | Owner role(s) |
+| Возможность | Что делает | Роль(и) владельца |
 |---|---|---|
-| Package catalog CRUD | Create, edit, delete `SmsPackage` rows (name, currency, SMS limit, price) | role 3 admin |
-| Purchased-package ledger | List and soft-delete `SmsBoughtPackage` rows (one per dealer purchase) | role 3 admin |
-| Eskiz balance display | The catalog index page calls `Sms::userInfo()` and renders the live Eskiz account balance in the page header | role 3 admin |
-| Eskiz token caching | `Sms` component caches the bearer token to `upload/sms_token.txt` for 30 days; a cron rotates it at 08:00 daily | system |
-| Provider routing | UZ traffic → Eskiz (`notify.eskiz.uz`); KZ traffic → Mobizon (`api.mobizon.kz`) — chosen per-call based on dealer country, not by the dealer | engineering |
-| DLR reconciliation | `api/sms/callback` consumes DELIVERED status callbacks, decrements `SmsBoughtPackage.USED_LIMIT` against a `LIKE %dealer_id%` match | system |
+| CRUD каталога пакетов | Создать, редактировать, удалить строки `SmsPackage` (имя, валюта, лимит SMS, цена) | role 3 admin |
+| Журнал купленных пакетов | Перечислить и soft-удалить строки `SmsBoughtPackage` (одна на покупку дилера) | role 3 admin |
+| Отображение баланса Eskiz | Страница index каталога вызывает `Sms::userInfo()` и рендерит живой баланс аккаунта Eskiz в шапке страницы | role 3 admin |
+| Кеширование токена Eskiz | Компонент `Sms` кеширует bearer-токен в `upload/sms_token.txt` на 30 дней; крон ротатирует его в 08:00 ежедневно | system |
+| Маршрутизация провайдера | Трафик UZ → Eskiz (`notify.eskiz.uz`); трафик KZ → Mobizon (`api.mobizon.kz`) — выбирается на вызов на основе страны дилера, не самим дилером | engineering |
+| Сверка DLR | `api/sms/callback` потребляет колбэки статуса DELIVERED, декрементирует `SmsBoughtPackage.USED_LIMIT` против совпадения `LIKE %dealer_id%` | system |
 
-## Folder
+## Каталог
 
 ```
 protected/modules/sms/
   SmsModule.php
   controllers/
-    PackageController.php       (5 actions: index, returnAjaxForm, createAjax, updateAjax, delete)
-    BoughtController.php        (2 actions: index, delete)
+    PackageController.php       (5 действий: index, returnAjaxForm, createAjax, updateAjax, delete)
+    BoughtController.php        (2 действия: index, delete)
   models/
-    SmsPackage.php              # d0_sms_packages catalog
-    SmsBoughtPackage.php        # d0_sms_bought_packages purchased ledger
-    BoughtPackage.php           # legacy alias
+    SmsPackage.php              # каталог d0_sms_packages
+    SmsBoughtPackage.php        # купленный журнал d0_sms_bought_packages
+    BoughtPackage.php           # легаси алиас
   views/
-    package/                    # catalog UI (_form.php + index.php)
-    bought/                     # purchased ledger UI
+    package/                    # UI каталога (_form.php + index.php)
+    bought/                     # UI купленного журнала
 
-# elsewhere, but referenced:
+# в другом месте, но упомянуто:
 protected/components/
-  Sms.php                       # Eskiz / Mobizon provider client + token cache
+  Sms.php                       # клиент провайдера Eskiz / Mobizon + кеш токена
 protected/modules/api/controllers/
-  SmsController.php             # inbound DLR webhook (actionCallback) + outbound send proxies
+  SmsController.php             # входящий DLR-вебхук (actionCallback) + исходящие прокси отправки
 ```
 
-## Controllers
+## Контроллеры
 
-| Controller | Purpose | Actions | Auth |
+| Контроллер | Назначение | Действия | Авторизация |
 |---|---|---|---|
-| `PackageController` | Catalog CRUD for `SmsPackage` | `index`, `returnAjaxForm`, `createAjax`, `updateAjax`, `delete` | Yii `accessControl` filter; `roles => [3]` (admin) only on `index`. Other actions inherit the same allow rule via `accessRules()` |
-| `BoughtController` | Purchased-ledger management | `index`, `delete` | Same — `accessControl` with `roles => [3]` on `index` |
+| `PackageController` | CRUD каталога `SmsPackage` | `index`, `returnAjaxForm`, `createAjax`, `updateAjax`, `delete` | Yii фильтр `accessControl`; `roles => [3]` (admin) только на `index`. Другие действия наследуют то же allow-правило через `accessRules()` |
+| `BoughtController` | Управление купленным журналом | `index`, `delete` | То же — `accessControl` с `roles => [3]` на `index` |
 
-### `PackageController` actions
+### Действия `PackageController`
 
-| Action | Method | What it does |
+| Действие | Метод | Что делает |
 |---|---|---|
-| `actionIndex` | GET, POST | GET renders `views/package/index.php` with the package list, currencies filter, and the live Eskiz balance from `Sms::userInfo()`. POST with `name=delete` and `delete_id` soft-deletes one `SmsPackage` |
-| `actionReturnAjaxForm` | XHR | Returns the partial `_form.php` for create or update. With `update_id` set, loads the existing row; otherwise serves an empty new model |
-| `actionCreateAjax` | POST/XHR | Validates a new `SmsPackage`, stamps `CREATED_BY`, saves. Returns `{success: true, id}` or `{success: false, errors}` |
-| `actionUpdateAjax` | POST/XHR | Loads via `loadModel`, sets `UPDATED_BY`, saves. Same response shape |
-| `actionDelete` | POST | Bulk soft-delete: explodes `ids` CSV, calls `SmsPackage::deletePackage()` on each, redirects |
+| `actionIndex` | GET, POST | GET рендерит `views/package/index.php` со списком пакетов, фильтром валют и живым балансом Eskiz из `Sms::userInfo()`. POST с `name=delete` и `delete_id` soft-удаляет один `SmsPackage` |
+| `actionReturnAjaxForm` | XHR | Возвращает partial `_form.php` для создания или обновления. С заданным `update_id` загружает существующую строку; иначе сервит пустую новую модель |
+| `actionCreateAjax` | POST/XHR | Валидирует новый `SmsPackage`, штампует `CREATED_BY`, сохраняет. Возвращает `{success: true, id}` или `{success: false, errors}` |
+| `actionUpdateAjax` | POST/XHR | Загружает через `loadModel`, устанавливает `UPDATED_BY`, сохраняет. Та же форма ответа |
+| `actionDelete` | POST | Массовое soft-удаление: разбирает CSV `ids`, вызывает `SmsPackage::deletePackage()` на каждом, перенаправляет |
 
-The controller's `init()` calls `$this->ajaxCrudBehavior->register_Js_Css()` and the `behaviors()` map registers the standard sd-billing `AjaxCrudBehavior` against `SmsPackage` with form alias `_form` and 10 rows per page.
+`init()` контроллера вызывает `$this->ajaxCrudBehavior->register_Js_Css()`, а карта `behaviors()` регистрирует стандартный sd-billing `AjaxCrudBehavior` против `SmsPackage` с form-alias `_form` и 10 строками на страницу.
 
-### `BoughtController` actions
+### Действия `BoughtController`
 
-| Action | Method | What it does |
+| Действие | Метод | Что делает |
 |---|---|---|
-| `actionIndex` | GET, POST | GET renders the purchased ledger filtered by currency. POST with `name=delete` and `delete_id` soft-deletes one `SmsBoughtPackage` via `model->deletePackage()` |
-| `actionDelete` | POST | Bulk soft-delete from CSV `ids`, redirect to `redirect` POST field |
+| `actionIndex` | GET, POST | GET рендерит купленный журнал, отфильтрованный по валюте. POST с `name=delete` и `delete_id` soft-удаляет один `SmsBoughtPackage` через `model->deletePackage()` |
+| `actionDelete` | POST | Массовое soft-удаление из CSV `ids`, перенаправление на POST-поле `redirect` |
 
-## Provider integration
+## Интеграция провайдера
 
-`protected/components/Sms.php` is the outbound client. It exposes:
+`protected/components/Sms.php` — исходящий клиент. Он экспонирует:
 
-| Method | Provider | Endpoint | Auth |
+| Метод | Провайдер | Эндпоинт | Авторизация |
 |---|---|---|---|
 | `userInfo()` | Eskiz | `GET notify.eskiz.uz/api/auth/user` | `Authorization: Bearer :token:` |
-| `send($phone, $txt)` | Eskiz | `POST notify.eskiz.uz/api/message/sms/send` (from `4546`) | Bearer token |
-| `sendKz($phone, $txt)` | Mobizon | `POST api.mobizon.kz/service/Message/SendSmsMessage` | API key in URL |
-| `multy($messages, $host)` | Eskiz | `POST notify.eskiz.uz/api/message/sms/send-batch` (multi-recipient) | Bearer token |
-| `deleteToken()` | n/a | Removes the cached token file | n/a |
+| `send($phone, $txt)` | Eskiz | `POST notify.eskiz.uz/api/message/sms/send` (с `4546`) | Bearer-токен |
+| `sendKz($phone, $txt)` | Mobizon | `POST api.mobizon.kz/service/Message/SendSmsMessage` | API-ключ в URL |
+| `multy($messages, $host)` | Eskiz | `POST notify.eskiz.uz/api/message/sms/send-batch` (мульти-получатель) | Bearer-токен |
+| `deleteToken()` | n/a | Удаляет кешированный файл токена | n/a |
 
-The Eskiz token lives at `upload/sms_token.txt` and is refreshed on construction when missing. A cron job at 08:00 daily calls `deleteToken()` to force rotation before the 30-day expiry. Credentials are hard-coded constants in `Sms.php`:
+Токен Eskiz живёт в `upload/sms_token.txt` и обновляется при конструировании, если отсутствует. Cron-задача в 08:00 ежедневно вызывает `deleteToken()`, чтобы форсировать ротацию перед истечением 30 дней. Учётные данные — захардкоженные константы в `Sms.php`:
 
 ```
 const EMAIL    = "a.bozorov@gmail.com"
 const PASSWORD = ":redacted-eskiz-password:"
 ```
 
-The Mobizon API key is hard-coded in the `sendKz` method body. Both are flagged in [Security landmines](../security-landmines.md).
+API-ключ Mobizon захардкожен в теле метода `sendKz`. Оба отмечены в [Security landmines](../security-landmines.md).
 
-## Purchase, send, and DLR reconciliation
+## Покупка, отправка и сверка DLR
 
 ```mermaid
 sequenceDiagram
@@ -104,52 +104,52 @@ sequenceDiagram
   participant Eskiz as Eskiz / Mobizon
   participant Cb as api/sms/callback
 
-  Ops->>Pkg: createAjax (define catalog row)
-  Pkg-->>Ops: SmsPackage saved
+  Ops->>Pkg: createAjax (определить строку каталога)
+  Pkg-->>Ops: SmsPackage сохранён
 
-  Note over SD,Eskiz: dealer purchases a package
-  SD->>Bought: insert SmsBoughtPackage<br/>PACKAGE_ID, DEALERS, AMOUNT, SMS_LIMIT, USED_LIMIT=0
+  Note over SD,Eskiz: дилер покупает пакет
+  SD->>Bought: вставить SmsBoughtPackage<br/>PACKAGE_ID, DEALERS, AMOUNT, SMS_LIMIT, USED_LIMIT=0
 
-  Note over SD,Eskiz: dealer sends SMS
+  Note over SD,Eskiz: дилер отправляет SMS
   SD->>Eskiz: Sms.send phone txt
   Eskiz-->>SD: { status: 'waiting', id }
 
   Eskiz->>Cb: POST host, status:DELIVERED, sms_count
   Cb->>Bought: WHERE DEALERS LIKE %dealer_id% AND USED_LIMIT < SMS_LIMIT
-  loop drain sms_count across open packages
+  loop осушать sms_count по открытым пакетам
     Cb->>Bought: bought.USED_LIMIT += min sms_count, getLimit
   end
-  Cb->>SD: POST domain /sms/callback/item (forward DLR)
+  Cb->>SD: POST domain /sms/callback/item (переслать DLR)
 ```
 
-The DLR callback path:
+Путь колбэка DLR:
 
-1. `api/sms/callback` writes the raw payload to `log/sms-callback-all.json` for audit.
-2. Matches `host` to a `Diler` row.
-3. On `status: DELIVERED`, finds all the dealer's not-fully-consumed `SmsBoughtPackage` rows and drains the `sms_count` across them oldest-first.
-4. On `DELIVERED` or `REJECTED`, forwards the callback to the dealer's SD-app at `{DOMAIN}/sms/callback/item` for downstream processing.
+1. `api/sms/callback` пишет сырой payload в `log/sms-callback-all.json` для аудита.
+2. Сопоставляет `host` со строкой `Diler`.
+3. На `status: DELIVERED` находит все не-полностью-потреблённые строки `SmsBoughtPackage` дилера и осушает `sms_count` по ним от старых.
+4. На `DELIVERED` или `REJECTED` пересылает колбэк в SD-app дилера по `{DOMAIN}/sms/callback/item` для downstream обработки.
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-- **`api/sms/callback`** writes `SmsBoughtPackage.USED_LIMIT`. The `sms` module owns the model but the writes happen in the `api` module.
-- **`d0_diler.HOST`** is the lookup key for matching DLRs to dealers. Renaming a host without updating the SD-app's outbound callback URL silently breaks reconciliation.
-- **`Currency`** is the dropdown source on both the catalog and ledger pages — packages are priced in a specific currency and only purchases in that currency draw down the package.
-- **`operation` module** — purchases happen through the operation/dealer flow, which inserts the `SmsBoughtPackage` row. This module is the read-and-clean-up side.
+- **`api/sms/callback`** пишет `SmsBoughtPackage.USED_LIMIT`. Модуль `sms` владеет моделью, но записи происходят в модуле `api`.
+- **`d0_diler.HOST`** — ключ поиска для сопоставления DLR с дилерами. Переименование host'а без обновления исходящего URL колбэка SD-app тихо ломает сверку.
+- **`Currency`** — источник dropdown как на странице каталога, так и на странице журнала — пакеты ценятся в конкретной валюте, и только покупки в той валюте уменьшают пакет.
+- **Модуль `operation`** — покупки происходят через operation/dealer-поток, который вставляет строку `SmsBoughtPackage`. Этот модуль — сторона чтения и очистки.
 
-## Gotchas
+## Подводные камни
 
-- **The DEALERS column is a comma-separated string, matched with `LIKE %dealer_id%`.** A dealer with id `12` will match a bought package whose `DEALERS = "1,123,5"` (id 12 is not in it, but `12` is a substring of `123`). This is a known soft bug — wrap ids in commas (`,12,`) before matching to mitigate.
-- **Eskiz credentials are hard-coded.** `protected/components/Sms.php` ships with literal EMAIL/PASSWORD constants. Rotating them requires a redeploy. See [Security landmines](../security-landmines.md).
-- **Mobizon API key is in the URL.** `Sms::sendKz` builds the URL with `apiKey=...` inline. The key leaks into any HTTP debug log that records full URLs.
-- **`Sms::send` always sends `from: '4546'`.** No per-tenant nickname yet — every Uzbekistan SMS appears from `4546`. Adjust when registering custom nicknames with Eskiz.
-- **`actionIndex` of `PackageController` hits Eskiz on every render.** Slow Eskiz responses delay the page. There is a `deleteToken()` fallback if the token expired but no caching of the `userInfo` payload itself.
-- **`accessControl` `roles => [3]`** is the only authorization. There is no `Access::check('sms.package.index')` integration with the operation grid — adding sms permissions to non-admin roles requires extending the controller's `accessRules()`, not the access UI.
-- **`deletePackage()` is a soft delete.** Both models set `IS_DELETED = 1` instead of removing the row. List queries include `IS_DELETED = 0`; ad-hoc SQL must filter explicitly.
-- **DLR forwarding is fire-and-forget.** The forward to `{DOMAIN}/sms/callback/item` is a synchronous `Curl::run` whose response is discarded. SD-app downtime drops the DLR for the dealer side; the sd-billing counter still increments.
+- **Колонка DEALERS — это строка через запятую, сопоставляется через `LIKE %dealer_id%`.** Дилер с id `12` будет совпадать с купленным пакетом, у которого `DEALERS = "1,123,5"` (id 12 не в нём, но `12` — подстрока `123`). Это известный soft-баг — оборачивайте id в запятые (`,12,`) перед сопоставлением для митигации.
+- **Учётные данные Eskiz захардкожены.** `protected/components/Sms.php` поставляется с литеральными константами EMAIL/PASSWORD. Ротация требует переразвёртывания. См. [Security landmines](../security-landmines.md).
+- **API-ключ Mobizon в URL.** `Sms::sendKz` строит URL с `apiKey=...` inline. Ключ утекает в любой HTTP-debug лог, который записывает полные URL.
+- **`Sms::send` всегда отправляет `from: '4546'`.** Нет per-tenant nickname пока — каждая узбекская SMS появляется от `4546`. Подгоните при регистрации кастомных nickname в Eskiz.
+- **`actionIndex` `PackageController` бьёт Eskiz на каждом рендере.** Медленные ответы Eskiz задерживают страницу. Есть fallback `deleteToken()`, если токен истёк, но нет кеширования самого payload `userInfo`.
+- **`accessControl` `roles => [3]`** — единственная авторизация. Нет интеграции `Access::check('sms.package.index')` с сеткой operation — добавление sms-прав не-админ ролям требует расширения `accessRules()` контроллера, не UI доступа.
+- **`deletePackage()` — soft-удаление.** Обе модели устанавливают `IS_DELETED = 1` вместо удаления строки. Запросы списка включают `IS_DELETED = 0`; ad-hoc SQL должен фильтровать явно.
+- **Пересылка DLR — fire-and-forget.** Пересылка в `{DOMAIN}/sms/callback/item` — синхронный `Curl::run`, ответ которого отбрасывается. Простой SD-app сбрасывает DLR для стороны дилера; счётчик sd-billing всё равно инкрементируется.
 
-## See also
+## См. также
 
-- [api module](./api.md) — `SmsController::actionCallback` inbound DLR
-- [Cron and settlement](../cron-and-settlement.md) — 08:00 Eskiz token rotation
-- [Security landmines](../security-landmines.md) — hard-coded Eskiz and Mobizon credentials
-- Source: `protected/modules/sms/controllers/PackageController.php`, `protected/modules/sms/controllers/BoughtController.php`, `protected/components/Sms.php`
+- [модуль api](./api.md) — входящий DLR `SmsController::actionCallback`
+- [Cron and settlement](../cron-and-settlement.md) — ротация токена Eskiz в 08:00
+- [Security landmines](../security-landmines.md) — захардкоженные учётные данные Eskiz и Mobizon
+- Источник: `protected/modules/sms/controllers/PackageController.php`, `protected/modules/sms/controllers/BoughtController.php`, `protected/components/Sms.php`

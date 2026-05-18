@@ -1,78 +1,78 @@
 ---
-title: Payment lifecycle (sd-main)
+title: To'lov hayot sikli (sd-main)
 sidebar_position: 13
 audience: All
-summary: Two distinct payment lifecycles live in sd-main — PaymentDeliver (agent-collected payment, simple 3-state CONFIRM flag) and PaymentTransfer (inter-filial cash transfer, full 5-state machine). Different actors, different ledger effects.
+summary: sd-main da ikkita alohida to'lov hayot sikli mavjud — PaymentDeliver (agent tomonidan yig'ilgan to'lov, oddiy 3-holatli CONFIRM bayrog'i) va PaymentTransfer (filiallar aro pul o'tkazmasi, to'liq 5-holatli mashina). Turli aktorlar, hisobda turli ta'sirlar.
 topics: [concept, finance, payment]
 ---
 
-# Payment lifecycle (sd-main)
+# To'lov hayot sikli (sd-main)
 
-> **TL;DR** — sd-main runs **two independent payment state machines**:
+> **Qisqacha** — sd-main **ikkita mustaqil to'lov holat mashinasini** ishga tushiradi:
 >
-> 1. **PaymentDeliver** — what the field agent / expeditor collected from a client. `CONFIRM = 0 (pending) → 1 (accepted) → 2 (declined)`. The accountant in the office decides.
-> 2. **PaymentTransfer** — cash moving between filials. `1 (NEW) → 2 (PENDING) → 3 (ACCEPTED) | 4 (REJECTED) | 5 (CANCELLED)`. Two filials must agree.
+> 1. **PaymentDeliver** — dala agenti / ekspeditor mijozdan nima yig'di. `CONFIRM = 0 (pending) → 1 (accepted) → 2 (declined)`. Ofisdagi buxgalter hal qiladi.
+> 2. **PaymentTransfer** — filiallar o'rtasida harakatlanayotgan naqd pul. `1 (NEW) → 2 (PENDING) → 3 (ACCEPTED) | 4 (REJECTED) | 5 (CANCELLED)`. Ikkita filial kelishishi kerak.
 >
-> This page documents both. **Neither is the billing / online-payment subsystem** — those live in `modules/pay/*` (Click, Payme) and have their own provider-side states; they ultimately materialise as ClientTransaction rows, not as Payment-anything.
+> Bu sahifa ikkalasini hujjatlashtiradi. **Hech qaysi biri hisob-kitob / onlayn to'lov subtizimi emas** — bular `modules/pay/*` (Click, Payme) da yashaydi va o'zlarining provayder tomonidagi holatlariga ega; ular oxir-oqibat ClientTransaction qatorlari sifatida materiallashadi, Payment-biror narsa sifatida emas.
 
-## PaymentDeliver — agent-collected payment
+## PaymentDeliver — agent tomonidan yig'ilgan to'lov
 
-### Definition
+### Ta'rif
 
-A `PaymentDeliver` row is created when an agent (van-seller, expeditor, or pre-sale agent) collects cash or wire confirmation from a client at the outlet. It sits in `{{payment_deliver}}` and waits for an office-side accountant to *confirm* (turn it into a real `ClientTransaction`) or *decline* it.
+`PaymentDeliver` qatori agent (furgon-sotuvchi, ekspeditor yoki presell agenti) savdo nuqtasida mijozdan naqd pul yoki o'tkazma tasdig'ini yig'ganida yaratiladi. U `{{payment_deliver}}` da o'tiradi va ofis tomonidagi buxgalterning uni *tasdiqlashini* (haqiqiy `ClientTransaction` ga aylantirish) yoki *rad etishini* kutadi.
 
-Table: `{{payment_deliver}}`. Model: `PaymentDeliver.php`.
+Jadval: `{{payment_deliver}}`. Model: `PaymentDeliver.php`.
 
-Key columns: `ID, CLIENT_ID, ORDER_ID, SUMMA, CURRENCY, DATE, USER_ID, AGENT_ID, TRADE_ID, TERM, CONFIRM, COMMENT, CREATE_AT, UPDATE_AT`.
+Asosiy ustunlar: `ID, CLIENT_ID, ORDER_ID, SUMMA, CURRENCY, DATE, USER_ID, AGENT_ID, TRADE_ID, TERM, CONFIRM, COMMENT, CREATE_AT, UPDATE_AT`.
 
-There is **no enum class** for `CONFIRM` — the values are implied by code:
+`CONFIRM` uchun **enum klassi yo'q** — qiymatlar kod tomonidan nazarda tutilgan:
 
-| `CONFIRM` | Meaning |
+| `CONFIRM` | Ma'nosi |
 |---|---|
-| `0` | pending — agent submitted, accountant has not acted |
-| `1` | accepted — accountant approved, ClientTransaction posted |
-| `2` | declined — accountant rejected |
+| `0` | pending — agent yubordi, buxgalter harakat qilmadi |
+| `1` | accepted — buxgalter ma'qulladi, ClientTransaction qayd qilindi |
+| `2` | declined — buxgalter rad etdi |
 
-### State diagram
+### Holat diagrammasi
 
 ```mermaid
 stateDiagram-v2
-    [*] --> pending : agent submits\n(API v3/v4, or web form)
-    pending --> accepted : actionConfirm\n(accountant accepts)
-    pending --> declined : actionDeletePaymentDeliver\n(accountant rejects)
-    declined --> pending : actionRevert\n(undo decline)
+    [*] --> pending : agent yuboradi\n(API v3/v4, yoki veb shakl)
+    pending --> accepted : actionConfirm\n(buxgalter qabul qiladi)
+    pending --> declined : actionDeletePaymentDeliver\n(buxgalter rad etadi)
+    declined --> pending : actionRevert\n(rad etishni bekor qilish)
     accepted --> [*]
     declined --> [*]
 ```
 
-### Transitions
+### O'tishlar
 
-| From | → To | Trigger | Actor | Side-effects |
+| Dan | → Ga | Trigger | Aktor | Yon ta'sirlar |
 |---|---|---|---|---|
-| *(none)* | **pending (`CONFIRM=0`)** | Agent posts payment from mobile (api3 / api4) or new-payment web form | Agent / van-seller / expeditor / pre-seller (role 4 / TYPE_VANSEL / TYPE_SELLER / TYPE_EXPEDITOR) | New `PaymentDeliver` row. `CREATE_AT` stamped. Optional Telegram notification to the client (`PaymentDeliver::notifyClient` in `afterSave`). No `ClientTransaction` yet — the money is *claimed* but not *booked*. |
-| **pending** | **accepted (`CONFIRM=1`)** | `clients/finans/Confirm` action (`actionPayConfirm` style) — see `FinansController.php` ~ line 4236 | Cashier / accountant (RBAC `operation.clients.finansCreate`) | `CONFIRM = 1`, `SUMMA` and `CURRENCY` potentially overwritten with the accountant's corrected value, `UPDATE_BY` stamped. **Creates a `ClientTransaction`** with `TRANS_TYPE = 3` (payment), `CONFIRM_ID = payment.ID`, `CONFIRM_USER = 1` (vansel) or `2` (seller). Multi-currency: if the payment is in a foreign currency, the corresponding USD rate is captured at confirmation time. Partial confirmation: if the accountant enters a smaller `summa` than the agent claimed, the row is overwritten — the difference is not tracked. |
-| **pending** | **declined (`CONFIRM=2`)** | `actionDeletePaymentDeliver` (`/clients/finans/deletePaymentDeliver`) | Cashier / accountant | `CONFIRM = 2`. Triggers `PaymentDeliver::paymentDeclinedNotification` from `beforeSave` — a Telegram notification fires to the client's chat. No `ClientTransaction` is created or rolled back. |
-| **declined** | **pending (`CONFIRM=0`)** | `actionRevertPaymentDeliver` | Cashier / accountant | `CONFIRM = 0`. Lets the office reconsider a declined payment without losing the original submission. |
-| **accepted** | *(any)* | — | — | **Terminal.** The `ClientTransaction` is already on the ledger; rolling back the payment would require a manual finans correction (see [Settlement](../quality/finans/settlement)). |
+| *(yo'q)* | **pending (`CONFIRM=0`)** | Agent mobil (api3 / api4) yoki yangi to'lov veb shaklidan to'lov yuboradi | Agent / furgon-sotuvchi / ekspeditor / pre-seller (rol 4 / TYPE_VANSEL / TYPE_SELLER / TYPE_EXPEDITOR) | Yangi `PaymentDeliver` qatori. `CREATE_AT` muhrlanadi. Ixtiyoriy mijozga Telegram bildirishnomasi (`afterSave` da `PaymentDeliver::notifyClient`). Hali `ClientTransaction` yo'q — pul *talab qilingan*, lekin *qayd qilinmagan*. |
+| **pending** | **accepted (`CONFIRM=1`)** | `clients/finans/Confirm` harakati (`actionPayConfirm` uslubi) — `FinansController.php` ~ 4236-qatorga qarang | Kassir / buxgalter (RBAC `operation.clients.finansCreate`) | `CONFIRM = 1`, `SUMMA` va `CURRENCY` buxgalterning tuzatilgan qiymati bilan qayta yozilishi mumkin, `UPDATE_BY` muhrlanadi. **`TRANS_TYPE = 3` (to'lov), `CONFIRM_ID = payment.ID`, `CONFIRM_USER = 1` (vansel) yoki `2` (seller) bilan `ClientTransaction` yaratadi**. Ko'p valyuta: agar to'lov xorijiy valyutada bo'lsa, tegishli USD kursi tasdiqlash vaqtida qayd etiladi. Qisman tasdiqlash: agar buxgalter agent da'vo qilganidan kichikroq `summa` kiritsa, qator qayta yoziladi — farq kuzatilmaydi. |
+| **pending** | **declined (`CONFIRM=2`)** | `actionDeletePaymentDeliver` (`/clients/finans/deletePaymentDeliver`) | Kassir / buxgalter | `CONFIRM = 2`. `beforeSave` dan `PaymentDeliver::paymentDeclinedNotification` ni ishga tushiradi — Telegram bildirishnomasi mijozning chatiga uchadi. `ClientTransaction` yaratilmaydi yoki bekor qilinmaydi. |
+| **declined** | **pending (`CONFIRM=0`)** | `actionRevertPaymentDeliver` | Kassir / buxgalter | `CONFIRM = 0`. Ofisga asl yuborishni yo'qotmasdan rad etilgan to'lovni qayta ko'rib chiqishga imkon beradi. |
+| **accepted** | *(har qanday)* | — | — | **Terminal.** `ClientTransaction` allaqachon hisobda; to'lovni bekor qilish qo'lda moliyaviy tuzatishni talab qiladi ([Settlement](../quality/finans/settlement) ga qarang). |
 
-### Multi-currency / partial / split notes
+### Ko'p valyuta / qisman / split eslatmalari
 
-- One `PaymentDeliver` row = one currency. Multi-currency collection is recorded as **multiple rows**.
-- The confirmer can attach the payment to a specific `ORDER_ID` (so it offsets a known invoice) or leave it unlinked (general credit on the client account).
-- If the order was already partially paid, the new `ClientTransaction` extends the existing per-order transaction (`oldModel`) by setting `COMPUTATION` — a partial-vs-full split that keeps debt rolling correctly.
-- `TRADE_ID` (default `1`) routes the payment to a specific *trade direction* (sub-business-line). Wrong `TRADE_ID` lands the money in the wrong cashbox.
+- Bir `PaymentDeliver` qator = bir valyuta. Ko'p valyutali yig'ish **bir nechta qatorlar** sifatida qayd qilinadi.
+- Tasdiqlovchi to'lovni ma'lum bir `ORDER_ID` ga biriktirishi mumkin (shunda u ma'lum hisob-fakturaga o'tadi) yoki biriktirmasdan qoldirishi mumkin (mijoz hisobiga umumiy kredit).
+- Agar buyurtma allaqachon qisman to'langan bo'lsa, yangi `ClientTransaction` `COMPUTATION` ni o'rnatib, mavjud per-order tranzaksiyani (`oldModel`) kengaytiradi — qarzni to'g'ri davom ettiradigan qisman vs to'liq split.
+- `TRADE_ID` (standart `1`) to'lovni ma'lum *trade direction* (subbiznes-yo'nalish) ga yo'naltiradi. Noto'g'ri `TRADE_ID` pulni noto'g'ri kassaga tushiradi.
 
 ---
 
-## PaymentTransfer — inter-filial cash movement
+## PaymentTransfer — filiallar aro naqd pul harakati
 
-### Definition
+### Ta'rif
 
-A `PaymentTransfer` row is one filial sending cash to another filial (or one cashbox to another). It is **two-sided**: the sending filial creates it; the receiving filial accepts or rejects.
+`PaymentTransfer` qatori — bu bitta filial boshqa filialga naqd pul yuboradi (yoki bitta kassa boshqasiga). U **ikki tomonlama**: yuboruvchi filial uni yaratadi; qabul qiluvchi filial qabul qiladi yoki rad etadi.
 
-Table: `{{payment_transfer}}`. Model: `PaymentTransfer.php`.
+Jadval: `{{payment_transfer}}`. Model: `PaymentTransfer.php`.
 
-Status enum is documented directly on the model:
+Status enum modelda to'g'ridan-to'g'ri hujjatlashtirilgan:
 
 ```php
 public static $status = [
@@ -89,26 +89,26 @@ public static $operation = [
 ];
 ```
 
-Roles split by `OPERATION_ID`: the *sender filial* sees `OPERATION_ID = 1` and the *receiver filial* sees `OPERATION_ID = 2` on the mirrored row.
+Rollar `OPERATION_ID` bo'yicha ajratiladi: *yuboruvchi filial* `OPERATION_ID = 1` ni ko'radi va *qabul qiluvchi filial* aks etgan qatorda `OPERATION_ID = 2` ni ko'radi.
 
-### State diagram
+### Holat diagrammasi
 
 ```mermaid
 stateDiagram-v2
-    [*] --> NEW : receiver-side mirror\n(seen by receiver filial)
-    [*] --> PENDING : sender creates\n(actionCreate)
-    NEW --> ACCEPTED : receiver confirms\n(actionChangeStatus, OP=2)
-    NEW --> REJECTED : receiver rejects
-    PENDING --> ACCEPTED : (rarely) sender self-accepts
-    PENDING --> CANCELLED : sender cancels
+    [*] --> NEW : qabul qiluvchi tomon ko'zgusi\n(qabul qiluvchi filial ko'radi)
+    [*] --> PENDING : yuboruvchi yaratadi\n(actionCreate)
+    NEW --> ACCEPTED : qabul qiluvchi tasdiqlaydi\n(actionChangeStatus, OP=2)
+    NEW --> REJECTED : qabul qiluvchi rad etadi
+    PENDING --> ACCEPTED : (kamdan-kam) yuboruvchi o'zi qabul qiladi
+    PENDING --> CANCELLED : yuboruvchi bekor qiladi
     ACCEPTED --> [*]
     REJECTED --> [*]
     CANCELLED --> [*]
 ```
 
-### Transitions
+### O'tishlar
 
-The allowed transition matrix is encoded in `PaymentTransferController::allowedStatus($role, $newStatus, $filialStatus)`:
+Ruxsat etilgan o'tishlar matritsasi `PaymentTransferController::allowedStatus($role, $newStatus, $filialStatus)` da kodlangan:
 
 ```
 $data = [
@@ -117,58 +117,58 @@ $data = [
 ];
 ```
 
-| From (`filialStatus`) | Actor side | → To | Trigger | Side-effects |
+| Dan (`filialStatus`) | Aktor tomoni | → Ga | Trigger | Yon ta'sirlar |
 |---|---|---|---|---|
-| *(none)* | sender | **PENDING (2)** | `actionCreate` | Sender's `PaymentTransfer` row created with `STATUS = 2`. Mirror row on the receiver filial appears (via `BaseFilial::setFilial` cross-filial write) with `OPERATION_ID = 2` and `STATUS = 1` (`NEW`). A `Consumption` row (`TRANS_TYPE = 4`) is written on the sender side as the *outgoing claim*. |
-| **PENDING (2)** | sender | **ACCEPTED (3)** | `actionChangeStatus` with `status: 3` and a `payments[]` array of cashbox lines | Sender's STATUS → 3. Each `payments[]` item either creates a `ClientTransaction` (if `trans = 1`) or a `Consumption` (otherwise). Total `summa` of the `payments[]` array must equal `paymentTransfer.SUMMA` exactly — otherwise the transaction rolls back. Currency must still be `ACTIVE = 'Y'`. |
-| **PENDING (2)** | sender | **REJECTED (4)** | `actionChangeStatus` with `status: 4` | Sender's STATUS → 4. All linked `Consumption` rows with `IDEN = documentId AND TRANS_TYPE = 4` are deleted. |
-| **PENDING (2)** | sender | **CANCELLED (5)** | `actionChangeStatus` with `status: 5` | Same as REJECTED: STATUS → 5, `Consumption` rows deleted. Semantically a self-cancel before the receiver acts. |
-| **NEW (1)** | receiver | **ACCEPTED (3)** | `actionChangeStatus` with `status: 3` and `payments[]` | Receiver's STATUS → 3. Same `payments[]` rules: each line writes a `ClientTransaction` (income) or `Consumption` row, summing exactly to the transfer total. Cashbox must be `ACTIVE = 'Y'`. |
-| **NEW (1)** | receiver | **REJECTED (4)** | `actionChangeStatus` with `status: 4` | Receiver's STATUS → 4; receiver-side `Consumption` rows deleted. |
-| **NEW (1)** | receiver | **CANCELLED (5)** | `actionChangeStatus` with `status: 5` | Same as REJECTED on the receiver side. |
-| anything else | either | *rejected by `allowedStatus`* | — | HTTP 400 with `"reload_page"` hint — the UI is told to refresh because state diverged. |
+| *(yo'q)* | yuboruvchi | **PENDING (2)** | `actionCreate` | Yuboruvchining `PaymentTransfer` qatori `STATUS = 2` bilan yaratiladi. Qabul qiluvchi filialdagi ko'zgu qator (filiallar aro `BaseFilial::setFilial` yozish orqali) `OPERATION_ID = 2` va `STATUS = 1` (`NEW`) bilan paydo bo'ladi. Yuboruvchi tomonida *chiquvchi da'vo* sifatida `Consumption` qator (`TRANS_TYPE = 4`) yoziladi. |
+| **PENDING (2)** | yuboruvchi | **ACCEPTED (3)** | `actionChangeStatus` `status: 3` va kassa qatorlarining `payments[]` massivi bilan | Yuboruvchi STATUS → 3. Har bir `payments[]` elementi yoki `ClientTransaction` yaratadi (agar `trans = 1` bo'lsa) yoki `Consumption` (aks holda). `payments[]` massivining umumiy `summa` si `paymentTransfer.SUMMA` ga aniq teng bo'lishi kerak — aks holda tranzaksiya bekor qilinadi. Valyuta hali ham `ACTIVE = 'Y'` bo'lishi kerak. |
+| **PENDING (2)** | yuboruvchi | **REJECTED (4)** | `actionChangeStatus` `status: 4` bilan | Yuboruvchi STATUS → 4. `IDEN = documentId AND TRANS_TYPE = 4` bilan barcha bog'langan `Consumption` qatorlari o'chiriladi. |
+| **PENDING (2)** | yuboruvchi | **CANCELLED (5)** | `actionChangeStatus` `status: 5` bilan | REJECTED bilan bir xil: STATUS → 5, `Consumption` qatorlari o'chiriladi. Semantik jihatdan qabul qiluvchi harakat qilishidan oldin o'z-o'zini bekor qilish. |
+| **NEW (1)** | qabul qiluvchi | **ACCEPTED (3)** | `actionChangeStatus` `status: 3` va `payments[]` bilan | Qabul qiluvchi STATUS → 3. Bir xil `payments[]` qoidalari: har bir qator `ClientTransaction` (daromad) yoki `Consumption` qatorini yozadi, yig'indi aniq o'tkazma jamiga teng. Kassa `ACTIVE = 'Y'` bo'lishi kerak. |
+| **NEW (1)** | qabul qiluvchi | **REJECTED (4)** | `actionChangeStatus` `status: 4` bilan | Qabul qiluvchi STATUS → 4; qabul qiluvchi tomonidagi `Consumption` qatorlari o'chiriladi. |
+| **NEW (1)** | qabul qiluvchi | **CANCELLED (5)** | `actionChangeStatus` `status: 5` bilan | Qabul qiluvchi tomonidagi REJECTED bilan bir xil. |
+| boshqa narsa | har biri | *`allowedStatus` tomonidan rad etilgan* | — | HTTP 400 `"reload_page"` maslahat bilan — UI ga holat ajralib ketgani uchun yangilanish aytiladi. |
 
-### Two extra guards in `actionChangeStatus`
+### `actionChangeStatus` dagi ikkita qo'shimcha himoya
 
-Beyond `allowedStatus`, the controller re-reads the filial-side row after switching tenants (`BaseFilial::setFilial`) and runs `statusCheck($role, $status)`:
+`allowedStatus` dan tashqari, kontroller ijarachilarni almashtirgandan keyin filial tomonidagi qatorni qayta o'qiydi (`BaseFilial::setFilial`) va `statusCheck($role, $status)` ni ishga tushiradi:
 
-| Role | Allowed `$status` to write |
+| Rol | Yozish uchun ruxsat etilgan `$status` |
 |---|---|
 | 1 (SENDER) | PENDING (2), ACCEPTED (3), CANCELLED (5) |
 | 2 (RECEIVER) | NEW (1), ACCEPTED (3), REJECTED (4) |
 
-These two checks together prevent: a sender rejecting on the receiver's behalf, a receiver cancelling on the sender's behalf, or any role writing a status that does not match the current `filialStatus` of the mirrored row.
+Bu ikki tekshiruv birgalikda quyidagilarni oldini oladi: yuboruvchining qabul qiluvchi nomidan rad etishi, qabul qiluvchining yuboruvchi nomidan bekor qilishi yoki har qanday rolning ko'zgu qatorning joriy `filialStatus` ga mos kelmaydigan statusni yozishi.
 
-### Where it's used
+### Qayerda ishlatiladi
 
-| Module | What it does |
+| Modul | Nima qiladi |
 |---|---|
-| `modules/finans/controllers/PaymentTransferController.php` | The whole write surface — create, change-status, list, get. |
-| `modules/finans/views/paymentTransfer/main-table.php` | Listing UI; reads `$status` enum directly for badges. |
-| `Consumption` (model) | Receives the outgoing/incoming claim rows tied to a transfer via `TRANS_TYPE = 4` and `IDEN = paymentTransfer.DOCUMENT_ID`. |
-| `ClientTransaction` | Real ledger movement when a transfer accepts with `trans = 1` (i.e. directly hitting a client's account). |
-| `Cashbox` | Receiving cashbox must be `ACTIVE = 'Y'` at accept-time, else `"reload_page"`. |
+| `modules/finans/controllers/PaymentTransferController.php` | Butun yozish sirti — create, change-status, list, get. |
+| `modules/finans/views/paymentTransfer/main-table.php` | Ro'yxat UI; nishonlar uchun to'g'ridan-to'g'ri `$status` enum ni o'qiydi. |
+| `Consumption` (model) | `TRANS_TYPE = 4` va `IDEN = paymentTransfer.DOCUMENT_ID` orqali o'tkazmaga bog'langan chiquvchi/kiruvchi da'vo qatorlarini oladi. |
+| `ClientTransaction` | O'tkazma `trans = 1` bilan qabul qilinganda (ya'ni to'g'ridan-to'g'ri mijozning hisobiga tegishi) haqiqiy hisob harakati. |
+| `Cashbox` | Qabul qiluvchi kassa qabul qilish vaqtida `ACTIVE = 'Y'` bo'lishi kerak, aks holda `"reload_page"`. |
 
-### Edge cases and gotchas
+### Cheka holatlar va tuzoqlar
 
-- **Three guards.** `statusCheck` + `allowedStatus` + post-switch re-read. A transition that passes the first two but fails the third returns `"reload_page"` instead of a hard error — the UI is expected to refresh and show the new server-side state.
-- **Cross-filial transaction safety.** The action begins one DB transaction but mid-flight switches filial context (`FilialComponent::setApi(true); BaseFilial::setFilial(...)`). Rollback semantics for the receiver-side row depend on the underlying DB being the same instance (cross-database transactions are *not* atomic).
-- **The receiver never sees PENDING.** PENDING is sender-only; receiver sees NEW until they act.
-- **Sum must match exactly.** `floatval($totalSum) !== floatval($paymentTransfer->SUMMA)` throws. No partial accept.
-- **Deleting Consumption rows on reject does not roll back ClientTransactions.** If something already created a `ClientTransaction` outside the standard flow, rejecting the transfer will *not* clean it up.
-- **No re-open from terminal.** Once a transfer is ACCEPTED, REJECTED, or CANCELLED, there is no path back to NEW / PENDING. Errors require a new transfer + manual finans correction.
+- **Uchta himoya.** `statusCheck` + `allowedStatus` + almashtirishdan keyin qayta o'qish. Birinchi ikkitasini o'tib, uchinchisini muvaffaqiyatsiz qiladigan o'tish qattiq xato o'rniga `"reload_page"` qaytaradi — UI yangilanishi va yangi server tomonidagi holatni ko'rsatishi kutiladi.
+- **Filiallar aro tranzaksiya xavfsizligi.** Harakat bitta DB tranzaksiyasini boshlaydi, lekin uchish o'rtasida filial kontekstini almashtiradi (`FilialComponent::setApi(true); BaseFilial::setFilial(...)`). Qabul qiluvchi tomonidagi qator uchun bekor qilish semantikasi pastki DB ning bir xil instansiya ekanligiga bog'liq (cross-database tranzaksiyalar *atom emas*).
+- **Qabul qiluvchi PENDING ni hech qachon ko'rmaydi.** PENDING faqat yuboruvchi uchun; qabul qiluvchi harakat qilmaguncha NEW ni ko'radi.
+- **Summa aniq mos kelishi kerak.** `floatval($totalSum) !== floatval($paymentTransfer->SUMMA)` istisno tashlaydi. Qisman qabul yo'q.
+- **Rad etishda Consumption qatorlarini o'chirish ClientTransaction larni bekor qilmaydi.** Agar biror narsa standart oqim tashqarisida `ClientTransaction` yaratgan bo'lsa, o'tkazmani rad etish uni tozalamaydi.
+- **Terminaldan qayta ochish yo'q.** O'tkazma ACCEPTED, REJECTED yoki CANCELLED bo'lganidan keyin NEW / PENDING ga qaytadigan yo'l yo'q. Xatolar yangi o'tkazma + qo'lda moliyaviy tuzatishni talab qiladi.
 
 ---
 
-## Note: this is not `modules/pay/*`
+## Eslatma: bu `modules/pay/*` emas
 
-`modules/pay/` (Click + Payme online-payment integrations) is a *separate* subsystem. Those controllers ingest provider webhooks and ultimately write `ClientTransaction` rows directly — they do **not** flow through `PaymentDeliver` or `PaymentTransfer`. Online-payment state lives in the provider's response code, not in any sd-main lifecycle column. See `modules/pay/controllers/PaymeController.php` and `ClickController.php` for that flow.
+`modules/pay/` (Click + Payme onlayn to'lov integratsiyalari) — bu *alohida* subtizim. Bu kontrollerlar provayder veb-huklarni qabul qiladi va oxir-oqibat to'g'ridan-to'g'ri `ClientTransaction` qatorlarini yozadi — ular `PaymentDeliver` yoki `PaymentTransfer` orqali **o'tmaydi**. Onlayn to'lov holati provayderning javob kodida yashaydi, hech qanday sd-main hayot sikli ustunida emas. Bu oqim uchun `modules/pay/controllers/PaymeController.php` va `ClickController.php` ga qarang.
 
-## See also
+## Shuningdek qarang
 
-- [Period close](./period-close.md) — confirmed payments in closed periods cannot be reverted via normal flows.
-- [Defect vs reject](./defect-vs-reject.md) — how an order's defect/reject status affects what the agent is allowed to collect.
-- [Trip lifecycle](./trip-lifecycle.md) — the expeditor's delivery run is what generates most `PaymentDeliver` rows.
-- [Settlement (QA)](../quality/finans/settlement) — operator-side guide to confirming payments.
-- [Manual correction (QA)](../quality/finans/manual-correction) — when the lifecycle locks a row and you need a finance-side fix.
-- Code: `protected/models/PaymentDeliver.php`, `protected/models/PaymentTransfer.php`, `protected/modules/finans/controllers/PaymentTransferController.php`, `protected/modules/clients/controllers/FinansController.php`, `protected/modules/payment/controllers/ApprovalController.php`.
+- [Davr yopilishi](./period-close.md) — yopilgan davrlardagi tasdiqlangan to'lovlar normal oqimlar orqali bekor qilinishi mumkin emas.
+- [Brak vs qaytarish](./defect-vs-reject.md) — buyurtmaning brak/qaytarish statusi agentga nimani yig'ishga ruxsat berishiga qanday ta'sir qiladi.
+- [Reys hayot sikli](./trip-lifecycle.md) — ekspeditorning yetkazib berish reysi ko'pchilik `PaymentDeliver` qatorlarini yaratadi.
+- [Settlement (QA)](../quality/finans/settlement) — to'lovlarni tasdiqlash uchun operator qo'llanmasi.
+- [Qo'lda tuzatish (QA)](../quality/finans/manual-correction) — hayot sikli qatorni qulflasa va sizga moliya tomonidagi tuzatish kerak bo'lsa.
+- Kod: `protected/models/PaymentDeliver.php`, `protected/models/PaymentTransfer.php`, `protected/modules/finans/controllers/PaymentTransferController.php`, `protected/modules/clients/controllers/FinansController.php`, `protected/modules/payment/controllers/ApprovalController.php`.

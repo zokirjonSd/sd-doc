@@ -1,249 +1,200 @@
 ---
 sidebar_position: 12
-title: "report · internal HQ reports"
-audience: Backend engineers, QA, HQ analysts, sales-admin, finance
-summary: 19 controllers, ~61 actions. SalesDoctor-internal reports — dealer subscription health, churn, revenue, key-account performance, P&L, feedback, plan-vs-fact for sales. NOT the dealer-facing reports (those live in sd-main/report).
+title: "report · ichki HQ hisobotlari"
+audience: Backend muhandislari, QA, HQ tahlilchilari, sales-admin, moliya
+summary: 19 kontroller. SalesDoctor ichki hisobotlari — diler obuna sog'lig'i, churn, daromad, KA samaradorligi, P&L, qayta aloqa, savdolar uchun plan-vs-fakt.
 topics: [sd-billing, report, hq, churn, revenue, key-account, p-and-l, internal]
 ---
 
-# `report` module
+# `report` moduli
 
-`sd-billing/protected/modules/report/` is the **internal reporting
-surface** for SalesDoctor staff. It answers HQ questions:
+`sd-billing/protected/modules/report/` — SalesDoctor xodimlari uchun **ichki hisobot sirti**. U HQ savollariga javob beradi:
 
-- *which dealers paid us this month and which churned?*
-- *what's the revenue and P&L per country / per package?*
-- *who's about to lapse — pull them into the catchers report?*
-- *how is each key-account manager performing on their dealer book?*
+- *bu oy bizga qaysi dilerlar to'lagan va qaysilari ketdi?*
+- *davlat / paket bo'yicha daromad va P&L qancha?*
+- *kim muddati tugashiga yaqin — ularni catchers hisobotiga torting?*
+- *har bir key-account menejer o'z diler kitobida qanday ishlamoqda?*
 
-Nothing here is dealer-facing. The reports a dealer sees about their
-own data live in [sd-main `report` module](/docs/modules/report); the
-cross-dealer ops reports live in [sd-cs `report` module](/docs/sd-cs/modules/report).
+Bu yerda hech narsa dilerga qaratilgan emas. Diler o'z ma'lumotlari haqida ko'radigan hisobotlar [sd-main `report` modulida](/docs/modules/report) yashaydi; dilerlar aro ops hisobotlari [sd-cs `report` modulida](/docs/sd-cs/modules/report) yashaydi.
 
-## Controllers catalog
+## Kontrollerlar katalogi
 
-19 controllers. Top five (Report, Pivot, ActiveCustomers, KeyAccount,
-Churn) get the detailed treatment below. The rest are one-liners.
+19 kontroller. Top 5 (Report, Pivot, ActiveCustomers, KeyAccount, Churn) quyida batafsil ko'rib chiqiladi.
 
-| Controller | Purpose | Actions | Notes |
+| Kontroller | Maqsadi | Amallar | Eslatmalar |
 |---|---|---:|---|
-| `ReportController` | The summary dashboard — paid amount by month, debt details, cashless split, debt by dealer, service detail. The legacy "home" report. | 11 | Detailed below |
-| `PivotController` | Cross-dimensional pivot of payments — save/load layouts. | 6 | Detailed below |
-| `ActiveCustomersController` | Active subscription headcount per country / per tariff. | 7 | Detailed below |
-| `KeyAccountController` | KA-manager performance — dealers under each KA, distributor split. | 5 | Detailed below |
-| `ChurnController` | Month-on-month churn with comments. | 5 | Detailed below |
-| `PlanSalesController` | Plan-vs-fact for the sales team (not for dealers). | 4 | Filter form + drill-down. |
-| `CatchersController` | "Dealers about to lapse" — feeds the Blacklist add flow. | 3 | Sets first-sub date when a churned dealer comes back. |
-| `KeyAccountReriodController` | KA performance over a `(from, to)` month window. | 2 | Sibling of `KeyAccount`, period-scoped. |
-| `RegionController` | City-level revenue rollup. | 3 | Used by sales leadership. |
-| `RevenueController` | Daily revenue dashboard — country slice. | 2 | Renders chart + data feed. |
-| `DilerReportController` | Per-dealer monthly summary (distributor → dealer → month → SKUs paid). | 3 | Includes `actionRun` background job. |
-| `ClientReportController` | Per-client subscription rollup. | 2 | Sales-admin view. |
-| `PollReportController` | NPS-style internal poll results. | 3 | Roles 3/4/5/7/9 only. |
-| `FeedbackController` | Dealer feedback log (Yii AJAX-CRUD behaviour). | 4 | Returns AJAX form. |
-| `TgBotController` | Telegram-bot revenue per dealer, per month. | 2 | `actionRun` recomputes monthly stat. |
-| `PLController` | P&L page shell (legacy access rules, role 3 only). | 1 | Pure render. |
-| `QuestController` | Tactical up-sell prompts for KA managers. | 1 sub-action | `actions()`-mapped — `TacticalUpSellAction`. |
-| `StatisticController` | Potential-churn statistic feed (background-computed). | 1 sub-action | `actions()`-mapped — `PotentialChurnAction`. |
-| `ViewController` | Landing pages for `QuestController` / `StatisticController`. | 2 | Pure render. |
+| `ReportController` | Xulosa paneli — oylik to'langan miqdor, qarz tafsilotlari, naqd bo'lmagan ajratish, diler bo'yicha qarz, xizmat tafsilotlari. Legacy "uy" hisoboti. | 11 | Quyida batafsil |
+| `PivotController` | To'lovlarning kross-o'lchovli pivot — tartiblarni saqlash/yuklash. | 6 | Quyida batafsil |
+| `ActiveCustomersController` | Davlat / tarif bo'yicha faol obunalar soni. | 7 | Quyida batafsil |
+| `KeyAccountController` | KA samaradorligi — har bir KA ostidagi dilerlar, distribyutor bo'yicha taqsimot. | 5 | Quyida batafsil |
+| `ChurnController` | Izoh bilan oy-o'tib-oy churn. | 5 | Quyida batafsil |
+| `PlanSalesController` | Savdo jamoasi uchun plan-vs-fakt (dilerlar uchun emas). | 4 | Filtr forma + drill-down. |
+| `CatchersController` | "Muddati tugashga yaqin dilerlar" — Blacklist qo'shish oqimini ta'minlaydi. | 3 | Ketgan diler qaytib kelganda birinchi obuna sanasini o'rnatadi. |
+| `KeyAccountReriodController` | `(from, to)` oy oynasi bo'yicha KA samaradorligi. | 2 | `KeyAccount` ning birodari, davrga ko'lamlangan. |
+| `RegionController` | Shahar darajasidagi daromad yig'masi. | 3 | Savdo rahbariyati tomonidan ishlatiladi. |
+| `RevenueController` | Davlat bo'yicha kunlik daromad paneli. | 2 | Chart + ma'lumot feedini render qiladi. |
+| `DilerReportController` | Diler bo'yicha oylik xulosa (distribyutor → diler → oy → to'langan SKUlar). | 3 | `actionRun` fon ishini o'z ichiga oladi. |
+| `ClientReportController` | Mijoz bo'yicha obuna yig'masi. | 2 | Sales-admin ko'rinishi. |
+| `PollReportController` | NPS uslubidagi ichki so'rovnoma natijalari. | 3 | Faqat 3/4/5/7/9 rollari. |
+| `FeedbackController` | Diler qayta aloqa jurnali (Yii AJAX-CRUD xatti-harakati). | 4 | AJAX forma qaytaradi. |
+| `TgBotController` | Diler bo'yicha, oy bo'yicha Telegram-bot daromadi. | 2 | `actionRun` oylik statistikani qayta hisoblaydi. |
+| `PLController` | P&L sahifa qobig'i (legacy accessRules, faqat role 3). | 1 | Sof render. |
+| `QuestController` | KA menejerlari uchun taktik up-sell taklif. | 1 sub-amal | `actions()` orqali — `TacticalUpSellAction`. |
+| `StatisticController` | Potensial churn statistika feedi. | 1 sub-amal | `actions()` orqali — `PotentialChurnAction`. |
+| `ViewController` | `QuestController` / `StatisticController` uchun lendinglar. | 2 | Sof render. |
 
-Source: `protected/modules/report/controllers/*Controller.php` and `protected/modules/report/actions/*/`. Action totals taken from `grep -c "public function action"` plus the keys in `actions()` maps.
+Manba: `protected/modules/report/controllers/*Controller.php` va `protected/modules/report/actions/*/`. Amallar yig'indisi `grep -c "public function action"` plyus `actions()` xaritalaridagi kalitlardan olingan.
 
-## Common mechanics
+## Umumiy mexanikalar
 
-Unlike sd-cs, this module does **not fan-out across dealer
-filials** — every query is a direct SELECT against the HQ ledger DB
-(`d0_payment`, `d0_subscription`, `d0_diler`, etc).
+sd-cs dan farqli, bu modul **diler filiallariga fan-out qilmaydi** — har bir so'rov HQ defter DB ga to'g'ridan-to'g'ri SELECT (`d0_payment`, `d0_subscription`, `d0_diler` va h.k.).
 
-Recipe:
+Retsept:
 
-1. `actionIndex` renders a Vue/Twig filter shell. Dropdowns are
-   gathered with `QueryBuilder::selectAll()` against `Country`, `City`,
-   `Currency`, `Diler`, `Distributor`, `User`, `Package`.
-2. Filters POST to `actionGetData` (or a named action like
-   `actionDebtDetails`, `actionCashless`).
-3. Each controller writes its own SQL — there's no shared report
-   builder. Many of them use `QueryBuilder::params(...)` to build
-   `WHERE` clauses safely from `$_REQUEST` arrays.
-4. Excel exports re-run the same SQL into PHPExcel/PhpSpreadsheet
-   (the controllers that have an export endpoint).
-5. Access is checked with `Access::check('operation.report.<key>', ...)`
-   — note the **`operation.report.*`** prefix (not `report.*`), a
-   historical wart from when this module lived under `operation`.
+1. `actionIndex` Vue/Twig filtr qobig'ini render qiladi. Dropdownlar `Country`, `City`, `Currency`, `Diler`, `Distributor`, `User`, `Package` ga qarshi `QueryBuilder::selectAll()` bilan yig'iladi.
+2. Filtrlar `actionGetData` (yoki `actionDebtDetails`, `actionCashless` kabi nomlangan amal) ga POST qiladi.
+3. Har bir kontroller o'z SQL ini yozadi — umumiy hisobot quruvchisi yo'q. Ko'pchiligi `$_REQUEST` massivlaridan `WHERE` bandlarini xavfsiz qurish uchun `QueryBuilder::params(...)` dan foydalanadi.
+4. Excel eksportlari xuddi shu SQL ni PHPExcel/PhpSpreadsheet ga qayta ishga tushiradi (eksport endpointiga ega kontrollerlar).
+5. Kirish `Access::check('operation.report.<key>', ...)` bilan tekshiriladi — **`operation.report.*`** prefiksiga e'tibor bering (`report.*` emas), bu bu modul `operation` ostida yashagan paytdan qolgan tarixiy nuqson.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U as HQ user
-  participant W as report controller
-  participant DB as d0_ ledger DB
+  participant U as HQ foydalanuvchisi
+  participant W as report kontrolleri
+  participant DB as d0_ defter DB
 
   U->>W: GET /report/<ctrl>/index
-  W->>DB: dropdown data + access check
-  W-->>U: HTML shell + dropdowns
-  U->>W: POST /report/<ctrl>/getData (filters)
-  W->>DB: hand-written SQL via QueryBuilder
-  W-->>U: JSON or rendered table
-  Note over W,DB: Detail drill-downs hit named actions<br/>(getDetail, debtDetails, ...)<br/>each with its own SQL
+  W->>DB: dropdown ma'lumotlari + kirish tekshiruvi
+  W-->>U: HTML qobiq + dropdownlar
+  U->>W: POST /report/<ctrl>/getData (filtrlar)
+  W->>DB: QueryBuilder orqali qo'lda SQL
+  W-->>U: JSON yoki render qilingan jadval
+  Note over W,DB: Tafsilot drill-downlar nomlangan amallarga<br/>(getDetail, debtDetails, ...) uradi<br/>har biri o'z SQL bilan
 ```
 
-## Top 5 controllers in detail
+## Top 5 kontroller tafsilotda
 
-### `ReportController` (11 actions)
+### `ReportController` (11 amal)
 
-The legacy "home" report — the highest-traffic page in this module.
-Multiple report types are all hosted in one controller for historical
-reasons. Access: `operation.report.summa`.
+Legacy "uy" hisoboti — bu moduldagi eng yuqori trafikli sahifa. Tarixiy sabablar bilan bir nechta hisobot turlari bitta kontrollerda joylashgan. Kirish: `operation.report.summa`.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Paid-amount rollup by month, sliced by country/city/key-account. Date range, currency, KA filter. |
-| `actionIndex2` | Alternate layout of the same report (kept for users used to the old grid). |
-| `actionDebtDetails` | Per-subscription debt drill-down. |
-| `actionDebtWithMonth` | Debt aged by month. |
-| `actionCashless` | Cashless-only payment slice (bank wires, card). |
-| `actionDetailsByDiler` | Drill-down per dealer (orders, payments, subscriptions, debt). |
-| `actionDebtByDiler` | Per-dealer outstanding debt rollup. |
-| `actionDetailService` | Service-fee detail (non-licence payment types). |
-| `actionAmountOfSubscribtionByMonth` | Subscription headcount × amount per month. (Yes, "Subscribtion" — typo preserved in the URL.) |
-| `actionAddComment` | Attaches a manager comment to a row (debt explanation). |
-| `actionReportByType` | Generic by-type pivot (filter from the front-end picks the dimension). |
+| `actionIndex` | Davlat/shahar/key-account bo'yicha kesilgan oylik to'langan miqdor yig'masi. Sana oralig'i, valyuta, KA bo'yicha filtrlar. |
+| `actionIndex2` | Xuddi shu hisobotning muqobil tartibi (eski panjaraga o'rganib qolgan foydalanuvchilar uchun saqlangan). |
+| `actionDebtDetails` | Obuna bo'yicha qarz drill-down. |
+| `actionDebtWithMonth` | Oy bo'yicha eskirgan qarz. |
+| `actionCashless` | Faqat naqd bo'lmagan to'lov bo'lagi (bank o'tkazmalari, karta). |
+| `actionDetailsByDiler` | Diler bo'yicha drill-down (buyurtmalar, to'lovlar, obunalar, qarz). |
+| `actionDebtByDiler` | Diler bo'yicha to'lanmagan qarz yig'masi. |
+| `actionDetailService` | Xizmat to'lovi tafsiloti (litsenziya bo'lmagan to'lov turlari). |
+| `actionAmountOfSubscribtionByMonth` | Oy bo'yicha obuna soni × miqdor. (Ha, "Subscribtion" — URL da xato saqlangan.) |
+| `actionAddComment` | Qatorga menejer izohini biriktiradi (qarz tushuntirishi). |
+| `actionReportByType` | Tip bo'yicha umumiy pivot (front-end dan filtr o'lchovni tanlaydi). |
 
-### `PivotController` (6 actions)
+### `PivotController` (6 amal)
 
-Cross-dimensional pivot of payment data. Saves/loads named layouts
-per user. Access: `operation.report.pivot`.
+To'lov ma'lumotlarining kross-o'lchovli pivot. Foydalanuvchi bo'yicha nomlangan tartiblarni saqlaydi/yuklaydi. Kirish: `operation.report.pivot`.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Render `indexUpdate` view — Vue pivot shell. |
-| `actionFilter` | Returns the dropdown bundle (countrysales, countries, cities, currencies). |
-| `actionGetData` | Aggregates payment rows by the chosen dimension set. |
-| `actionList` | Lists the user's saved pivot layouts. |
-| `actionSave` | Persist a `(name, filters, layout)` triple. |
-| `actionDelete` | Remove a saved layout. |
+| `actionIndex` | `indexUpdate` ko'rinishini — Vue pivot qobig'ini render qiladi. |
+| `actionFilter` | Dropdown to'plamini (countrysales, davlatlar, shaharlar, valyutalar) qaytaradi. |
+| `actionGetData` | Tanlangan o'lchov to'plami bo'yicha to'lov qatorlarini yig'adi. |
+| `actionList` | Foydalanuvchining saqlangan pivot tartiblarini ro'yxatlaydi. |
+| `actionSave` | `(name, filters, layout)` uchligini saqlaydi. |
+| `actionDelete` | Saqlangan tartibni o'chiradi. |
 
-### `ActiveCustomersController` (7 actions)
+### `ActiveCustomersController` (7 amal)
 
-Active-subscription headcount. The KPI that the SaaS/CS team
-optimises. Access: `operation.report.active.customers` for the main
-view, `operation.report.clients.by.packages` for the per-tariff view.
+Faol obunalar soni. SaaS/CS jamoasi optimallashtiradigan KPI. Kirish: asosiy ko'rinish uchun `operation.report.active.customers`, tarif bo'yicha ko'rinish uchun `operation.report.clients.by.packages`.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Main page — active-customers count by country + currency filter. |
-| `actionDetail` | Drill-down to dealer level (filterable by licence type — `Package::getSubscripTypes("all")`). |
-| `actionTariff` | "Clients by package" view (separate access key). |
-| `actionGetData` | Rollup feed for `index`. |
-| `actionGetDetail` | Detail feed for `detail`. |
-| `actionGetTariff` | Per-tariff feed for `tariff`. |
-| `actionGetReport` | Combined report — exports active-customer counts by `(country, tariff, month)`. |
+| `actionIndex` | Asosiy sahifa — davlat + valyuta filtri bo'yicha faol mijozlar soni. |
+| `actionDetail` | Diler darajasiga drill-down (litsenziya turi bo'yicha filtrlanadigan — `Package::getSubscripTypes("all")`). |
+| `actionTariff` | "Paket bo'yicha mijozlar" ko'rinishi (alohida kirish kaliti). |
+| `actionGetData` | `index` uchun yig'ma feed. |
+| `actionGetDetail` | `detail` uchun tafsilot feedi. |
+| `actionGetTariff` | `tariff` uchun tarif bo'yicha feed. |
+| `actionGetReport` | Birlashtirilgan hisobot — `(country, tariff, month)` bo'yicha faol mijozlar sonini eksport qiladi. |
 
-### `KeyAccountController` (5 actions)
+### `KeyAccountController` (5 amal)
 
-KA-manager performance. Shows each KA's book of dealers + the
-distributor split underneath them. Access: `operation.report.key_account`.
+KA-menejer samaradorligi. Har bir KA ning diler kitobini + uning ostidagi distribyutor taqsimotini ko'rsatadi. Kirish: `operation.report.key_account`.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Render `indexUpdate` — KA leaderboard shell. |
-| `actionFilter` | Returns the list of managers (`User WHERE ROLE = 9 AND ACTIVE = 1`). |
-| `actionGetData` | KA-level totals — paid, subscribers, churn delta. |
-| `actionGetDataOfDisrtibutor` | (sic) Per-distributor split for the selected KA. |
-| `actionGetDataOfDealer` | Per-dealer drill-down within a distributor. |
+| `actionIndex` | `indexUpdate` ni — KA liderlar jadvali qobig'ini render qiladi. |
+| `actionFilter` | Menejerlar ro'yxatini qaytaradi (`User WHERE ROLE = 9 AND ACTIVE = 1`). |
+| `actionGetData` | KA darajasidagi jamilar — to'langan, obunachilar, churn delta. |
+| `actionGetDataOfDisrtibutor` | (sic) Tanlangan KA uchun distribyutor bo'yicha taqsimot. |
+| `actionGetDataOfDealer` | Distribyutor ichidagi diler bo'yicha drill-down. |
 
-Sister: `KeyAccountReriodController` (sic — typo preserved in the
-class name) reports the same KPIs over a `(fromDate, toDate)` window
-instead of "as of now".
+Birodar: `KeyAccountReriodController` (sic — sinf nomida xato saqlangan) xuddi shu KPI lar haqida "hozirgi vaqtga" emas, `(fromDate, toDate)` oynasi bo'yicha hisobot beradi.
 
-### `ChurnController` (5 actions)
+### `ChurnController` (5 amal)
 
-Month-on-month churn comparator. For a chosen month it lists dealers
-that paid in `prev_month` but not in `this_month` (or a chosen
-subscription type — agent / supervisor / driver / kpi). Access:
-`operation.report.churn.index`.
+Oy-o'tib-oy churn taqqoslagich. Tanlangan oy uchun `prev_month` da to'lagan, lekin `this_month` da to'lamagan (yoki tanlangan obuna turi — agent / supervisor / driver / kpi) dilerlarni ro'yxatlaydi. Kirish: `operation.report.churn.index`.
 
-| Action | Purpose |
+| Amal | Maqsadi |
 |---|---|
-| `actionIndex` | Renders the churn table — dealers + counts + reasons. |
-| `actionDetail` | Per-dealer drill into the churn (which subscriptions dropped). |
-| `actionGetData` | JSON feed for the table. |
-| `actionAddComment` | Attach a manager note to a churn row. |
-| `actionGetComment` | Read existing comments. |
+| `actionIndex` | Churn jadvalini render qiladi — dilerlar + soni + sabablar. |
+| `actionDetail` | Diler bo'yicha churn ga drill (qaysi obunalar tushib ketdi). |
+| `actionGetData` | Jadval uchun JSON feed. |
+| `actionAddComment` | Churn qatoriga menejer eslatmasini biriktirish. |
+| `actionGetComment` | Mavjud izohlarni o'qish. |
 
-The default SQL joins `d0_payment`, `d0_subscription`, `d0_package`,
-`d0_diler`, filtered to `pay.TYPE = 10 AND pay.IS_DELETED = 0 AND
-dil.IS_DEMO = 0 AND pay.AMOUNT <> 0`.
+Standart SQL `d0_payment`, `d0_subscription`, `d0_package`, `d0_diler` ni birlashtiradi, `pay.TYPE = 10 AND pay.IS_DELETED = 0 AND dil.IS_DEMO = 0 AND pay.AMOUNT <> 0` bo'yicha filtrlanagan.
 
-## Other controllers (one-liners)
+## Boshqa kontrollerlar (bir qatorlilar)
 
-- **`PlanSalesController`** (4) — plan-vs-fact for the salesman role. Filters by city, competitor, salesman. Has a detail drill-down (`actionGetDetail`).
-- **`CatchersController`** (3) — "dealers about to lapse" report. `actionSetFirstSubDate` updates `d0_diler.FIRST_SUB_DATE` when a churned dealer returns.
-- **`KeyAccountReriodController`** (2) — same model as `KeyAccount` but over a `(from_date, to_date)` month window.
-- **`RegionController`** (3) — city-level revenue rollup. `actionGetData` paginated; `actionGetDetail` per-city drill.
-- **`RevenueController`** (2) — daily revenue dashboard for the country slice. Uses `operation.chart.table` access key (legacy).
-- **`DilerReportController`** (3) — per-dealer monthly summary. `actionRun` triggers a background rebuild of the underlying materialised table.
-- **`ClientReportController`** (2) — per-client subscription rollup keyed by month.
-- **`PollReportController`** (3) — internal poll results. Hard-coded role allowlist (3, 4, 5, 7, 9).
-- **`FeedbackController`** (4) — dealer feedback log. Uses `ajaxCrudBehavior`. `actionReturnAjaxForm` is the inline-edit form.
-- **`TgBotController`** (2) — Telegram-bot revenue stats. `actionRun` recomputes `BotStatistic` for the chosen month.
-- **`PLController`** (1) — P&L page shell. Pure render — data is loaded client-side from a tableau-style sheet. Role 3 only.
-- **`QuestController`** (1 sub-action) — `tactical-up-sell` action class, returns the upsell suggestion list for the logged-in KA.
-- **`StatisticController`** (1 sub-action) — `potential-churn` action class. Reads from a pre-computed materialised table.
-- **`ViewController`** (2) — landing pages for the two `actions()`-mapped controllers above (`actionTacticalUpSell`, `actionStatistic`).
+- **`PlanSalesController`** (4) — sotuvchi roli uchun plan-vs-fakt. Shahar, raqobatchi, sotuvchi bo'yicha filtrlar. Drill-down ga ega (`actionGetDetail`).
+- **`CatchersController`** (3) — "muddati tugashga yaqin dilerlar" hisoboti. `actionSetFirstSubDate` ketgan diler qaytganda `d0_diler.FIRST_SUB_DATE` ni yangilaydi.
+- **`KeyAccountReriodController`** (2) — `KeyAccount` bilan bir xil model, lekin `(from_date, to_date)` oy oynasi bo'yicha.
+- **`RegionController`** (3) — shahar darajasidagi daromad yig'masi. `actionGetData` sahifalangan; `actionGetDetail` shahar bo'yicha drill.
+- **`RevenueController`** (2) — davlat bo'lagi uchun kunlik daromad paneli. `operation.chart.table` kirish kalitini ishlatadi (legacy).
+- **`DilerReportController`** (3) — diler bo'yicha oylik xulosa. `actionRun` asosiy materializatsiyalangan jadvalni fon qayta qurishni ishga tushiradi.
+- **`ClientReportController`** (2) — oy bo'yicha kalitlangan mijoz obuna yig'masi.
+- **`PollReportController`** (3) — ichki so'rovnoma natijalari. Qattiq kodlangan rol oq ro'yxati (3, 4, 5, 7, 9).
+- **`FeedbackController`** (4) — diler qayta aloqa jurnali. `ajaxCrudBehavior` ni ishlatadi. `actionReturnAjaxForm` inline tahrirlash formasi.
+- **`TgBotController`** (2) — Telegram-bot daromad statistikasi. `actionRun` tanlangan oy uchun `BotStatistic` ni qayta hisoblaydi.
+- **`PLController`** (1) — P&L sahifa qobig'i. Sof render — ma'lumot tableau uslubidagi varaqdan klient tomondan yuklanadi. Faqat role 3.
+- **`QuestController`** (1 sub-amal) — `tactical-up-sell` amal sinfi, kirgan KA uchun upsell taklif ro'yxatini qaytaradi.
+- **`StatisticController`** (1 sub-amal) — `potential-churn` amal sinfi. Oldindan hisoblangan materializatsiyalangan jadvaldan o'qiydi.
+- **`ViewController`** (2) — yuqoridagi ikkita `actions()` ga xaritalangan kontroller (`actionTacticalUpSell`, `actionStatistic`) uchun lendinglar.
 
-## Cross-module touchpoints
+## Boshqa modullar bilan aloqa nuqtalari
 
-| Reads from | Used by |
+| Qayerdan o'qiydi | Kim ishlatadi |
 |---|---|
-| `operation` (`d0_payment`, `d0_subscription`, `d0_package`) | Every report reads these tables. See [operation module](/docs/sd-billing/modules/operation). |
-| `directory` (`d0_diler`, `d0_distributor`, `d0_dealer_key_account`) | KA mapping and dealer master. |
-| `setting` (`d0_country`, `d0_city`, `d0_currency`) | Filter dropdowns. See [setting module](/docs/sd-billing/modules/setting). |
-| `partner` / `bonus` modules | KA performance KPIs include bonus accruals from `d0_kpi`. |
-| `operation/Blacklist` | `CatchersController` feeds dealers to the blacklist-add flow. |
+| `operation` (`d0_payment`, `d0_subscription`, `d0_package`) | Har bir hisobot bu jadvallarni o'qiydi. [operation moduli](/docs/sd-billing/modules/operation) ga qarang. |
+| `directory` (`d0_diler`, `d0_distributor`, `d0_dealer_key_account`) | KA mapping va diler ustasi. |
+| `setting` (`d0_country`, `d0_city`, `d0_currency`) | Filtr dropdownlari. [setting moduli](/docs/sd-billing/modules/setting) ga qarang. |
+| `partner` / `bonus` modullari | KA samaradorlik KPI lari `d0_kpi` dan bonus hisoblanishini o'z ichiga oladi. |
+| `operation/Blacklist` | `CatchersController` dilerlarni qora ro'yxat qo'shish oqimiga yetkazib beradi. |
 
-This module does **not write** to any dealer / ledger table — only to
-its own `d0_report_*` config tables (saved pivots, comments) and to
-`d0_diler.FIRST_SUB_DATE` (a single-column update from `Catchers`).
+Bu modul hech qanday diler/defter jadvaliga **yozmaydi** — faqat o'zining `d0_report_*` konfiguratsiya jadvallariga (saqlangan pivotlar, izohlar) va `d0_diler.FIRST_SUB_DATE` ga (`Catchers` dan bitta ustun yangilash).
 
-## Gotchas
+## Tuzoqlar
 
-- **Access keys use `operation.report.*`, not `report.*`.** Historical
-  wart from when this module was nested under `operation`. Adding a
-  new action under a fresh `report.*` key will silently 403 because
-  no RBAC row points to it.
-- **`actionAmountOfSubscribtionByMonth` is a typo.** URL is wired up
-  with the misspelling. Front-end links must match exactly.
-- **`Reriod` is a typo, not "period".** `KeyAccountReriodController`
-  is the spelling in the controller class and the URL — don't rename
-  without a migration of the access-control rows.
-- **`PollReportController` uses old-style `accessRules()`.** It
-  bypasses `Access::check` and trusts the Yii role-id list (3, 4, 5,
-  7, 9). Adding a new role needs the array updated by hand.
-- **No caching.** Every page-load re-runs the SQL. The biggest
-  reports (`ActiveCustomers` per-tariff, `Pivot`) can take 5-10s on a
-  loaded HQ DB. Tune indexes, not the controller.
-- **`actionRun` on `DilerReportController` and `TgBotController` is
-  expensive.** They rebuild materialised summary tables. Don't expose
-  them on public routes; gate behind admin and run from the operator
-  console.
-- **`QuestController` and `StatisticController` only have one action
-  each.** They live in their own controllers (instead of being on
-  `ReportController`) because they back full-screen Vue apps with
-  their own JS bundle. Don't merge them.
-- **`PLController` is a render-only shell.** All data is loaded
-  client-side. If the page is blank, look in the browser network tab
-  — it's a JS fetch, not a server-side issue.
-- **`CatchersController` mutates `d0_diler`.** `actionSetFirstSubDate`
-  is the only write in the module — it updates a single column on the
-  dealer row. Other writes (saved pivot, comments) hit `d0_report_*`.
+- **Kirish kalitlari `operation.report.*` ni ishlatadi, `report.*` emas.** Bu modul `operation` ostida joylashgan paytdan qolgan tarixiy nuqson. Yangi `report.*` kaliti ostida yangi amal qo'shish unga ishora qiluvchi RBAC qatori yo'qligi sababli jim ravishda 403 qaytaradi.
+- **`actionAmountOfSubscribtionByMonth` — xato.** URL imlo xatosi bilan ulangan. Front-end havolalari aniq mos kelishi kerak.
+- **`Reriod` xato, "period" emas.** `KeyAccountReriodController` — bu kontroller sinfi va URL dagi imlo — kirish nazorati qatorlari migratsiyasisiz qayta nomlamang.
+- **`PollReportController` eski uslubdagi `accessRules()` ni ishlatadi.** U `Access::check` ni chetlab o'tadi va Yii rol-id ro'yxatiga (3, 4, 5, 7, 9) ishonadi. Yangi rol qo'shish massivni qo'lda yangilashni talab qiladi.
+- **Keshlash yo'q.** Har bir sahifa yuklash SQL ni qayta ishga tushiradi. Eng katta hisobotlar (`ActiveCustomers` tarif bo'yicha, `Pivot`) yuklangan HQ DB da 5-10 soniya olishi mumkin. Indekslarni sozlang, kontrollerni emas.
+- **`DilerReportController` va `TgBotController` dagi `actionRun` qimmat.** Ular materializatsiyalangan xulosa jadvallarini qayta quradi. Ularni ommaviy marshrutlarda ochib bermang; admin ortida darvozalang va operator konsolidan ishga tushiring.
+- **`QuestController` va `StatisticController` har biri faqat bitta amalga ega.** Ular o'zining JS to'plami bilan to'liq ekranli Vue ilovalarini qo'llab-quvvatlash uchun (`ReportController` da bo'lish o'rniga) o'z kontrollerlarida yashaydi. Ularni birlashtirmang.
+- **`PLController` faqat render qobig'i.** Barcha ma'lumotlar klient tomondan yuklanadi. Agar sahifa bo'sh bo'lsa, brauzer tarmoq tabiga qarang — bu JS fetch, server tomonidagi muammo emas.
+- **`CatchersController` `d0_diler` ni mutatsiya qiladi.** `actionSetFirstSubDate` — moduldagi yagona yozish — diler qatoridagi bitta ustunni yangilaydi. Boshqa yozishlar (saqlangan pivot, izohlar) `d0_report_*` ga uradi.
 
-## See also
+## Shuningdek qarang
 
-- [operation module](/docs/sd-billing/modules/operation) — the source of every paid-amount row this module reports on
-- [setting module](/docs/sd-billing/modules/setting) — country / currency reference data
-- [subscription-flow](/docs/sd-billing/subscription-flow) — lifecycle these reports observe
-- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — how the amounts are normalised
-- [dashboard](/docs/sd-billing/dashboard) — the high-level dashboard built on top of these reports
-- [sd-main `report` module](/docs/modules/report) — per-tenant dealer-facing reports (different scope)
-- [sd-cs `report` module](/docs/sd-cs/modules/report) — cross-dealer ops reports at HQ
+- [operation moduli](/docs/sd-billing/modules/operation) — bu modul hisobot beradigan har bir to'langan miqdor qatori manbai
+- [setting moduli](/docs/sd-billing/modules/setting) — davlat / valyuta ma'lumotnoma ma'lumotlari
+- [subscription-flow](/docs/sd-billing/subscription-flow) — bu hisobotlar kuzatadigan hayot tsikli
+- [balance-and-money-math](/docs/sd-billing/balance-and-money-math) — miqdorlar qanday normallashtiriladi
+- [dashboard](/docs/sd-billing/dashboard) — bu hisobotlar ustiga qurilgan yuqori darajadagi panel
+- [sd-main `report` moduli](/docs/modules/report) — ijarachi bo'yicha diler hisobotlari (boshqa ko'lam)
+- [sd-cs `report` moduli](/docs/sd-cs/modules/report) — HQ da dilerlar aro ops hisobotlari

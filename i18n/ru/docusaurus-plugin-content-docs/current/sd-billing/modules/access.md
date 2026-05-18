@@ -1,16 +1,16 @@
 ---
 sidebar_position: 1
-title: access module
+title: модуль access
 audience: [engineering, hq-admin, security]
-summary: Per-user permission grid for sd-billing. Maintains the bit-flag access matrix on top of role defaults and lets admins toggle SHOW/CREATE/UPDATE/DELETE on a per-user, per-operation basis.
+summary: Сетка прав доступа для отдельных пользователей в sd-billing. Поддерживает битовую матрицу доступа поверх ролевых значений по умолчанию и позволяет администраторам переключать SHOW/CREATE/UPDATE/DELETE на уровне отдельного пользователя и отдельной операции.
 topics: [sd-billing, access, rbac, permissions, security]
 ---
 
-# sd-billing `access` module
+# Модуль `access` в sd-billing
 
-The `access` module is the editor for sd-billing's per-user permission overrides. It owns the UI and AJAX endpoints that read and write `d0_access_users` — the table that supplements the role default in `d0_access_role` (one row per role) with per-user grants on individual operations.
+Модуль `access` — это редактор пользовательских переопределений прав в sd-billing. Он управляет UI и AJAX-эндпоинтами, которые читают и записывают `d0_access_users` — таблицу, дополняющую ролевые значения по умолчанию из `d0_access_role` (одна строка на роль) индивидуальными правами на отдельные операции.
 
-Permissions in sd-billing are evaluated as a four-bit flag against a key like `operation.dealer.payment`. The bits are:
+Права в sd-billing вычисляются как четырёхбитный флаг по ключу вида `operation.dealer.payment`. Биты:
 
 ```
 DELETE = 8
@@ -19,60 +19,60 @@ UPDATE = 2
 CREATE = 1
 ```
 
-`Access::has($operation, $type_access)` reads the effective bitmask (role default OR per-user override) and bit-ANDs it with the requested action. `Access::check()` does the same and throws `CHttpException(403)` when the bit is clear. Admins (`ROLE_ADMIN = 3` or `User.IS_ADMIN = 1`) short-circuit to allow.
+`Access::has($operation, $type_access)` читает эффективную битовую маску (ролевая по умолчанию ИЛИ индивидуальное переопределение) и побитово конъюнктирует её с запрошенным действием. `Access::check()` делает то же самое и выбрасывает `CHttpException(403)`, когда бит сброшен. Администраторы (`ROLE_ADMIN = 3` или `User.IS_ADMIN = 1`) проходят без проверок.
 
-## Key features
+## Ключевые возможности
 
-| Feature | What it does | Owner role(s) |
+| Возможность | Что делает | Роль(и) владельца |
 |---|---|---|
-| Operations grid | Lists every operation key, every user (minus the calling user and API/admin accounts) and their current per-user grants | admin, manager, key-account |
-| Per-user toggle | Add or remove one bit (SHOW, CREATE, UPDATE, DELETE) on one operation for one user | admin, manager |
-| Country scoping | Non-admin operators only see users whose `d0_user_country` overlaps their own | admin, manager, key-account |
-| Bitmask normalization | Clamps the resulting bitmask to `[0, 15]` so corruption from concurrent toggles cannot leak | admin |
+| Сетка операций | Перечисляет все ключи операций, всех пользователей (кроме вызывающего и учётных записей API/админа) и их текущие индивидуальные права | admin, manager, key-account |
+| Переключатель на пользователя | Добавляет или убирает один бит (SHOW, CREATE, UPDATE, DELETE) для одной операции и одного пользователя | admin, manager |
+| Ограничение по странам | Не-админ операторы видят только пользователей, чьи `d0_user_country` пересекаются с их собственными | admin, manager, key-account |
+| Нормализация битовой маски | Зажимает результирующую маску в `[0, 15]`, чтобы повреждение при конкурентных переключениях не утекло | admin |
 
-## Folder
+## Каталог
 
 ```
 protected/modules/access/
   AccessModule.php
   controllers/
-    UserController.php       (4 actions)
+    UserController.php       (4 действия)
   models/
     AccessOperation.php      # d0_access_operations
-    AccessRelation.php       # role-to-operation defaults
-    AccessUser.php           # d0_access_users (per-user grants)
+    AccessRelation.php       # значения по умолчанию роль-операция
+    AccessUser.php           # d0_access_users (индивидуальные права)
   views/
-    user/                    # operations grid view
+    user/                    # представление сетки операций
 ```
 
-## Controllers
+## Контроллеры
 
-| Controller | Purpose | Actions | Auth |
+| Контроллер | Назначение | Действия | Авторизация |
 |---|---|---|---|
-| `UserController` | Per-user permission editor | `index`, `getData`, `userOperation`, `userAccess` | `Access::check('operation.access.index', Access::SHOW)` on `index`; the AJAX actions return an empty payload (or `success: false`) when the SHOW bit is clear, and `userAccess` additionally checks CREATE for grants and DELETE for revokes |
+| `UserController` | Редактор прав на пользователя | `index`, `getData`, `userOperation`, `userAccess` | `Access::check('operation.access.index', Access::SHOW)` на `index`; AJAX-действия возвращают пустую полезную нагрузку (или `success: false`), когда бит SHOW сброшен, а `userAccess` дополнительно проверяет CREATE для выдачи и DELETE для отзыва |
 
-### `UserController` actions
+### Действия `UserController`
 
-| Action | Method | Permission gate | What it does |
+| Действие | Метод | Гейт прав | Что делает |
 |---|---|---|---|
-| `actionIndex` | GET | `operation.access.index` SHOW | Renders the operations grid view (`views/user/index.php`) |
-| `actionGetData` | POST/XHR | `operation.access.index` SHOW | Returns three arrays: `users` (active, non-API, non-admin, not self, country-scoped), `operations` (every row in `d0_access_operations` where `type='operation'`), and `roles` (the role defaults map from `Access::permissions()`) |
-| `actionUserOperation` | POST/XHR | `operation.access.index` SHOW | Given a `user_id`, returns the per-user override rows from `d0_access_users` for that user, exploded into `show`, `create`, `update`, `delete` booleans by bit-ANDing the stored `access` integer |
-| `actionUserAccess` | POST/XHR | CREATE to grant, DELETE to revoke | Toggles one bit on one operation for one user. Body fields: `id`, `operation`, `method` (one of `show` / `create` / `update` / `delete`), `access` (bool). Adds or subtracts the matching bit value (4, 1, 2, 8), creating the `AccessUser` row if missing |
+| `actionIndex` | GET | `operation.access.index` SHOW | Рендерит представление сетки операций (`views/user/index.php`) |
+| `actionGetData` | POST/XHR | `operation.access.index` SHOW | Возвращает три массива: `users` (активные, не-API, не-админ, не себя, с фильтром по стране), `operations` (все строки в `d0_access_operations` с `type='operation'`) и `roles` (карта ролевых значений по умолчанию из `Access::permissions()`) |
+| `actionUserOperation` | POST/XHR | `operation.access.index` SHOW | По `user_id` возвращает строки индивидуальных переопределений из `d0_access_users` для этого пользователя, разложенные на булевы значения `show`, `create`, `update`, `delete` через побитовое И с сохранённым целым `access` |
+| `actionUserAccess` | POST/XHR | CREATE для выдачи, DELETE для отзыва | Переключает один бит на одной операции для одного пользователя. Поля тела: `id`, `operation`, `method` (одно из `show` / `create` / `update` / `delete`), `access` (bool). Прибавляет или вычитает соответствующее значение бита (4, 1, 2, 8), создавая строку `AccessUser`, если её нет |
 
-## Interplay with the role default
+## Взаимодействие с ролевым значением по умолчанию
 
-The four-bit `access` integer in `d0_access_users` is a delta on top of the role default in `d0_access_role`. Effective permissions at request time:
+Четырёхбитное целое `access` в `d0_access_users` — это дельта поверх ролевого значения по умолчанию в `d0_access_role`. Эффективные права в момент запроса:
 
 ```mermaid
 flowchart LR
-  R[Role default<br/>d0_access_role.access] --> M{bitwise OR}
-  U[Per-user override<br/>d0_access_users.access] --> M
-  M --> E[Effective bitmask]
+  R[Значение по умолчанию роли<br/>d0_access_role.access] --> M{побитовое ИЛИ}
+  U[Индивидуальное переопределение<br/>d0_access_users.access] --> M
+  M --> E[Эффективная битовая маска]
   E --> H[Access.has op, bit]
-  H --> A{bit set?}
-  A -- yes --> Ok([action runs])
-  A -- no --> X([CHttpException 403])
+  H --> A{бит установлен?}
+  A -- да --> Ok([действие выполняется])
+  A -- нет --> X([CHttpException 403])
 
   classDef action  fill:#dbeafe,stroke:#1e40af,color:#000
   classDef success fill:#dcfce7,stroke:#166534,color:#000
@@ -82,44 +82,44 @@ flowchart LR
   class X reject
 ```
 
-`actionUserAccess` does not OR the bit in — it does `+= $bit` when granting and `-= $bit` when revoking, then clamps the result to `[0, 15]`. This is safe because the UI always reflects the persisted value before posting back, and double-grants are clamped at 15.
+`actionUserAccess` не делает побитовое ИЛИ с битом — он выполняет `+= $bit` при выдаче и `-= $bit` при отзыве, затем зажимает результат в `[0, 15]`. Это безопасно, потому что UI всегда отражает сохранённое значение перед отправкой обратно, а двойные выдачи зажимаются в 15.
 
-## Role IDs in sd-billing
+## ID ролей в sd-billing
 
-For context, the user IDs the grid manipulates have these roles (constants in `protected/models/User.php`):
+Для контекста — пользовательские ID, которыми манипулирует сетка, имеют такие роли (константы в `protected/models/User.php`):
 
-| Role ID | Constant | Display name |
+| ID роли | Константа | Отображаемое имя |
 |---|---|---|
-| 3 | `ROLE_ADMIN` | Администратор — bypasses all checks |
+| 3 | `ROLE_ADMIN` | Администратор — обходит все проверки |
 | 4 | `ROLE_MANAGER` | Менеджер |
 | 5 | `ROLE_OPERATOR` | Оператор |
-| 6 | `ROLE_API` | API — filtered out of the grid |
+| 6 | `ROLE_API` | API — отфильтровывается из сетки |
 | 7 | `ROLE_SALE` | Продавец |
 | 8 | `ROLE_MENTOR` | Ментор |
 | 9 | `ROLE_KEY_ACCOUNT` | Ключевой менеджер |
 | 10 | `ROLE_PARTNER` | Партнер |
 
-Admin and API roles are excluded from `actionGetData` by SQL (`u.ROLE NOT IN (ROLE_API, ROLE_ADMIN)`). The acting user is also filtered out (`u.USER_ID <> $selfUserId`) so an operator cannot edit their own grants from the grid.
+Роли admin и API исключаются из `actionGetData` через SQL (`u.ROLE NOT IN (ROLE_API, ROLE_ADMIN)`). Действующий пользователь также отфильтровывается (`u.USER_ID <> $selfUserId`), чтобы оператор не мог редактировать собственные права из сетки.
 
-## Cross-module touchpoints
+## Точки взаимодействия с другими модулями
 
-- **Every other sd-billing module** calls `Access::check('<module>.<controller>.<action>', Access::SHOW|CREATE|UPDATE|DELETE)` in action handlers. The operation keys this grid edits are exactly those strings.
-- **`operation.dealer.payment`** is the canonical example — see [Payment recording workflow](../workflows/operation-payment.md). Operators with cashbox-scoped access depend on a per-user grant of CREATE/UPDATE/DELETE on this operation plus a non-null `Cashbox.USER_ID` mapping.
-- **`User.ACCESS_CASHBOX`** is a separate column-level flag (not edited here) that broadens cashbox visibility regardless of grants. See the operation-payment doc for details.
-- **`d0_access_operations`** is the source-of-truth list of grant-able operation keys. Adding a new operation key in code without inserting a row here means the grid will not list it.
+- **Каждый другой модуль sd-billing** вызывает `Access::check('<module>.<controller>.<action>', Access::SHOW|CREATE|UPDATE|DELETE)` в обработчиках действий. Ключи операций, которые редактирует эта сетка, — это именно эти строки.
+- **`operation.dealer.payment`** — канонический пример. См. [Процесс регистрации платежа](../workflows/operation-payment.md). Операторы с ограниченным по кассе доступом зависят от индивидуальной выдачи CREATE/UPDATE/DELETE на эту операцию плюс ненулевое сопоставление `Cashbox.USER_ID`.
+- **`User.ACCESS_CASHBOX`** — это отдельный флаг на уровне колонки (здесь не редактируется), который расширяет видимость касс независимо от прав. Подробности см. в документе operation-payment.
+- **`d0_access_operations`** — это источник истины для списка операционных ключей, которые можно выдавать. Добавление нового ключа операции в коде без вставки строки сюда означает, что сетка его не покажет.
 
-## Gotchas
+## Подводные камни
 
-- **`actionUserAccess` mutates by add/subtract, not by OR/AND.** If the UI somehow re-submits an already-granted bit, the integer will exceed 15 and be clamped. Re-submitting a revoke on an already-revoked bit drives it negative and clamps to 0. Both are recoverable, but neither is idempotent in the strict sense.
-- **The error message for a denied toggle is hard-coded Russian.** `actionUserAccess` returns `"К сожалению, у вас нет доступа к этому действию"` literally — there is no i18n layer on this response.
-- **`actionGetData` always returns the full operations and roles arrays**, even when there are no users matching the country scope. The grid renders empty rows; verify country mappings if you see no users.
-- **Country scoping uses `d0_user_country`**, not the user's primary country column. A user with no `d0_user_country` rows will be invisible to non-admin editors regardless of their `COUNTRY_ID`.
-- **The denial check in `actionUserAccess` runs after `getData()` is parsed.** Malformed POSTs will throw before the access check fires.
-- **No audit trail.** Toggles do not write a log row. To track who granted what, enable DB-level binlog or wrap the `AccessUser::save()` call.
+- **`actionUserAccess` мутирует через прибавление/вычитание, а не через ИЛИ/И.** Если UI каким-то образом повторно отправит уже выданный бит, целое превысит 15 и будет зажато. Повторная отправка отзыва на уже отозванный бит уводит его в отрицательные значения и зажимает в 0. Оба варианта восстановимы, но ни один из них не идемпотентен в строгом смысле.
+- **Сообщение об ошибке для отклонённого переключения захардкожено на русском.** `actionUserAccess` возвращает буквально `"К сожалению, у вас нет доступа к этому действию"` — i18n-слоя на этом ответе нет.
+- **`actionGetData` всегда возвращает полные массивы операций и ролей**, даже когда нет пользователей, соответствующих ограничению по стране. Сетка рендерит пустые строки; проверьте сопоставления стран, если не видите пользователей.
+- **Ограничение по стране использует `d0_user_country`**, а не основную колонку страны пользователя. Пользователь без строк `d0_user_country` будет невидим для не-админ редакторов независимо от его `COUNTRY_ID`.
+- **Проверка отказа в `actionUserAccess` срабатывает после парсинга `getData()`.** Некорректные POST-запросы выбросят исключение до того, как сработает проверка доступа.
+- **Аудита нет.** Переключения не записывают строку лога. Чтобы отслеживать, кто что выдал, включите binlog на уровне БД или оберните вызов `AccessUser::save()`.
 
-## See also
+## См. также
 
-- [auth and access](../auth-and-access.md) — role IDs, role defaults, `Access::check` semantics
-- [Payment recording workflow](../workflows/operation-payment.md) — concrete example of `Access::check` and the `ACCESS_CASHBOX` flag interplay
-- [Security landmines](../security-landmines.md) — known gaps in the permission editor
-- Source: `protected/modules/access/controllers/UserController.php`
+- [auth and access](../auth-and-access.md) — ID ролей, ролевые значения по умолчанию, семантика `Access::check`
+- [Процесс регистрации платежа](../workflows/operation-payment.md) — конкретный пример взаимодействия `Access::check` и флага `ACCESS_CASHBOX`
+- [Security landmines](../security-landmines.md) — известные пробелы в редакторе прав
+- Источник: `protected/modules/access/controllers/UserController.php`

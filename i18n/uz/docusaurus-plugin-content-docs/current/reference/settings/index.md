@@ -1,43 +1,43 @@
 ---
 sidebar_position: 1
-title: Settings catalog
-audience: Backend engineers, ops, support
-summary: Every runtime toggle, feature flag and per-tenant setting across the three projects, grouped so you can find the right knob without grepping.
+title: Sozlamalar katalogi
+audience: Backend muhandislari, ops, qoʻllab-quvvatlash
+summary: Uchta loyihadagi barcha runtime bayroqlari, feature-flaglar va per-tenant sozlamalar — kerakli "rychag"ni grep’siz topish uchun guruhlangan.
 topics: [settings, toggles, feature-flags, params, server-settings, catalog]
 ---
 
-# Settings catalog
+# Sozlamalar katalogi
 
-Every project in the SalesDoctor ecosystem has several layers of configuration that change behaviour at runtime. This page is the index — pick the surface you need.
+SalesDoctor ekotizimidagi har bir loyihada runtime’da xulq-atvorni oʻzgartiruvchi bir nechta konfiguratsiya qatlami bor. Bu sahifa — indeks: kerakli yuzani tanlang.
 
-| Page | Surface | When to use |
-|------|---------|-------------|
-| [sd-main · server settings](./sd-main-server-settings.md) | Global / per-tenant flags read via `ServerSettings`, `Yii::app()->params`, and the dynamic `params.json` | You want to change how the whole tenant behaves — money rounding, visit distance, period-close enforcement, feature toggles |
-| [sd-main · tenant config](./sd-main-tenant-settings.md) | Per-tenant reference data tables — price types, bonus/discount rules, cashboxes, channels, trade types | You want to add a new price list, configure a promotion, change channel definitions |
-| [sd-billing · settings](./sd-billing-settings.md) | App-wide settings + reference data CRUD inside the billing platform | You manage the vendor side — currencies, classifications, cities, system log |
-| [sd-cs · settings](./sd-cs-settings.md) | HQ control-plane settings — saved pivots, filial visibility, role defaults | You manage HQ users, regions, and saved-report layouts |
+| Sahifa | Yuza | Qachon ishlatish |
+|--------|------|------------------|
+| [sd-main · server sozlamalari](./sd-main-server-settings.md) | Global / per-tenant bayroqlar — `ServerSettings`, `Yii::app()->params` va dinamik `params.json` orqali oʻqiladi | Butun tenant xulqini oʻzgartirmoqchisiz — pul yaxlitlash, tashrif masofasi, davrni yopish nazorati, feature-flaglar |
+| [sd-main · tenant konfiguratsiyasi](./sd-main-tenant-settings.md) | Per-tenant maʼlumotnoma jadvallari — narx turlari, bonus/skidka qoidalari, kassa, kanallar, savdo turlari | Yangi narxlar roʻyxati qoʻshmoqchisiz, aksiyani sozlamoqchisiz, kanal taʼriflarini oʻzgartirmoqchisiz |
+| [sd-billing · sozlamalar](./sd-billing-settings.md) | Ilova boʻylab sozlamalar + billing platformasi ichidagi maʼlumotnoma CRUD | Vendor tomonini boshqarasiz — valyutalar, tasniflar, shaharlar, tizim jurnali |
+| [sd-cs · sozlamalar](./sd-cs-settings.md) | HQ control-plane sozlamalari — saqlangan pivotlar, filial koʻrinishi, rol defaultlari | HQ foydalanuvchilari, hududlar va saqlangan hisobot layoutlarini boshqarasiz |
 
-## Quick orientation
+## Qisqacha yoʻnaltirish
 
-**Where does a setting actually live?**
+**Sozlama qayerda joylashgan?**
 
-- **Static config** — `protected/config/main.php`, `params.php`, `db.php`, `auth.php`. Changing requires a deploy.
-- **Dynamic params** — `protected/config/params.json` (sd-main). Editable at runtime through the settings UI or the `SaveDynamicParamAction` API. No deploy required; takes effect on next request.
-- **DB reference tables** — price types, currencies, bonus rules, channels. Edited through the standard CRUD UI. Takes effect immediately for new orders / new visits.
-- **Per-user preferences** — datatable column orders, default filters. Stored in `tableControl`. Affect only the editing user.
+- **Statik konfig** — `protected/config/main.php`, `params.php`, `db.php`, `auth.php`. Oʻzgartirish deploy talab qiladi.
+- **Dinamik parametrlar** — `protected/config/params.json` (sd-main). Sozlamalar UI’i yoki `SaveDynamicParamAction` API orqali runtime’da tahrirlanadi. Deploy kerak emas; keyingi soʻrovda kuchga kiradi.
+- **DB maʼlumotnoma jadvallari** — narx turlari, valyutalar, bonus qoidalari, kanallar. Standart CRUD UI orqali tahrirlanadi. Yangi buyurtmalar / yangi tashriflar uchun darhol kuchga kiradi.
+- **Per-user afzalliklar** — datatable ustun tartibi, default filtrlar. `tableControl`’da saqlanadi. Faqat tahrirlovchi foydalanuvchiga taʼsir qiladi.
 
-**Who can change what?**
+**Kim nimani oʻzgartira oladi?**
 
-| Layer | Who can edit |
-|-------|--------------|
-| Static config | DevOps with shell access |
-| Dynamic params | Tenant admin with the `operation.settings.params` operation |
-| Reference tables | Tenant admin / power user (varies per table) |
-| Per-user preferences | The user themselves |
+| Qatlam | Kim tahrir qila oladi |
+|--------|----------------------|
+| Statik konfig | Shell kirishiga ega DevOps |
+| Dinamik parametrlar | `operation.settings.params` amaliyotiga ega tenant admin |
+| Maʼlumotnoma jadvallari | Tenant admin / power user (jadvalga qarab farq qiladi) |
+| Per-user afzalliklar | Foydalanuvchining oʻzi |
 
-## See also
+## Yana qarang
 
-- [`settings` module reference](/docs/modules/settings) — UI surface for the toggles below
-- [Architecture / configuration](/docs/project/configuration) — file-by-file config breakdown
-- [Period-close concept](/docs/concepts/period-close) — the most consequential setting
-- [Security / RBAC](/docs/security/rbac) — the operation strings every gated setting checks against
+- [`settings` moduli maʼlumotnomasi](/docs/modules/settings) — quyidagi bayroqlar uchun UI yuzasi
+- [Arxitektura / konfiguratsiya](/docs/project/configuration) — fayllar boʻyicha konfiguratsiya tahlili
+- [Davrni yopish konsepsiyasi](/docs/concepts/period-close) — eng katta natijaga ega sozlama
+- [Xavfsizlik / RBAC](/docs/security/rbac) — har bir himoyalangan sozlama tekshiriladigan amaliyot satrlari

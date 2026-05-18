@@ -1,247 +1,247 @@
 ---
 sidebar_position: 1
-title: Order end-to-end (sale to settled debt)
+title: Заявка от начала до конца (от продажи до закрытого долга)
 audience: All
-summary: The canonical sale-to-debt flow. An agent visits a client, captures an order on the mobile app, the order syncs to the server, gets reserved against stock, allocated to a van, delivered by an expeditor, lands as debt in finans, and is finally settled when the client pays the cashier.
+summary: Канонический поток продажа-в-долг. Агент посещает клиента, оформляет заявку в мобильном приложении, заявка синхронизируется на сервер, резервируется на остатках, выделяется в фургон, доставляется экспедитором, попадает как долг в finans и наконец сверяется, когда клиент платит кассиру.
 topics: [flow, orders, stock, vs, finans, payment, sms, sync]
 ---
 
-# Order end-to-end (sale to settled debt)
+# Заявка от начала до конца (от продажи до закрытого долга)
 
-> **TL;DR** — One `Order` row travels through **seven modules** and **three apps** before the books are square. Mobile captures it, api3 syncs it, `orders` validates and reserves it, `stock`/`vs` deduct inventory, the expeditor flips it to delivered, `Order::afterSave()` fans out to `finans` (creating the debt) and the notification bots (telling the client), and `payment` finally closes the ledger when the cashier records the cash. Every state transition lives in exactly one place — this page traces them all.
+> **TL;DR** — Одна строка `Order` проходит через **семь модулей** и **три приложения**, прежде чем книги выровняются. Мобильное приложение её захватывает, api3 синхронизирует, `orders` валидирует и резервирует, `stock`/`vs` списывают инвентарь, экспедитор переключает её в доставлена, `Order::afterSave()` веером расходится в `finans` (создавая долг) и боты уведомлений (сообщая клиенту), а `payment` наконец закрывает реестр, когда кассир записывает наличные. Каждый переход состояния живёт ровно в одном месте — эта страница прослеживает их все.
 
-## Purpose
+## Назначение
 
-A field agent walks into a retail outlet, opens the mobile app, scans the client, builds an order line-by-line from a price list, and presses **Send**. Twenty seconds later — or twenty hours later, if the agent was offline at an underground bazaar — the same order surfaces on the office screen, is folded into a delivery trip, leaves the warehouse on a van, gets handed to the client by an expeditor, and shows up as a row in the client's debt statement. When the client pays (in cash to the agent, or at the kassa, or by wire), the debt row is reduced; when fully paid, the order is done.
+Полевой агент заходит в розничную торговую точку, открывает мобильное приложение, сканирует клиента, собирает заявку по строкам из прайс-листа и нажимает **Отправить**. Через двадцать секунд — или двадцать часов, если агент был офлайн на подземном базаре — та же заявка всплывает на офисном экране, складывается в рейс доставки, покидает склад в фургоне, передаётся клиенту экспедитором и появляется как строка в выписке долга клиента. Когда клиент платит (наличными агенту, или в кассу, или переводом), строка долга уменьшается; когда полностью оплачено, заявка готова.
 
-This page is the canonical reference for that journey. Every other flow doc on the site (online portal, Telegram bot, B2B api4) **forks off** this trunk — they all end up calling the same `orders` writes and the same `Order::afterSave()` fan-out. If you only read one cross-module page, read this one.
+Эта страница — каноническая справка для этого путешествия. Каждый другой документ потока на сайте (онлайн-портал, Telegram-бот, B2B api4) **разветвляется** от этой магистрали — все они в итоге вызывают те же записи `orders` и тот же веер `Order::afterSave()`. Если вы прочитаете только одну кросс-модульную страницу, прочитайте эту.
 
-## Modules involved
+## Задействованные модули
 
-| Module | What it does in this flow | Key file path |
+| Модуль | Что он делает в этом потоке | Ключевой путь к файлу |
 | --- | --- | --- |
-| `api3` (mobile sync) | Receives the order JSON from the agent's phone, de-duplicates by `MOBILE_ORDER_ID`, creates the `Order` row | `protected/modules/api3/controllers/OrderController.php` |
-| `agents` | Resolves the agent identity by device token; determines `VAN_SELLING` mode (regular vs van-sel vs seller) | `protected/modules/agents/` |
-| `orders` | Office-side state machine: edit, change status, cancel, reject, expeditor confirmation | `protected/modules/orders/controllers/` (Edit, OrderState, Expeditor) |
-| `stock` | Warehouse stock balance; emits reservation entries on order create, deducts on ship | `protected/modules/stock/` |
-| `vs` (van-stock) | Sub-warehouse tied to a van; van-sel agents post directly from van-stock instead of central stock | `protected/modules/vs/` |
-| `finans` | Writes `ClientTransaction` rows (order debt, payment credit); produces client statement and agent PnL | `protected/modules/finans/` |
-| `payment` | Cashier-side approval queue; converts pending tendered amounts into posted `ClientTransaction` payments | `protected/modules/payment/controllers/ApprovalController.php` |
-| `sms` / notification | Sends inout-report Telegram messages and SMS on status transitions | `protected/modules/sms/`, `Order::notifyInoutReporter()` |
+| `api3` (мобильная синхронизация) | Получает JSON заявки с телефона агента, дедуплицирует по `MOBILE_ORDER_ID`, создаёт строку `Order` | `protected/modules/api3/controllers/OrderController.php` |
+| `agents` | Разрешает личность агента по device token; определяет режим `VAN_SELLING` (обычный vs ван-сел vs продавец) | `protected/modules/agents/` |
+| `orders` | Машина состояний со стороны офиса: правка, изменение статуса, отмена, отказ, подтверждение экспедитора | `protected/modules/orders/controllers/` (Edit, OrderState, Expeditor) |
+| `stock` | Баланс остатков склада; выпускает записи резервирования при создании заявки, списывает при отгрузке | `protected/modules/stock/` |
+| `vs` (ван-сток) | Подсклад, привязанный к фургону; ван-сел агенты постят напрямую из ван-стока вместо центрального склада | `protected/modules/vs/` |
+| `finans` | Пишет строки `ClientTransaction` (долг по заявке, кредит платежа); создаёт выписку клиента и PnL агента | `protected/modules/finans/` |
+| `payment` | Очередь утверждения со стороны кассира; конвертирует ожидающие тендерированные суммы в размещённые платежи `ClientTransaction` | `protected/modules/payment/controllers/ApprovalController.php` |
+| `sms` / notification | Отправляет Telegram-сообщения inout-report и SMS при переходах статуса | `protected/modules/sms/`, `Order::notifyInoutReporter()` |
 
-Cross-references — module deep dives: [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms), [agents](/docs/modules/agents). Concept pages: [trip lifecycle](/docs/concepts/trip-lifecycle), [payment lifecycle](/docs/concepts/payment-lifecycle), [visit lifecycle](/docs/concepts/visit-lifecycle). API: [api v3 mobile — order](/docs/api/api-v3-mobile/order).
+Перекрёстные ссылки — глубокие погружения в модули: [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms), [agents](/docs/modules/agents). Концептуальные страницы: [жизненный цикл рейса](/docs/concepts/trip-lifecycle), [жизненный цикл платежа](/docs/concepts/payment-lifecycle), [жизненный цикл визита](/docs/concepts/visit-lifecycle). API: [api v3 mobile — order](/docs/api/api-v3-mobile/order).
 
-## End-to-end sequence
+## Сквозная последовательность
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Agent
-    participant Mobile as Mobile app
+    actor Agent as Агент
+    participant Mobile as Моб. приложение
     participant API3 as api3<br/>OrderController
-    participant Orders as orders<br/>state machine
+    participant Orders as orders<br/>машина состояний
     participant Stock as stock + vs
-    participant Office as Office UI
-    actor Expeditor
+    participant Office as Офисный UI
+    actor Expeditor as Экспедитор
     participant Hook as Order::afterSave
     participant Finans as finans<br/>ClientTransaction
-    participant Cashier
+    participant Cashier as Кассир
     participant Payment as payment<br/>Approval
     participant Notify as sms / Telegram
 
-    Agent->>Mobile: Visit client, build order, press Send
-    Mobile->>Mobile: Persist locally, mark unsent
-    Mobile->>API3: POST /api3/order/post (when online)
-    API3->>API3: Resolve agent by DEVICE_TOKEN
-    API3->>API3: SyncLog dedupe by MOBILE_ORDER_ID
+    Agent->>Mobile: Посетить клиента, собрать заявку, нажать Отправить
+    Mobile->>Mobile: Сохранить локально, отметить неотправленной
+    Mobile->>API3: POST /api3/order/post (когда онлайн)
+    API3->>API3: Разрешить агента по DEVICE_TOKEN
+    API3->>API3: Дедуп SyncLog по MOBILE_ORDER_ID
     API3->>Orders: new Order(STATUS=1)
-    Orders->>Stock: Reserve / decrement vs-stock<br/>(if van-sel)
+    Orders->>Stock: Зарезервировать / декрементировать vs-сток<br/>(если ван-сел)
     Orders->>Hook: afterSave (isNewRecord)
-    Hook->>Finans: ClientTransaction::newOrderTransaction<br/>(if debtNewOrder)
+    Hook->>Finans: ClientTransaction::newOrderTransaction<br/>(если debtNewOrder)
     Hook-->>Mobile: 200 OK + ORDER_ID
-    Mobile->>Mobile: Mark sent, drop draft
+    Mobile->>Mobile: Отметить отправленной, удалить черновик
 
-    Note over Office,Expeditor: Office assigns to trip
-    Office->>Orders: Build Trip, assign EXPEDITOR
-    Orders->>Stock: Pick / load (DOB_STATUS picking → picked)
-    Expeditor->>Orders: Confirm delivered (STATUS 1/2 → 3)
-    Orders->>Hook: afterSave (status changed)
-    Hook->>Finans: ClientTransaction::orderTransaction<br/>(post real debt)
+    Note over Office,Expeditor: Офис назначает в рейс
+    Office->>Orders: Построить Рейс, назначить EXPEDITOR
+    Orders->>Stock: Пик / погрузка (DOB_STATUS picking → picked)
+    Expeditor->>Orders: Подтвердить доставку (STATUS 1/2 → 3)
+    Orders->>Hook: afterSave (статус изменился)
+    Hook->>Finans: ClientTransaction::orderTransaction<br/>(размещение реального долга)
     Hook->>Notify: notifyInoutReporter (Telegram)
-    Hook->>Notify: SMS to client (if configured)
+    Hook->>Notify: SMS клиенту (если настроено)
     Hook->>Orders: Trip::finishIfAllDelivered
 
-    Note over Agent,Cashier: Settlement (any time after delivery)
-    Agent->>Payment: Tender cash collected at outlet
-    Cashier->>Payment: Approve in Approval queue
-    Payment->>Finans: ClientTransaction (PAYMENT credit)
-    Finans->>Finans: Reduce Order.DEBT
-    Notify->>Agent: Receipt / confirmation
+    Note over Agent,Cashier: Сверка (в любое время после доставки)
+    Agent->>Payment: Сдать наличные, собранные в торговой точке
+    Cashier->>Payment: Утвердить в очереди Approval
+    Payment->>Finans: ClientTransaction (кредит PAYMENT)
+    Finans->>Finans: Уменьшить Order.DEBT
+    Notify->>Agent: Квитанция / подтверждение
 ```
 
-## Phase-by-phase narrative
+## Повествование по фазам
 
-### Phase 1 — Order capture on mobile
+### Фаза 1 — Захват заявки на мобильном
 
-**Who triggers:** the field agent, inside an active visit.
+**Кто триггерит:** полевой агент, внутри активного визита.
 
-**What happens:** the mobile app builds an `Order` object locally — `CLIENT_ID`, `AGENT_ID`, `DATE`, an array of `OrderDetail` lines (product, price, quantity, unit, optional discount, optional bonus), free-text comment. The order gets a **client-side** `MOBILE_ORDER_ID` (monotonic per device) and is written to the device's offline draft store immediately, before any network call. The agent can keep building more orders while this one waits to sync.
+**Что происходит:** мобильное приложение собирает объект `Order` локально — `CLIENT_ID`, `AGENT_ID`, `DATE`, массив строк `OrderDetail` (продукт, цена, количество, единица, опциональная скидка, опциональный бонус), свободный комментарий. Заявка получает **клиентский** `MOBILE_ORDER_ID` (монотонный по устройству) и записывается в оффлайн-стор черновиков устройства немедленно, до любого сетевого вызова. Агент может продолжать собирать больше заявок, пока эта ждёт синхронизации.
 
-**Where the state lives:** purely on the device. The server knows nothing yet. If the agent's battery dies before sync, the draft survives the next app launch.
+**Где живёт состояние:** чисто на устройстве. Сервер пока ничего не знает. Если батарея агента сядет до синхронизации, черновик переживёт следующий запуск приложения.
 
-See also: [tutorial — create an order on mobile](/docs/tutorials/create-order-mobile), [visit lifecycle](/docs/concepts/visit-lifecycle).
+См. также: [туториал — создать заявку на мобильном](/docs/tutorials/create-order-mobile), [жизненный цикл визита](/docs/concepts/visit-lifecycle).
 
-### Phase 2 — Offline-tolerant sync to api3
+### Фаза 2 — Отказоустойчивая офлайн-синхронизация в api3
 
-**Who triggers:** the mobile app's background sync, when it has connectivity.
+**Кто триггерит:** фоновая синхронизация мобильного приложения, когда есть связь.
 
-**What happens:** the app `POST`s the order JSON to `api3/order/post`. `OrderController::actionPost` (`protected/modules/api3/controllers/OrderController.php`) does three things before it ever touches the `Order` model:
+**Что происходит:** приложение делает `POST` JSON заявки в `api3/order/post`. `OrderController::actionPost` (`protected/modules/api3/controllers/OrderController.php`) делает три вещи прежде, чем когда-либо коснётся модели `Order`:
 
-1. **Authenticates** by the `HTTP_DEVICETOKEN` header — `User::userByDeviceToken` → `Agent`.
-2. **Deduplicates** by `MOBILE_ORDER_ID` against the `SyncLog` table. If a row already exists with `STATUS = success`, the server returns the previously assigned `ORDER_ID` without re-creating anything — this is what makes retries safe.
-3. **Reserves a SyncLog slot** with `STATUS = wait`. Concurrent retries within a 120-second window short-circuit with `die()` so the same order is never double-inserted.
+1. **Аутентифицирует** по заголовку `HTTP_DEVICETOKEN` — `User::userByDeviceToken` → `Agent`.
+2. **Дедуплицирует** по `MOBILE_ORDER_ID` против таблицы `SyncLog`. Если строка уже существует с `STATUS = success`, сервер возвращает ранее назначенный `ORDER_ID` без повторного создания — это то, что делает повторы безопасными.
+3. **Резервирует слот SyncLog** со `STATUS = wait`. Конкурентные повторы в 120-секундном окне закорачивают с `die()`, чтобы та же заявка никогда не вставлялась дважды.
 
-Only after these guards does the controller create the `Order` row (`STATUS = 1`, *New*), iterate the payload to insert each `OrderDetail`, and update the `SyncLog` row to `STATUS = success` with the freshly minted `ORDER_ID`.
+Только после этих защит контроллер создаёт строку `Order` (`STATUS = 1`, *Новая*), итерирует payload, чтобы вставить каждую `OrderDetail`, и обновляет строку `SyncLog` до `STATUS = success` со свежевыпущенным `ORDER_ID`.
 
-**Where the state lives:** `{{order}}` table on the server, plus a `{{sync_log}}` row keyed by `(DEVICE_TOKEN, MOBILE_ORDER_ID, DAY)`.
+**Где живёт состояние:** таблица `{{order}}` на сервере, плюс строка `{{sync_log}}`, ключ — `(DEVICE_TOKEN, MOBILE_ORDER_ID, DAY)`.
 
-API reference: [api v3 mobile — order](/docs/api/api-v3-mobile/order).
+Справочник API: [api v3 mobile — order](/docs/api/api-v3-mobile/order).
 
-### Phase 3 — Server-side stock reservation
+### Фаза 3 — Серверное резервирование остатков
 
-**Who triggers:** `Order::afterSave()` and `OrderDetail::updateLotDistribution()`, fired automatically on the new `Order` insert.
+**Кто триггерит:** `Order::afterSave()` и `OrderDetail::updateLotDistribution()`, запускаются автоматически при новой вставке `Order`.
 
-**What happens:** what gets reserved depends on the agent's selling mode (`Agent.VAN_SELLING`):
+**Что происходит:** что резервируется, зависит от режима продаж агента (`Agent.VAN_SELLING`):
 
-- **Regular agent (presale):** the order is a *promise to deliver later*. Central stock balance is **not** physically deducted yet — the office only sees a pending obligation. Lot management (if enabled) writes provisional lot distribution rows so FIFO/expiry tracking stays accurate.
-- **Van-sel / seller agent:** the agent is selling **from the truck**. The order's lines are immediately deducted from that agent's van-stock (`{{vs}}`). If the van doesn't have enough, the validation in `EditOrderController::actionGetDetail` (and api3 equivalents) rejects the line before save.
+- **Обычный агент (пресейл):** заявка — это *обещание доставить позже*. Баланс центрального склада физически **не** списывается пока — офис видит только ожидающее обязательство. Управление партиями (если включено) пишет временные строки распределения партий, чтобы отслеживание FIFO/срока годности оставалось точным.
+- **Ван-сел / продавец агент:** агент продаёт **из фургона**. Строки заявки немедленно списываются с ван-стока этого агента (`{{vs}}`). Если у фургона недостаточно, валидация в `EditOrderController::actionGetDetail` (и эквивалентах api3) отклоняет строку до сохранения.
 
-The same `afterSave` hook calls `OrderReplace::changeStatus` and `BonusOrder::changeStatus` so any linked return-from-shelf, exchange, or bonus order rides along with the parent.
+Тот же хук `afterSave` вызывает `OrderReplace::changeStatus` и `BonusOrder::changeStatus`, чтобы любой связанный возврат-с-полки, обмен или бонусная заявка ехала вместе с родителем.
 
-**Where the state lives:** `{{stock_log}}` (for central stock movements), `{{vs}}` (for van-stock balance), `{{lot_distribution}}` (when lot management is enabled).
+**Где живёт состояние:** `{{stock_log}}` (для движений центрального стока), `{{vs}}` (для баланса ван-стока), `{{lot_distribution}}` (когда управление партиями включено).
 
-See also: [stock module](/docs/modules/stock), [vs module](/docs/modules/vs).
+См. также: [модуль stock](/docs/modules/stock), [модуль vs](/docs/modules/vs).
 
-### Phase 4 — Office processing and trip assignment
+### Фаза 4 — Обработка в офисе и назначение в рейс
 
-**Who triggers:** the operator (logistics coordinator) on the office web UI.
+**Кто триггерит:** оператор (координатор логистики) в офисном веб-UI.
 
-**What happens:** the office sees new orders on the *Orders* list (`orders/list`). For each order the operator:
+**Что происходит:** офис видит новые заявки в списке *Заявок* (`orders/list`). Для каждой заявки оператор:
 
-1. Reviews and optionally edits via `EditController::actionIndex` — changing line quantities, applying a discount, switching the price type, swapping `STORE_ID`.
-2. Picks a delivery date `DATE_LOAD` and an expeditor.
-3. Adds the order to a Trip (see [trip lifecycle](/docs/concepts/trip-lifecycle)) — Trip stays `waiting` until dispatch.
-4. Optionally moves the picking sub-status via `DOB_STATUS` (`picking` → `picked`) — warehouse staff use this to track preparation independent of the order's main `STATUS`.
+1. Просматривает и опционально редактирует через `EditController::actionIndex` — меняя количества строк, применяя скидку, переключая тип цены, меняя `STORE_ID`.
+2. Выбирает дату доставки `DATE_LOAD` и экспедитора.
+3. Добавляет заявку в Рейс (см. [жизненный цикл рейса](/docs/concepts/trip-lifecycle)) — Рейс остаётся `waiting` до отправки.
+4. Опционально перемещает подстатус сборки через `DOB_STATUS` (`picking` → `picked`) — складские сотрудники используют это для отслеживания подготовки независимо от основного `STATUS` заявки.
 
-When the trip is dispatched, the orders transition `STATUS = 1` (New) → `STATUS = 2` (Shipped). Inventory is now physically deducted from central stock.
+Когда рейс отправляется, заявки переходят `STATUS = 1` (Новая) → `STATUS = 2` (Отгружено). Инвентарь теперь физически списан с центрального склада.
 
-**Where the state lives:** `{{order}}.STATUS` = 2, `{{order}}.DATE_LOAD` set, `{{trip}}` and `{{trip_orders}}` populated, `{{order}}.EXPEDITOR` and `{{order}}.TRIP_NUMBER` mirrored for legacy mobile queries.
+**Где живёт состояние:** `{{order}}.STATUS` = 2, `{{order}}.DATE_LOAD` установлен, `{{trip}}` и `{{trip_orders}}` заполнены, `{{order}}.EXPEDITOR` и `{{order}}.TRIP_NUMBER` отражены для legacy-мобильных запросов.
 
-See also: [orders module](/docs/modules/orders), [trip lifecycle](/docs/concepts/trip-lifecycle).
+См. также: [модуль orders](/docs/modules/orders), [жизненный цикл рейса](/docs/concepts/trip-lifecycle).
 
-### Phase 5 — Expeditor delivery confirmation
+### Фаза 5 — Подтверждение доставки экспедитора
 
-**Who triggers:** the expeditor, on their app (`api3/expeditor*` or `api4` driver app).
+**Кто триггерит:** экспедитор, на своём приложении (`api3/expeditor*` или приложение водителя api4).
 
-**What happens:** the expeditor arrives at the client. The client signs, partial-accepts, or refuses. The expeditor flips one of three terminal sub-states:
+**Что происходит:** экспедитор прибывает к клиенту. Клиент подписывает, частично принимает или отказывается. Экспедитор переключает одно из трёх терминальных под-состояний:
 
-- **Delivered in full** — `STATUS = 3` (Delivered). The order rides as-is.
-- **Partial refusal** — the expeditor edits down `COUNT` and `SUMMA` for one or more lines, then sets `STATUS = 3`. The original quantities are preserved in `OrderHistory`.
-- **Full refusal** — `STATUS = 5` (Cancelled) or a return is created against this order.
+- **Доставлено полностью** — `STATUS = 3` (Доставлено). Заявка едет как есть.
+- **Частичный отказ** — экспедитор редактирует вниз `COUNT` и `SUMMA` для одной или нескольких строк, затем устанавливает `STATUS = 3`. Оригинальные количества сохраняются в `OrderHistory`.
+- **Полный отказ** — `STATUS = 5` (Отменено), или против этой заявки создаётся возврат.
 
-The save flows through `EditController` → `Order::save()` → `Order::afterSave()`. Because `oldStatus != STATUS` and `STATUS == 3`, `afterSave` also calls `Trip::finishIfAllDelivered($ORDER_ID)` — the moment every order on the trip is at 3 the trip auto-completes.
+Сохранение проходит через `EditController` → `Order::save()` → `Order::afterSave()`. Поскольку `oldStatus != STATUS` и `STATUS == 3`, `afterSave` также вызывает `Trip::finishIfAllDelivered($ORDER_ID)` — в момент, когда каждая заявка в рейсе на 3, рейс автоматически завершается.
 
-**Where the state lives:** `{{order}}.STATUS` = 3, `{{order}}.DATE_DELIVERED` set, `{{order_history}}` row appended.
+**Где живёт состояние:** `{{order}}.STATUS` = 3, `{{order}}.DATE_DELIVERED` установлен, строка `{{order_history}}` добавлена.
 
-### Phase 6 — Finans entry on delivery
+### Фаза 6 — Запись в finans при доставке
 
-**Who triggers:** `Order::afterSave()`, when the save isn't a new record and `Yii::app()->params['finans']` is enabled.
+**Кто триггерит:** `Order::afterSave()`, когда сохранение — не новая запись и `Yii::app()->params['finans']` включён.
 
-**What happens:** the hook reads `Agent.VAN_SELLING` and one of two server params:
+**Что происходит:** хук читает `Agent.VAN_SELLING` и один из двух серверных параметров:
 
-- If `debtNewOrder` is set and agent is `VAN_SELLING` ∈ &#123;VANSEL, SELLER&#125;, **or** if `debtNewOrderAgent` is set globally — the debt was already written on insert (Phase 3). The delivery save just no-ops the finans branch (or refreshes if amounts changed).
-- Otherwise (the regular presale case) — `ClientTransaction::orderTransaction($this)` posts a new debit row to the client's ledger for the delivered amount.
+- Если `debtNewOrder` установлен и агент `VAN_SELLING` ∈ \{VANSEL, SELLER\}, **или** если `debtNewOrderAgent` установлен глобально — долг уже был записан при вставке (Фаза 3). Сохранение доставки просто no-op в ветке finans (или обновляет, если суммы изменились).
+- Иначе (обычный случай пресейла) — `ClientTransaction::orderTransaction($this)` размещает новую дебетовую строку в реестре клиента на доставленную сумму.
 
-The hook also respects `startFinans` — orders older than that cutoff date are skipped (used during go-live migrations so historical orders don't double-count).
+Хук также соблюдает `startFinans` — заявки старше этой даты отсечения пропускаются (используется во время миграций go-live, чтобы исторические заявки не считались дважды).
 
-**Where the state lives:** `{{client_transaction}}` rows tagged `ORDER_ID = X` with debit-side amount = `Order.SUMMA - Order.DISCOUNT`. `Order.DEBT` is recomputed.
+**Где живёт состояние:** строки `{{client_transaction}}`, помеченные `ORDER_ID = X` с дебетовой суммой = `Order.SUMMA - Order.DISCOUNT`. `Order.DEBT` пересчитывается.
 
-See also: [finans module](/docs/modules/finans), [payment lifecycle](/docs/concepts/payment-lifecycle).
+См. также: [модуль finans](/docs/modules/finans), [жизненный цикл платежа](/docs/concepts/payment-lifecycle).
 
-### Phase 7 — Notifications fan-out
+### Фаза 7 — Веер уведомлений
 
-**Who triggers:** `Order::afterSave()` → `AfterResponse::run(...)` deferred block.
+**Кто триггерит:** `Order::afterSave()` → отложенный блок `AfterResponse::run(...)`.
 
-**What happens:** after the response has been flushed to the caller (so the mobile app sees a fast 200), the runtime executes three deferred jobs:
+**Что происходит:** после того, как ответ был сброшен вызывающему (чтобы мобильное приложение увидело быстрый 200), рантайм выполняет три отложенных job'а:
 
-1. **OnlineOrder bridge** — if the original `Order` came from a portal/Telegram entry, `OnlineOrderController::onOrderChange` re-renders the client-facing state and pushes a Telegram update. See [online order flow](/docs/flows/online-order-fulfillment).
-2. **InoutReporter** — `Order::notifyInoutReporter()` sends a Telegram message to each configured chat (supplier reporting bot, supervisor channels). Skipped during `BULK_STATUS_CHANGE` to avoid storms.
-3. **SD integration** — `SDIntegration::sendOrder($ORDER_ID)` pushes the order to the external company (1C, ERP, accounting) if integration is wired.
+1. **Мост OnlineOrder** — если оригинальная `Order` пришла из портального/Telegram-входа, `OnlineOrderController::onOrderChange` перерисовывает состояние для клиента и пушит обновление Telegram. См. [поток онлайн-заявок](/docs/flows/online-order-fulfillment).
+2. **InoutReporter** — `Order::notifyInoutReporter()` отправляет Telegram-сообщение в каждый настроенный чат (бот отчёта поставщика, каналы супервайзера). Пропускается во время `BULK_STATUS_CHANGE`, чтобы избежать штормов.
+3. **SD integration** — `SDIntegration::sendOrder($ORDER_ID)` пушит заявку во внешнюю компанию (1C, ERP, бухгалтерия), если интеграция подключена.
 
-SMS dispatch (when enabled at tenant level) piggybacks on `notifyInoutReporter` via the SMS module — the same chat-id resolution code is reused.
+SMS-диспатч (когда включён на уровне тенанта) едет на `notifyInoutReporter` через модуль SMS — переиспользуется тот же код разрешения chat-id.
 
-**Where the state lives:** outbound only. No DB write inside the hook beyond the audit row on a delivered SMS (`{{sms_log}}`).
+**Где живёт состояние:** только исходящее. Нет записей в БД внутри хука, кроме аудит-строки по доставленному SMS (`{{sms_log}}`).
 
-See also: [sms module](/docs/modules/sms), [integration module](/docs/modules/integration).
+См. также: [модуль sms](/docs/modules/sms), [модуль integration](/docs/modules/integration).
 
-### Phase 8 — Cash collected, payment approval, debt settled
+### Фаза 8 — Наличные собраны, утверждение платежа, долг закрыт
 
-**Who triggers:** the cashier, in the *Approval* queue (`payment/approval`).
+**Кто триггерит:** кассир, в очереди *Approval* (`payment/approval`).
 
-**What happens:** cash flows back to the company along multiple paths:
+**Что происходит:** наличные возвращаются в компанию по нескольким путям:
 
-- **Van-sel agent collected on the spot** — the agent records the payment on the mobile app at the time of sale; it lands in the cashier's *Approval* queue as **pending**.
-- **Client paid at the kassa** — front desk creates the payment row directly.
-- **Bank wire** — accounting imports via the reconciliation tool; arrives in approval queue.
+- **Ван-сел агент собрал на месте** — агент записывает платёж в мобильном приложении в момент продажи; он попадает в очередь *Approval* кассира как **pending**.
+- **Клиент заплатил в кассе** — фронт-деск создаёт строку платежа напрямую.
+- **Банковский перевод** — бухгалтерия импортирует через инструмент сверки; прибывает в очередь утверждения.
 
-`ApprovalController` (`protected/modules/payment/controllers/ApprovalController.php`) lets the cashier confirm or reject each row. Confirmation calls `ClientTransaction::paymentTransaction()` which writes a credit-side row in finans, recomputes the client's open balance, and reduces `Order.DEBT` for the orders that the payment is allocated against (FIFO by default, or explicit allocation if the operator selected specific orders).
+`ApprovalController` (`protected/modules/payment/controllers/ApprovalController.php`) позволяет кассиру подтвердить или отклонить каждую строку. Подтверждение вызывает `ClientTransaction::paymentTransaction()`, которое пишет кредитовую строку в finans, пересчитывает открытый баланс клиента и уменьшает `Order.DEBT` для заявок, против которых платёж выделен (FIFO по умолчанию или явное выделение, если оператор выбрал конкретные заявки).
 
-When the cumulative credits against an order reach the order's `SUMMA`, the order is considered settled — there is no separate `STATUS` for *paid* (the order stays at 3, Delivered), but `Order.DEBT` is 0 and the order drops off the open-AR lists.
+Когда кумулятивные кредиты против заявки достигают `SUMMA` заявки, заявка считается сверённой — нет отдельного `STATUS` для *оплачено* (заявка остаётся на 3, Доставлено), но `Order.DEBT` равен 0, и заявка пропадает из списков открытых AR.
 
-**Where the state lives:** `{{client_transaction}}` credit row, `{{order}}.DEBT` recomputed, `{{payment_approval}}` row updated.
+**Где живёт состояние:** кредитовая строка `{{client_transaction}}`, `{{order}}.DEBT` пересчитан, строка `{{payment_approval}}` обновлена.
 
-See also: [payment module](/docs/modules/payment), [payment lifecycle](/docs/concepts/payment-lifecycle), [tutorial — approve payment as cashier](/docs/tutorials/approve-payment-as-cashier).
+См. также: [модуль payment](/docs/modules/payment), [жизненный цикл платежа](/docs/concepts/payment-lifecycle), [туториал — утвердить платёж как кассир](/docs/tutorials/approve-payment-as-cashier).
 
-## State changes
+## Изменения состояния
 
-| Phase | Order.STATUS | Stock state | Finans state | Payment state |
+| Фаза | Order.STATUS | Состояние стока | Состояние Finans | Состояние Payment |
 | --- | --- | --- | --- | --- |
-| 1. Captured on mobile | n/a (no server row) | unchanged | unchanged | n/a |
-| 2. Synced to server | 1 (New) | unchanged for presale; pending lot rows if lot mgmt on | depends on `debtNewOrder` flag — see Phase 3 | n/a |
-| 3a. Van-sel reservation | 1 (New) | vs balance decremented | new debit row if `debtNewOrderAgent`/`debtNewOrder` | pending if agent collected cash |
-| 4. Loaded onto trip | 2 (Shipped) | central stock decremented, DOB_STATUS picked | unchanged (no double post) | unchanged |
-| 5. Delivered | 3 (Delivered) | stock state stable | debit row created (regular presale) or no-op (van-sel) | unchanged |
-| 6. Cash approved | 3 (Delivered) | unchanged | credit row created, Order.DEBT reduced | row confirmed |
-| 7. Fully paid | 3 (Delivered) | unchanged | Order.DEBT = 0 | nothing pending |
-| Cancelled mid-flow | 5 (Cancelled) | stock returned, reservation released | reversal entries posted | none unless prepaid (refund path) |
-| Partial refusal | 3 (Delivered, reduced amounts) | stock returned for refused lines | debit equals reduced sum only | as per phase 6 |
+| 1. Захвачено на мобильном | н/п (нет серверной строки) | без изменений | без изменений | н/п |
+| 2. Синхронизировано на сервер | 1 (Новая) | без изменений для пресейла; pending lot rows если lot mgmt вкл | зависит от флага `debtNewOrder` — см. Фаза 3 | н/п |
+| 3a. Ван-сел резервирование | 1 (Новая) | баланс vs декрементирован | новая дебетовая строка если `debtNewOrderAgent`/`debtNewOrder` | pending если агент собрал наличные |
+| 4. Загружено в рейс | 2 (Отгружено) | центральный сток декрементирован, DOB_STATUS picked | без изменений (нет двойной записи) | без изменений |
+| 5. Доставлено | 3 (Доставлено) | состояние стока стабильно | дебетовая строка создана (обычный пресейл) или no-op (ван-сел) | без изменений |
+| 6. Наличные утверждены | 3 (Доставлено) | без изменений | кредитовая строка создана, Order.DEBT уменьшен | строка подтверждена |
+| 7. Полностью оплачено | 3 (Доставлено) | без изменений | Order.DEBT = 0 | ничего pending |
+| Отменено посреди потока | 5 (Отменено) | сток возвращён, резерв освобождён | реверсивные записи размещены | нет, если не предоплачено (путь возврата) |
+| Частичный отказ | 3 (Доставлено, уменьшенные суммы) | сток возвращён для отказных строк | дебет равен только уменьшенной сумме | как в фазе 6 |
 
-## Failure modes and recovery
+## Режимы сбоя и восстановление
 
-**Mobile cannot reach the server (no network).** The order stays in the device draft store. The sync loop retries on every connectivity change. No data is lost because the `MOBILE_ORDER_ID` is local-monotonic and the server dedupes on it — the agent can sync at 2 PM tomorrow and the order arrives once.
+**Мобильное не может достичь сервер (нет сети).** Заявка остаётся в сторе черновиков устройства. Цикл синхронизации повторяет при каждом изменении связности. Никакие данные не теряются, потому что `MOBILE_ORDER_ID` локально-монотонный, и сервер дедупит по нему — агент может синхронизироваться завтра в 14:00, и заявка прибудет один раз.
 
-**Sync succeeds at network layer but the server `Order::save` fails.** `SyncLog` row stays at `STATUS = wait` longer than 120 seconds, then gets garbage-collected on the next retry. The retry creates a fresh wait row, attempts the insert again. If the underlying validation error is persistent (e.g. price type withdrawn), the agent sees the failure in the app's *unsent* tray and edits or deletes the draft.
+**Синхронизация удалась на сетевом уровне, но серверный `Order::save` не удался.** Строка `SyncLog` остаётся в `STATUS = wait` дольше 120 секунд, затем собирается мусором на следующем повторе. Повтор создаёт свежую wait-строку, снова пытается вставить. Если базовая ошибка валидации стойкая (например, тип цены отозван), агент видит сбой в лотке *неотправленные* приложения и редактирует или удаляет черновик.
 
-**Stock-out at office processing.** The operator either splits the order (delivers what is in stock, leaves the rest as a new order), or holds the order. Stock state stays where it was — no virtual deduction happens until a Trip carries the order out.
+**Отсутствие остатков при офисной обработке.** Оператор либо разделяет заявку (доставляет то, что есть в остатках, оставляет остальное как новую заявку), либо удерживает заявку. Состояние стока остаётся там, где было — никакой виртуальной декрементации не происходит, пока Рейс не вывезет заявку.
 
-**Stock-out at van-sel time.** `EditOrderController::actionGetDetail` returns `left = $available` per line; the mobile app blocks the save. The agent has to drop the line or re-up the van at a vs-exchange before continuing.
+**Отсутствие остатков во время ван-сел.** `EditOrderController::actionGetDetail` возвращает `left = $available` по строке; мобильное приложение блокирует сохранение. Агент должен убрать строку или пополнить фургон в vs-обмене перед продолжением.
 
-**Expeditor cannot reach the client.** The order stays at `STATUS = 2` (Shipped) for the day, gets re-trip-assigned the next day, or gets cancelled by the operator. Stock that left the warehouse is parked on the truck — the next trip closes it out.
+**Экспедитор не может достичь клиента.** Заявка остаётся в `STATUS = 2` (Отгружено) на день, перенаправляется в рейс на следующий день или отменяется оператором. Сток, который покинул склад, припаркован на грузовике — следующий рейс его закроет.
 
-**Partial refusal.** Expeditor reduces the line quantities before flipping to 3. `OrderHistory` records the original amounts; `Order::afterSave` posts finans against the reduced sum; the refused inventory either rides back to the warehouse (becomes a return / write-up) or stays on the van for the next stop.
+**Частичный отказ.** Экспедитор уменьшает количества строк перед переключением на 3. `OrderHistory` записывает оригинальные суммы; `Order::afterSave` размещает finans против уменьшенной суммы; отказной инвентарь либо возвращается на склад (становится возвратом / списанием), либо остаётся на фургоне для следующей остановки.
 
-**Notification dispatch failure.** `notifyInoutReporter` errors are caught and reported via `ErrorReporter::sendMessage` — they never block the order save (it has already been committed before `AfterResponse::run` fires). SMS retries are handled by the sms module's own queue.
+**Сбой диспатча уведомления.** Ошибки `notifyInoutReporter` ловятся и сообщаются через `ErrorReporter::sendMessage` — они никогда не блокируют сохранение заявки (она уже была закоммичена до запуска `AfterResponse::run`). Повторы SMS обрабатываются собственной очередью модуля sms.
 
-**Cashier approves the wrong amount.** Approval queue supports edit-before-confirm; if already posted, the operator creates a reversing `ClientTransaction` and reposts the correct amount. The original entry stays in finans for audit.
+**Кассир утвердил неверную сумму.** Очередь утверждения поддерживает правку-перед-подтверждением; если уже размещено, оператор создаёт реверсивную `ClientTransaction` и заново размещает правильную сумму. Оригинальная запись остаётся в finans для аудита.
 
-**Payment gateway timeout (online path).** This trunk doc deals with cash-only; for gateway timeouts see [online order fulfillment](/docs/flows/online-order-fulfillment).
+**Таймаут платёжного шлюза (онлайн-путь).** Эта магистраль имеет дело только с наличными; для таймаутов шлюза см. [исполнение онлайн-заявок](/docs/flows/online-order-fulfillment).
 
-**Refund.** A delivered order that has to be reversed (client complaint, defective product) becomes either a return-from-shelf (`TYPE = 2`) tied to the original `ORDER_ID` or a *cancellation* (`STATUS = 5`). Either path posts reversal entries to finans and, if money already flowed, queues a refund row on the payment side. See [defect vs reject states](/docs/concepts/defect-vs-reject) for the precise semantics.
+**Возврат.** Доставленная заявка, которая должна быть отменена (жалоба клиента, дефектный продукт), становится либо возвратом-с-полки (`TYPE = 2`), привязанным к оригинальному `ORDER_ID`, либо *отменой* (`STATUS = 5`). Любой путь размещает реверсивные записи в finans, и если деньги уже текли, ставит в очередь строку возврата на стороне платежа. См. [состояния брак vs возврат](/docs/concepts/defect-vs-reject) для точной семантики.
 
-## See also
+## См. также
 
-- Modules: [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms), [agents](/docs/modules/agents), [integration](/docs/modules/integration)
-- Concepts: [trip lifecycle](/docs/concepts/trip-lifecycle), [payment lifecycle](/docs/concepts/payment-lifecycle), [visit lifecycle](/docs/concepts/visit-lifecycle), [defect vs reject](/docs/concepts/defect-vs-reject), [bonus vs discount](/docs/concepts/bonus-vs-discount), [period close](/docs/concepts/period-close)
+- Модули: [orders](/docs/modules/orders), [stock](/docs/modules/stock), [vs](/docs/modules/vs), [finans](/docs/modules/finans), [payment](/docs/modules/payment), [sms](/docs/modules/sms), [agents](/docs/modules/agents), [integration](/docs/modules/integration)
+- Концепции: [жизненный цикл рейса](/docs/concepts/trip-lifecycle), [жизненный цикл платежа](/docs/concepts/payment-lifecycle), [жизненный цикл визита](/docs/concepts/visit-lifecycle), [брак vs возврат](/docs/concepts/defect-vs-reject), [бонус vs скидка](/docs/concepts/bonus-vs-discount), [закрытие периода](/docs/concepts/period-close)
 - API: [api v3 mobile — order](/docs/api/api-v3-mobile/order)
-- Tutorials: [create order on mobile](/docs/tutorials/create-order-mobile), [create order on web](/docs/tutorials/create-order-web), [approve payment as cashier](/docs/tutorials/approve-payment-as-cashier), [register payment](/docs/tutorials/register-payment)
-- Related flow: [online order fulfillment](/docs/flows/online-order-fulfillment)
+- Туториалы: [создать заявку на мобильном](/docs/tutorials/create-order-mobile), [создать заявку в вебе](/docs/tutorials/create-order-web), [утвердить платёж как кассир](/docs/tutorials/approve-payment-as-cashier), [зарегистрировать платёж](/docs/tutorials/register-payment)
+- Связанный поток: [исполнение онлайн-заявок](/docs/flows/online-order-fulfillment)

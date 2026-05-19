@@ -116,6 +116,12 @@ const config = {
           },
           {
             type: 'doc',
+            docId: 'sd-delivery/overview',
+            position: 'left',
+            label: 'sd-delivery',
+          },
+          {
+            type: 'doc',
             docId: 'diagrams/index',
             position: 'left',
             label: 'Diagrams',
@@ -151,6 +157,7 @@ const config = {
               { label: 'sd-main · Dealer CRM', to: '/docs/sd-main' },
               { label: 'sd-cs · HQ Country Sales', to: '/docs/sd-cs/overview' },
               { label: 'sd-billing · Subscriptions', to: '/docs/sd-billing/overview' },
+              { label: 'sd-delivery · Mobile', to: '/docs/sd-delivery/overview' },
             ],
           },
           {
